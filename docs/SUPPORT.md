@@ -2,6 +2,10 @@
 
 [Deutsch](/de/support) · [Privacy](/privacy) · [TacMap](/)
 
+## What's new in 3.1.4
+
+**Compass units.** Open the map menu and **Settings, Privacy & OPSEC**. Under **Compass units**, choose **Mils (6400)** or **Degrees (360°)**. The one setting changes the compass, the measure tool bearing and the grid-magnetic (G-M) angle together, so they always agree. Mils is the default. Tapping the G-M angle in the map header switches the same setting. If you had set the G-M angle to degrees in an earlier version, the whole app now starts in degrees. Requires 3.1.4 or later.
+
 ## Change language
 
 Open the map menu and **Settings, Privacy & OPSEC**. Under **Language**, choose **English**, **Deutsch** or **Device language**. The choice survives relaunch. Unsupported device languages fall back to English. Your own names, notes and messages, and external map/place names, remain unchanged.
