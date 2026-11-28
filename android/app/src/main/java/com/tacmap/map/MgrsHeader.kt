@@ -45,6 +45,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.CoordinateDisplayType
 import com.tacmap.util.copySensitivePlainText
 
@@ -67,8 +68,11 @@ fun MgrsHeader(
     basemapLabel: String? = null,
     basemapColor: Color = Color.Unspecified,
     /// Grid-magnetic angle for compass work, raw degrees (+E / -W). Shown
-    /// bottom-right in mils by default; tap it to flip to degrees. null hides it.
+    /// bottom-right in the Compass units setting; tapping it flips that same
+    /// setting. null hides it.
     gridMagneticDegrees: Double? = null,
+    bearingUnit: BearingUnit = BearingUnit.MILS,
+    onToggleBearingUnit: (() -> Unit)? = null,
     /// Straight-line distance from the latest user fix to the crosshair.
     distanceFromUserMetres: Double? = null,
     /** Applied to the card itself, inside its side margins. */
@@ -83,7 +87,7 @@ fun MgrsHeader(
     val shownCoordinate = if (notGeoreferenced) Messages.calibrationNotGeoreferenced() else primaryCoordinate
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val gmMils = rememberPersistedBoolean("gridMagneticMils", true)
+    val gmMils = bearingUnit == BearingUnit.MILS
     Column(
         modifier = modifier
             .padding(horizontal = 16.dp)
@@ -249,7 +253,7 @@ fun MgrsHeader(
                 ) {
                     if (gridMagneticDegrees != null && !notGeoreferenced) {
                         FittedHudText(
-                            formatGridMagnetic(gridMagneticDegrees, gmMils.value),
+                            formatGridMagnetic(gridMagneticDegrees, gmMils),
                             color = Color.White.copy(alpha = 0.75f),
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -259,13 +263,14 @@ fun MgrsHeader(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(
-                                    onClickLabel = if (gmMils.value) {
+                                    enabled = onToggleBearingUnit != null,
+                                    onClickLabel = if (gmMils) {
                                         L10n.text("Show grid-magnetic angle in degrees")
                                     } else {
                                         L10n.text("Show grid-magnetic angle in mils")
                                     }
                                 ) {
-                                    gmMils.value = !gmMils.value
+                                    onToggleBearingUnit?.invoke()
                                 }
                         )
                     }

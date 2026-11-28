@@ -120,6 +120,32 @@ final class OpsecSettingsPersistenceTests: XCTestCase {
         XCTAssertTrue(restarted.backgroundUnitSyncLocation)
     }
 
+    func testBearingUnitDefaultsToMilsAndPersistsExplicitChoice() {
+        let settings = OpsecSettings(defaults: defaults, environment: [:])
+        XCTAssertEqual(settings.bearingUnit, .mils)
+
+        XCTAssertTrue(settings.setBearingUnit(.degrees))
+        XCTAssertEqual(settings.bearingUnit, .degrees)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).bearingUnit, .degrees)
+
+        XCTAssertTrue(settings.setBearingUnit(.mils))
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).bearingUnit, .mils)
+    }
+
+    func testBearingUnitCarriesOverOldGridMagneticDegreesChoice() {
+        // the G-M tap toggle used to be its own @AppStorage flag
+        defaults.set(false, forKey: BearingUnit.legacyGridMagneticMilsKey)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).bearingUnit, .degrees)
+
+        defaults.set(true, forKey: BearingUnit.legacyGridMagneticMilsKey)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).bearingUnit, .mils)
+
+        // once the new setting is saved it wins over the old flag
+        defaults.set(false, forKey: BearingUnit.legacyGridMagneticMilsKey)
+        defaults.set("mils", forKey: BearingUnit.defaultsKey)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).bearingUnit, .mils)
+    }
+
     func testKeepScreenOnDefaultsOffAndPersistsExplicitChoice() {
         let settings = OpsecSettings(defaults: defaults, environment: [:])
         XCTAssertFalse(settings.keepScreenOn)

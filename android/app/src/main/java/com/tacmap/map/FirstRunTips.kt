@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.tacmap.localization.Messages
+import com.tacmap.settings.BearingUnit
+import com.tacmap.settings.OpsecSettings
 
 /**
  * The guided map tour: shown once after the first unlock and replayable from
@@ -35,10 +37,18 @@ object FirstRunTips {
             Step(TourTarget.MENU, Messages.tourMenuTitle(), Messages.tourMenuBody()),
             Step(TourTarget.LABELS, Messages.tourLabelsTitle(), Messages.tourLabelsBody()),
             Step(TourTarget.NIGHT, Messages.tourNightTitle(), Messages.tourNightBody()),
-            Step(TourTarget.COMPASS, Messages.tourCompassTitle(), Messages.tourCompassBody()),
+            Step(TourTarget.COMPASS, Messages.tourCompassTitle(), compassBody()),
             Step(TourTarget.LOCK, Messages.tourLockTitle(), Messages.tourLockBody()),
             Step(null, Messages.tourEditTitle(), Messages.tourEditBody()),
         )
+
+    /** the tour names the unit the chip is in, so match the Compass units setting */
+    private fun compassBody(): String =
+        if (OpsecSettings.shared?.bearingUnit?.value == BearingUnit.DEGREES) {
+            Messages.tourCompassBodyDegrees()
+        } else {
+            Messages.tourCompassBody()
+        }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

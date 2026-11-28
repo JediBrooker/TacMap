@@ -300,6 +300,16 @@ object Messages {
         LocalizedMessage("id.chat_replay_table_full", "A message from a new unit session was blocked because this room's chat replay protection is full. Create a new join code to keep chatting with new sessions.", listOf())
     fun acknowledge(): String =
         L10n.message("id.common_ok", "OK")
+    fun compassDegreesA11y(heading: String): String =
+        L10n.message("id.compass_degrees_a11y", ", compass, %1\$s degrees", heading)
+    fun compassUnitsDegrees(): String =
+        L10n.message("id.compass_units_degrees", "Degrees (360°)")
+    fun compassUnitsHelp(): String =
+        L10n.message("id.compass_units_help", "Chooses how the compass, the measure tool bearing and the grid-magnetic angle are shown. Mils is the default.")
+    fun compassUnitsMils(): String =
+        L10n.message("id.compass_units_mils", "Mils (6400)")
+    fun compassUnitsTitle(): String =
+        L10n.message("id.compass_units_title", "Compass units")
     fun coordChipHint(format: String): String =
         L10n.message("id.coord_chip_hint", "Coordinate format, %1\$s. Tap to change.", format)
     fun coordChipLatlon(): String =
@@ -1056,6 +1066,8 @@ object Messages {
         L10n.message("id.tour_back", "Back")
     fun tourCompassBody(): String =
         L10n.message("id.tour_compass_body", "Shows which way the map faces, in mils. Tap it to turn the map back to north, or to follow the way you are facing.")
+    fun tourCompassBodyDegrees(): String =
+        L10n.message("id.tour_compass_body_degrees", "Shows which way the map faces, in degrees. Tap it to turn the map back to north, or to follow the way you are facing.")
     fun tourCompassTitle(): String =
         L10n.message("id.tour_compass_title", "Compass")
     fun tourEditBody(): String =

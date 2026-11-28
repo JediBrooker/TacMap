@@ -67,4 +67,13 @@ enum MapHeading {
     static func milsString(for degrees: Double) -> String {
         String(format: "%04d", mils(for: degrees))
     }
+
+    /// Whole degrees, 0-359. 359.6 rounds up to 360 so wrap that back to 000
+    static func wholeDegrees(for degrees: Double) -> Int {
+        Int(round(normalized(degrees))) % 360
+    }
+
+    static func degreesString(for degrees: Double) -> String {
+        String(format: "%03d°", wholeDegrees(for: degrees))
+    }
 }

@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import com.tacmap.calibration.Datum
 import com.tacmap.mgrs.MgrsFormatter
 import com.tacmap.models.HeadingNorthReference
+import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.MapOrientationMode
+import java.util.Locale
 import kotlin.math.roundToInt
 
 // HUD chrome (round buttons, mils compass) + PDF-calibration UI.
@@ -184,6 +186,7 @@ internal fun QuickAddSymbolButton(onClick: () -> Unit) {
 internal fun MapCompassChip(
     vm: MapViewModel,
     orientationMode: MapOrientationMode,
+    bearingUnit: BearingUnit,
     onHeadingUnavailable: () -> Unit,
 ) {
     val mapBearingDegrees by vm.mapBearingDegrees.collectAsState()
@@ -193,6 +196,7 @@ internal fun MapCompassChip(
         orientationMode = orientationMode,
         headingAvailable = vm.headingService.isHeadingAvailable,
         northReference = northReference,
+        bearingUnit = bearingUnit,
         onTap = {
             if (vm.onCompassTapped() == CompassTapAction.HEADING_UNAVAILABLE) {
                 onHeadingUnavailable()
@@ -207,13 +211,14 @@ internal fun CompassChip(
     orientationMode: MapOrientationMode,
     headingAvailable: Boolean,
     northReference: HeadingNorthReference?,
+    bearingUnit: BearingUnit = BearingUnit.MILS,
     onTap: () -> Unit = {},
 ) {
     /// mapOrientationDegrees = camera bearing (0 = north up, 90 = east up).
-    /// Mils reading matches that bearing. The north marker rotates counter to it so
+    /// The mils/degrees reading matches that bearing. The north marker rotates counter to it so
     /// it points at the active true- or magnetic-north reference as the map turns.
     val screenUpBearingDegrees = normalizedDegrees(mapOrientationDegrees)
-    val mils = mapHeadingMils(screenUpBearingDegrees)
+    val bearingText = formatBearing(screenUpBearingDegrees, bearingUnit)
     val referenceDescription = when {
         orientationMode != MapOrientationMode.HEADING_UP -> L10n.text("true north")
         northReference != null -> northReference.accessibilityLabel
@@ -258,13 +263,18 @@ internal fun CompassChip(
                 contentDescription = buildString {
                     append(orientationMode.displayName)
                     append(", $referenceDescription")
-                    append(L10n.text(", compass, %1\$s mils", mils))
+                    append(
+                        when (bearingUnit) {
+                            BearingUnit.MILS -> L10n.text(", compass, %1\$s mils", mapHeadingMils(screenUpBearingDegrees))
+                            BearingUnit.DEGREES -> Messages.compassDegreesA11y(mapHeadingDegrees(screenUpBearingDegrees).toString())
+                        }
+                    )
                 }
             },
         contentAlignment = Alignment.Center
     ) {
         // Match iOS: a small red triangle and white N orbit the upper dial as
-        // one north marker. The mils readout below remains upright.
+        // one north marker. The bearing readout below remains upright.
         Box(
             Modifier
                 .size(34.dp)
@@ -305,7 +315,7 @@ internal fun CompassChip(
         )
 
         FittedHudText(
-            "%04d%s".format(mils, referenceSuffix),
+            bearingText + referenceSuffix,
             color = Color(0xFF8CF28C),
             fontSize = 11.sp,
             lineHeight = 12.sp,
@@ -315,6 +325,18 @@ internal fun CompassChip(
             modifier = Modifier.align(Alignment.BottomCenter).width(44.dp).padding(bottom = 5.dp)
         )
     }
+}
+
+/** Whole degrees 0-359 for a clockwise bearing. 359.6 rounds to 360, so wrap it back to 0 */
+internal fun mapHeadingDegrees(degrees: Double): Int {
+    if (!degrees.isFinite()) return 0
+    return normalizedDegrees(degrees).roundToInt() % 360
+}
+
+/** Zero padded bearing for the compass chip and measure HUD: "0800" mils or "045°" */
+internal fun formatBearing(degrees: Double, unit: BearingUnit): String = when (unit) {
+    BearingUnit.MILS -> "%04d".format(Locale.ROOT, mapHeadingMils(degrees))
+    BearingUnit.DEGREES -> "%03d°".format(Locale.ROOT, mapHeadingDegrees(degrees))
 }
 
 /** NATO mils for a clockwise map bearing, rounded to the nearest mil. */

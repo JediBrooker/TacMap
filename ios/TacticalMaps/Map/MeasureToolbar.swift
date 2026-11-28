@@ -1,12 +1,24 @@
 import SwiftUI
 
 /// Bottom HUD for the measure tool. Shows running distance,
-/// last-segment bearing in mils, area (3+ pts), undo + done.
+/// last-segment bearing (mils or degrees), area (3+ pts), undo + done.
 struct MeasureToolbar: View {
     @ObservedObject private var appLanguage = AppLanguage.shared
     @ObservedObject var session: MeasureSession
+    var bearingUnit: BearingUnit = .mils
     /// Opens the elevation profile for the measured line.
     var onProfile: (() -> Void)? = nil
+
+    private var bearingText: String? {
+        switch bearingUnit {
+        case .mils:
+            guard let mils = session.lastBearingMils else { return nil }
+            return L10n.text("%1$@ mils", String(format: "%04d", mils))
+        case .degrees:
+            guard let degrees = session.lastBearingDegrees else { return nil }
+            return MapHeading.degreesString(for: degrees)
+        }
+    }
 
     var body: some View {
         if session.isActive {
@@ -22,8 +34,8 @@ struct MeasureToolbar: View {
                         .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)
                     HStack(spacing: 6) {
-                        if let mils = session.lastBearingMils {
-                            Text(L10n.text("%1$@ mils", String(format: "%04d", mils)))
+                        if let bearing = bearingText {
+                            Text(bearing)
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.white.opacity(0.8))
                         }

@@ -239,6 +239,7 @@ internal fun MapScreen(
     val primaryCoordinateType by vm.opsec.primaryCoordinateType.collectAsState()
     val nightModeOn by vm.opsec.nightMode.collectAsState()
     val mapOrientationMode by vm.opsec.mapOrientationMode.collectAsState()
+    val bearingUnit by vm.opsec.bearingUnit.collectAsState()
     var headingSessionActive by remember { mutableStateOf(false) }
     val onlineTilesUnavailable by OnlineTileHealth.temporarilyUnavailable.collectAsState()
     val pendingTarget by vm.pendingCameraTarget.collectAsState()
@@ -1525,6 +1526,8 @@ internal fun MapScreen(
                 vm.headerCoordinate.first, vm.headerCoordinate.second, centreElevation?.metres
             ),
             distanceFromUserMetres = distanceFromUserToCrosshair,
+            bearingUnit = bearingUnit,
+            onToggleBearingUnit = { vm.opsec.setBearingUnit(bearingUnit.toggled) },
             // align + statusBarsPadding moved to the wrapping Column.
             modifier = Modifier
                 .padding(top = 8.dp)
@@ -1868,6 +1871,7 @@ internal fun MapScreen(
                     MapCompassChip(
                         vm = vm,
                         orientationMode = mapOrientationMode,
+                        bearingUnit = bearingUnit,
                         onHeadingUnavailable = {
                             Toast.makeText(
                                 context,
@@ -1932,6 +1936,7 @@ internal fun MapScreen(
         } else if (measureSession.isActive) {
             MeasureToolbar(
                 session = measureSession,
+                bearingUnit = bearingUnit,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

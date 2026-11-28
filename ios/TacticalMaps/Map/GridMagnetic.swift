@@ -25,9 +25,8 @@ enum GridMagnetic {
         return declination - convergence
     }
 
-    /// Banner text for a G-M angle. Mils by default (NATO 6400/circle - what a
-    /// compass dial and a fire mission actually read); tapping the banner flips
-    /// it to degrees. e.g. "G-M 222 mils E" / "G-M 12.5°W".
+    /// Banner text for a G-M angle. Mils (NATO 6400/circle - what a compass
+    /// dial and a fire mission actually read) or degrees, per Compass units. e.g. "G-M 222 mils E" / "G-M 12.5°W".
     static func label(degrees: Double, mils: Bool, locale: Locale = DisplayFormat.currentLocale) -> String {
         let dir = degrees >= 0 ? "E" : "W"
         if mils {
