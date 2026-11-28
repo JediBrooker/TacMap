@@ -4,9 +4,10 @@
     python3 scripts/film_capture/strip_georef.py samples/USGS_SF_North.pdf \
         ios/build/film-captures/fixtures/USGS_SF_North_paper.pdf
 
-Removes the georeference TacMap reads (/VP, /LGIDict and /Measure on each page,
-/LGIDict on the catalog). Everything else, layers included, is copied as is, so
-the page draws exactly like the original.
+Removes the georeference TacMap reads: /VP, /LGIDict and /Measure on each page,
+and /VP and /LGIDict on the catalog (TacMap falls back to a catalog /VP when a
+page has none). Everything else, layers included, is copied as is, so the page
+draws exactly like the original.
 """
 import argparse
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 from pypdf import PdfWriter
 
 PAGE_KEYS = ("/VP", "/LGIDict", "/Measure")
+CATALOG_KEYS = ("/VP", "/LGIDict")
 
 
 def strip(src: Path, dst: Path) -> None:
@@ -23,8 +25,9 @@ def strip(src: Path, dst: Path) -> None:
             if key in page:
                 del page[key]
     root = writer.root_object
-    if "/LGIDict" in root:
-        del root["/LGIDict"]
+    for key in CATALOG_KEYS:
+        if key in root:
+            del root[key]
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     with open(dst, "wb") as f:
         writer.write(f)

@@ -43,9 +43,14 @@ python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial $SERIAL
 - Android: `run-as com.tacmap tar` of `files shared_prefs databases no_backup`
   in `ios/build/film-captures/backup/android-data.tar`.
 
-An existing backup is never overwritten (so a second run can't replace the
-owner's data with film data). `--restore` renames it afterwards, so the next
-session takes a new one.
+Each backup is written to a `.partial` name and moved into place only once it
+checks out: rsync exited 0 and copied something; for Android, `adb shell -T`
+exited 0 and the tar lists at least one entry on the Mac. (`-T` uses adb's
+shell protocol, so device errors can't end up inside the tar.) A failed attempt
+stops the run with nothing changed. An existing backup is never overwritten, so
+a second run can't replace the owner's data with film data. An existing backup
+that doesn't check out stops the run too. `--restore` renames it afterwards, so
+the next session takes a new one.
 
 ## 3. Fresh install for the real trial
 
@@ -192,6 +197,9 @@ Then choose segments and trim (see `trim.py`).
 python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial $SERIAL --restore
 ```
 
-This copies the backup back over the app's data and renames the backup to
-`*.restored-<time>`. The iOS status bar was already cleared after the takes.
+It checks every backup first and refuses, touching nothing, if one doesn't
+check out. Then it copies the backup back over the app's data and renames the
+backup to `*.restored-<time>`. The iOS copy leaves out the container's own
+`.com.apple.mobile_container_manager.metadata.plist`, which names the current
+container. The iOS status bar was already cleared after the takes.
 Stop the relay and delete `ios/build/film-captures/room.private`.

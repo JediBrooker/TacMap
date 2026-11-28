@@ -23,9 +23,11 @@ import queue
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -39,6 +41,8 @@ FILM = ROOT / "ios/build/film-captures"
 IOS_BUNDLE = "com.tacticalmaps.app"
 IOS_DERIVED = "ios/build/simulator"  # same as ios/scripts/install_simulator.sh
 IOS_APP = f"{IOS_DERIVED}/Build/Products/Debug-iphonesimulator/TacticalMaps.app"
+# names the container it sits in: restoring the old one over a fresh install would point at the old UUID
+IOS_CONTAINER_METADATA = ".com.apple.mobile_container_manager.metadata.plist"
 ANDROID_PACKAGE = "com.tacmap"
 ANDROID_TEST_CLASS = "com.tacmap.film.FilmCaptureTest"
 ANDROID_RUNNER = "com.tacmap.test/androidx.test.runner.AndroidJUnitRunner"
@@ -101,7 +105,7 @@ def ios_backup_cmd(container, dest):
 
 def ios_restore_cmds(udid, container, src):
     return [["xcrun", "simctl", "terminate", udid, IOS_BUNDLE],
-            ["rsync", "-a", "--delete", f"{src}/", f"{container}/"]]
+            ["rsync", "-a", "--delete", f"--exclude=/{IOS_CONTAINER_METADATA}", f"{src}/", f"{container}/"]]
 
 
 def ios_fresh_install_cmds(udid):
@@ -138,16 +142,17 @@ def android_install_cmds(serial, fresh):
 
 
 def android_backup_cmd(serial):
-    """Writes a tar of the app's data to stdout."""
-    return ["adb", "-s", serial, "exec-out", "run-as", ANDROID_PACKAGE, "sh", "-c",
+    """Writes a tar of the app's data to stdout. `shell -T` uses the shell protocol (no pty): stdout stays
+    binary-clean, stderr stays out of the tar and the exit status comes back (`exec-out` gives neither)."""
+    return ["adb", "-s", serial, "shell", "-T", "run-as", ANDROID_PACKAGE, "sh", "-c",
             f"'tar -cf - $(ls -d {ANDROID_DATA} 2>/dev/null)'"]
 
 
 def android_restore_cmds(serial):
-    """The last command reads the backup tar on stdin."""
+    """The last command reads the backup tar on stdin. Validate the tar before running any of them."""
     return [["adb", "-s", serial, "shell", "am", "force-stop", ANDROID_PACKAGE],
-            ["adb", "-s", serial, "shell", "run-as", ANDROID_PACKAGE, "sh", "-c", f"'rm -rf {ANDROID_DATA}'"],
-            ["adb", "-s", serial, "shell", "run-as", ANDROID_PACKAGE, "tar", "-xf", "-"]]
+            ["adb", "-s", serial, "shell", "-T", "run-as", ANDROID_PACKAGE, "sh", "-c", f"'rm -rf {ANDROID_DATA}'"],
+            ["adb", "-s", serial, "shell", "-T", "run-as", ANDROID_PACKAGE, "tar", "-xf", "-"]]
 
 
 # ---- pure helpers --------------------------------------------------------------
@@ -235,6 +240,21 @@ def masked(cmd, hidden):
 
 def instrument_passed(text):
     return "OK (" in text and "FAILURES!!!" not in text and "INSTRUMENTATION_FAILED" not in text
+
+
+def ios_backup_valid(path):
+    """A copied data container: a folder with something in it."""
+    path = Path(path)
+    return path.is_dir() and any(path.iterdir())
+
+
+def tar_entries(path):
+    """Entry names of the tar at path, read on the host like `tar -tf`; [] if missing or not a tar."""
+    try:
+        with tarfile.open(path) as t:
+            return t.getnames()
+    except (OSError, tarfile.TarError):
+        return []
 
 
 # ---- running -------------------------------------------------------------------
@@ -428,60 +448,99 @@ def record_group(runner, args, shots, group, team_code):
     return failed
 
 
+def _clear_partial(runner, tmp):
+    """A .partial is only ever a backup that failed validation: drop it before trying again."""
+    if tmp.exists():
+        runner.note(f"remove the failed earlier attempt {tmp}")
+        if runner.dry:
+            return
+        if tmp.is_dir():
+            shutil.rmtree(tmp)
+        else:
+            tmp.unlink()
+
+
 def backup(runner, args):
-    """Copies the existing app data once. An existing backup is never overwritten."""
+    """Copies the existing app data once. It goes to a .partial name and is renamed into place only after it
+    validates. A valid backup is kept and never overwritten; an invalid one stops the run before anything changes."""
     if args.ios_udid:
         dest = args.backup_dir / "ios-data"
-        if dest.is_dir() and any(dest.iterdir()):
-            runner.note(f"iOS backup kept (already there): {dest}")
+        if dest.exists():
+            if not ios_backup_valid(dest):
+                sys.exit(f"iOS backup {dest} is not valid (not a folder, or empty). Nothing was changed. "
+                         "Look at it, move it away, then back up again.")
+            runner.note(f"iOS backup kept (valid, already there): {dest}")
         else:
             container = runner.capture(ios_container_cmd(args.ios_udid), "<data container>")
             if container is None:
                 runner.note("TacMap is not installed on the simulator: nothing to back up")
             else:
+                tmp = dest.with_name(dest.name + ".partial")
+                _clear_partial(runner, tmp)
                 if not runner.dry:
-                    dest.mkdir(parents=True, exist_ok=True)
-                runner.run(ios_backup_cmd(container, dest))
+                    tmp.mkdir(parents=True)
+                result = runner.run(ios_backup_cmd(container, tmp), check=False)
+                runner.note(f"check rsync exited 0 and {tmp.name} is not empty, then rename it to {dest.name}")
+                if not runner.dry:
+                    if result.returncode != 0 or not ios_backup_valid(tmp):
+                        sys.exit(f"iOS backup failed (rsync exit {result.returncode}, or nothing copied). "
+                                 f"Nothing was changed; {tmp} is left for a look.")
+                    tmp.rename(dest)
     if args.android_serial:
         dest = args.backup_dir / "android-data.tar"
         if dest.exists():
-            runner.note(f"Android backup kept (already there): {dest}")
+            if not tar_entries(dest):
+                sys.exit(f"Android backup {dest} is not a tar with any entries. Nothing was changed. "
+                         "Look at it, move it away, then back up again.")
+            runner.note(f"Android backup kept (valid, already there): {dest}")
         else:
+            tmp = dest.with_name(dest.name + ".partial")
+            _clear_partial(runner, tmp)
             if not runner.dry:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-            runner.run(android_backup_cmd(args.android_serial), stdout_path=dest)
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+            result = runner.run(android_backup_cmd(args.android_serial), check=False, stdout_path=tmp)
+            runner.note(f"check adb exited 0 and the tar lists at least one entry, then rename it to {dest.name}")
+            if not runner.dry:
+                if result.returncode != 0 or not tar_entries(tmp):
+                    sys.exit(f"Android backup failed (adb exit {result.returncode}, or not a tar with entries). "
+                             f"Nothing was changed; {tmp} is left for a look.")
+                tmp.rename(dest)
 
 
 def restore(runner, args):
-    """Puts the backed-up app data back, then renames the backup so a later session takes a new one."""
+    """Checks every backup first, then puts the data back and renames each backup so a later session takes a
+    new one. An invalid backup stops the run before any app data is touched."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    if args.ios_udid:
-        src = args.backup_dir / "ios-data"
-        if not src.is_dir():
-            runner.note(f"no iOS backup at {src}")
+    ios_src = args.backup_dir / "ios-data" if args.ios_udid else None
+    android_src = args.backup_dir / "android-data.tar" if args.android_serial else None
+    for src, valid in ((ios_src, ios_backup_valid), (android_src, tar_entries)):
+        if src is not None and src.exists() and not valid(src):
+            sys.exit(f"backup {src} is not valid, so nothing was restored or wiped. Look at it before going on.")
+    if ios_src is not None:
+        if not ios_src.exists():
+            runner.note(f"no iOS backup at {ios_src}")
         else:
             container = runner.capture(ios_container_cmd(args.ios_udid), "<data container>")
             if container is None:
                 sys.exit("TacMap is not installed on the simulator: install it (ios/scripts/install_simulator.sh), "
                          "then run --restore again")
-            terminate, sync = ios_restore_cmds(args.ios_udid, container, src)
+            terminate, sync = ios_restore_cmds(args.ios_udid, container, ios_src)
             runner.run(terminate, check=False)
             runner.run(sync)
-            runner.note(f"move {src} to {src.name}.restored-{stamp}")
+            runner.note(f"move {ios_src} to {ios_src.name}.restored-{stamp}")
             if not runner.dry:
-                src.rename(src.with_name(f"{src.name}.restored-{stamp}"))
-    if args.android_serial:
-        src = args.backup_dir / "android-data.tar"
-        if not src.exists():
-            runner.note(f"no Android backup at {src}")
+                ios_src.rename(ios_src.with_name(f"{ios_src.name}.restored-{stamp}"))
+    if android_src is not None:
+        if not android_src.exists():
+            runner.note(f"no Android backup at {android_src}")
         else:
             stop, wipe, extract = android_restore_cmds(args.android_serial)
             runner.run(stop, check=False)
             runner.run(wipe)
-            runner.run(extract, stdin_path=src)
-            runner.note(f"move {src} to {src.name}.restored-{stamp}")
+            runner.run(extract, stdin_path=android_src)
+            runner.note(f"move {android_src} to {android_src.name}.restored-{stamp}")
             if not runner.dry:
-                src.rename(src.with_name(f"{src.name}.restored-{stamp}"))
+                android_src.rename(android_src.with_name(f"{android_src.name}.restored-{stamp}"))
 
 
 def selection(ap, args, shots):
