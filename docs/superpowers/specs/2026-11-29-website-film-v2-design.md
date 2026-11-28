@@ -116,10 +116,14 @@ New or changed:
   zooms the iPhone's screen only.
 - **Cuts inside a chapter** (trims, skipped menus) are short crossfades inside the
   still phone, not phone moves. (v1's hidden-cut kicks go.)
-- **Push-ins stay, gentler.** Only where text or a small result would be
-  unreadable (the encryption line, the heat-map legend, the calibration fit, the
-  readout format). Slow ease (about 20 frames), clamped so the target never
-  leaves the screen, held while it's read, eased back.
+- **Callout cards instead of push-ins (owner, 29 Nov).** Where text or a small
+  result would be unreadable (the readout with its elevation and distance, the
+  encryption statement, the member list, the calibration fit, the format chip,
+  range-ring labels), an enlarged crop of the live screen video appears in a card
+  beside the phone, with the caption, while the phone itself stays as it is. The
+  crop is the real footage, magnified, never redrawn. Borrowed from the owner's
+  parallel preview (`video/website-film/src/teaser-preview.tsx`). The phone screen
+  is not zoomed.
 - **Tap circles** stay (they mark real taps).
 - **Captions:** one line at a time, Inter 600, same placement rules; a simple
   fade-and-rise in and out instead of v1's letter ripple (calmer at this length).

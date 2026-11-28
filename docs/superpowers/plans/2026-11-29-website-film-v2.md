@@ -117,6 +117,23 @@ What each take shows (builder picks exact taps; holds 1.5-2 s after each result)
 - [ ] **Step 5: Record each take once** with `python3 scripts/film_capture/record.py --ios-udid B6A5E839-9F27-40D4-905B-11AA0119054A --only <rec>` (online takes in their own run), make a 1 fps contact sheet, and confirm the result is on screen. Retake on failure. If tools are locked, stop and report.
 - [ ] **Step 6: Commit** `"Film capture v2: iOS map-feature takes"`.
 
+### Task 4b: Callout cards (owner: borrow the parallel preview's cards)
+
+**Files:**
+- Modify: `video/website-film/src/lib/types.ts` (`ShotSpec.callouts: Callout[]`, replacing `pushIns`), `src/lib/layout.ts` (+ test), `src/lib/motion.ts` (+ test; remove `pushIn`/`pushOrigin`/`pushView` if unused), `src/components/Shot.tsx`, `TeamShot.tsx`, `Phone.tsx`
+- Create: `src/components/CalloutCard.tsx`, `src/lib/callout.ts`, `src/lib/callout.test.ts`
+- Reference (read, don't import): the owner's untracked `src/teaser-preview.tsx` and `public/teaser-preview/*.json` for how its cards look and are timed
+
+**Interfaces:**
+- Produces: `interface Callout { at: number; hold: number; rect: [number, number, number, number]; device?: 'ios' | 'android' }` (shot seconds; rect 0..1 of the clip's screen). `calloutStyle(frame, fps, callouts): {visible: Callout; opacity: number; translateY: number} | null` fading in/out over 12 frames. `calloutBox(layout: LayoutKind, rect, clipSize, team: boolean): {x, y, width, height, scale}`: wide places the card in the caption column under the caption (≤ 900 px wide); tall places it between caption and phone or overlapping the phone's lower third, never covering the cropped region itself; the crop keeps its aspect and is magnified at most 2.5×.
+- Consumes: storyboards (Task 1), still-phone layout (Task 2).
+
+- [ ] **Step 1: Write failing tests** in `callout.test.ts`: hidden before `at`, fully visible 12 frames after, gone 12 frames after `at + hold`; `calloutBox` keeps the crop's aspect, stays inside the frame in both layouts, magnification ≤ 2.5, and in wide never overlaps the phone rect; a storyboard test that every callout lies inside its shot and rects are within 0..1.
+- [ ] **Step 2: Run** `npm test`. Expected: FAIL.
+- [ ] **Step 3: Implement** the lib functions and `CalloutCard` (a rounded dark card with the cropped `OffthreadVideo`/frame of the same clip at the same time, subtle border, no glow animation); migrate `pushIns` → `callouts` in both storyboards (empty arrays are fine until Task 8).
+- [ ] **Step 4: Run** `npm test && npm run typecheck`; stills of one placeholder callout in each layout. Expected: PASS; the card is readable, beside the phone, phone unchanged.
+- [ ] **Step 5: Commit** `"Film v2: callout cards instead of push-ins"`.
+
 ### Task 5: iOS import takes through the real Files picker
 
 **Files:**
@@ -169,7 +186,7 @@ What each take shows (builder picks exact taps; holds 1.5-2 s after each result)
 - Modify: `video/website-film/src/data/storyboard-full.json`, `storyboard-teaser.json` (beats, push-ins), `public/music/LICENCE.md` and a new full-demo excerpt in `public/music/` (the teaser keeps its excerpt or a re-cut one), `src/Film.tsx` (music per cut)
 
 - [ ] **Step 1: Set beats** so each chapter holds its result long enough to read (≥ 2 s on the result) and the full demo lands in 120-150 s, teaser in 30-45 s.
-- [ ] **Step 2: Push-ins** (20-frame ease, clamped) only where text or a small result is unreadable at 1x: the encryption statement (whole statement in frame), the readout chip, the heat-map legend if present, the calibration fit, the range-ring labels.
+- [ ] **Step 2: Callout cards** (Task 4b) only where text or a small result is unreadable at 1x: the readout (elevation and distance from me), the format chip, the encryption statement (whole statement in the card), the member list, the calibration fit, the range-ring labels. No push-ins on the phone screen.
 - [ ] **Step 3: Music.** Full demo: an excerpt of "One Cool Minute" covering the full length plus 2 s, cut on a phrase boundary (phrases start at 0, 16, 32, 48 s… of the original), fading out under the end card; record the excerpt range and command in `LICENCE.md`. Teaser: keeps a short excerpt.
 - [ ] **Step 4: Render and verify** `npm test && npm run render -- --footage=real --cut=both && npm run verify -- --release`. Expected: PASS; full files ≤ 24,000,000 bytes, teaser ≤ 12,000,000.
 - [ ] **Step 5: Watch-through.** Extract a 2 fps contact sheet of each render and check by eye that the phone is at identical pixels through every chapter (moves only at the team chapter's edges and the end card), every chapter reaches its result, every caption is fully readable, no frame breaks the honesty rules. Report what you checked.
