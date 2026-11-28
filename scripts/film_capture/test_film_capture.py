@@ -14,6 +14,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
                   output_duration, to_output_time, validate_shots)
+from record import (adb_instrument_cmd, android_backup_cmd, android_install_cmds,  # noqa: E402
+                    android_record_cmd, android_restore_cmds, clock_delta, convert_taps,
+                    instrument_passed, ios_backup_cmd, ios_extra_env, ios_fresh_install_cmds,
+                    ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked, new_room_code,
+                    paper_points_env, parse_device_time, plan_groups, recording_started,
+                    xcodebuild_build_cmd, xcodebuild_cmd)
+try:
+    from pypdf import PdfReader
+    from strip_georef import strip
+except ImportError:  # strip_georef needs pypdf; the other tests don't
+    PdfReader = strip = None
 
 SEG = [{"recording": "r", "from": 10, "to": 14, "speed": 1}, {"recording": "r", "from": 20, "to": 28, "speed": 2}]
 
@@ -176,6 +187,283 @@ class CliBoundsTest(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertIn("clip signal", p.stderr)
             self.assertFalse((d / "o" / "signal.mp4").exists())
+
+
+POINTS = [{"page": [676.742, 487.37], "mgrs": "10SEG 48000 80000"},
+          {"page": [1149.142, 484.526], "mgrs": "10SEG 52000 80000"},
+          {"page": [1151.979, 956.929], "mgrs": "10SEG 52000 84000"},
+          {"page": [679.583, 959.768], "mgrs": "10SEG 48000 84000"}]
+XCODE_COMMON = ["-project", "ios/TacticalMaps.xcodeproj", "-scheme", "TacticalMaps", "-configuration", "Debug",
+                "-destination", "platform=iOS Simulator,id=UDID", "-derivedDataPath", "ios/build/simulator"]
+
+
+class RecordCommandTests(unittest.TestCase):
+    def test_ios_record(self):
+        self.assertEqual(ios_record_cmd("UDID", "/raw/ios-night.mp4"),
+                         ["xcrun", "simctl", "io", "UDID", "recordVideo", "--codec=h264", "--force",
+                          "/raw/ios-night.mp4"])
+
+    def test_xcodebuild_test(self):
+        self.assertEqual(
+            xcodebuild_cmd("testFilmPaper", "UDID", "/raw", "ios-paper",
+                           {"FILM_PAPER_POINTS": "1,2,10SEG 1 2", "FILM_GEOPDF": "/fx/geo.pdf"}),
+            ["env", "TEST_RUNNER_FILM_OUTPUT=/raw", "TEST_RUNNER_FILM_RECORDING=ios-paper",
+             "TEST_RUNNER_FILM_GEOPDF=/fx/geo.pdf", "TEST_RUNNER_FILM_PAPER_POINTS=1,2,10SEG 1 2",
+             "xcodebuild", "test-without-building"] + XCODE_COMMON +
+            ["-parallel-testing-enabled", "NO", "-only-testing:TacticalMapsUITests/FilmCaptureTests/testFilmPaper"])
+
+    def test_xcodebuild_build(self):
+        self.assertEqual(xcodebuild_build_cmd("UDID"), ["xcodebuild", "build-for-testing"] + XCODE_COMMON)
+
+    def test_android_record(self):
+        self.assertEqual(android_record_cmd("emulator-5560", "/data/local/tmp/film-android-team.mp4"),
+                         ["adb", "-s", "emulator-5560", "shell", "screenrecord", "--bit-rate", "12000000",
+                          "/data/local/tmp/film-android-team.mp4"])
+
+    def test_adb_instrument(self):
+        self.assertEqual(
+            adb_instrument_cmd("emulator-5560", "filmTeamAndroid",
+                               {"teamCode": "3:ABCDEFGHJKMNPQRS", "filmOutput": "files/film-capture"}),
+            ["adb", "-s", "emulator-5560", "shell", "am", "instrument", "-w",
+             "-e", "class", "com.tacmap.film.FilmCaptureTest#filmTeamAndroid",
+             "-e", "filmOutput", "files/film-capture", "-e", "teamCode", "3:ABCDEFGHJKMNPQRS",
+             "com.tacmap.test/androidx.test.runner.AndroidJUnitRunner"])
+
+    def test_adb_instrument_quotes_values_for_the_device_shell(self):
+        self.assertIn("'a b'", adb_instrument_cmd("s", "t", {"k": "a b"}))
+
+    def test_status_bar_overrides_time_and_battery_only(self):
+        self.assertEqual(ios_status_bar_cmd("UDID"),
+                         ["xcrun", "simctl", "status_bar", "UDID", "override", "--time", "9:41",
+                          "--batteryState", "charged", "--batteryLevel", "100"])
+
+    def test_ios_backup_restore_install(self):
+        self.assertEqual(ios_backup_cmd("/c", "/b/ios-data"), ["rsync", "-a", "/c/", "/b/ios-data/"])
+        self.assertEqual(ios_restore_cmds("UDID", "/c", "/b/ios-data"),
+                         [["xcrun", "simctl", "terminate", "UDID", "com.tacticalmaps.app"],
+                          ["rsync", "-a", "--delete", "/b/ios-data/", "/c/"]])
+        self.assertEqual(ios_fresh_install_cmds("UDID"),
+                         [["xcrun", "simctl", "uninstall", "UDID", "com.tacticalmaps.app"],
+                          ["xcrun", "simctl", "install", "UDID",
+                           "ios/build/simulator/Build/Products/Debug-iphonesimulator/TacticalMaps.app"]])
+
+    def test_android_backup_restore_install(self):
+        self.assertEqual(android_backup_cmd("S"),
+                         ["adb", "-s", "S", "exec-out", "run-as", "com.tacmap", "sh", "-c",
+                          "'tar -cf - $(ls -d files shared_prefs databases no_backup 2>/dev/null)'"])
+        self.assertEqual(android_restore_cmds("S"),
+                         [["adb", "-s", "S", "shell", "am", "force-stop", "com.tacmap"],
+                          ["adb", "-s", "S", "shell", "run-as", "com.tacmap", "sh", "-c",
+                           "'rm -rf files shared_prefs databases no_backup'"],
+                          ["adb", "-s", "S", "shell", "run-as", "com.tacmap", "tar", "-xf", "-"]])
+        apk = "android/app/build/outputs/apk/debug/app-debug.apk"
+        test_apk = "android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+        self.assertEqual(android_install_cmds("S", fresh=False),
+                         [["adb", "-s", "S", "install", "-r", apk], ["adb", "-s", "S", "install", "-r", test_apk]])
+        self.assertEqual(android_install_cmds("S", fresh=True)[0], ["adb", "-s", "S", "uninstall", "com.tacmap"])
+
+
+class RecordHelperTests(unittest.TestCase):
+    def test_paper_points(self):
+        self.assertEqual(paper_points_env(POINTS),
+                         "676.742,487.37,10SEG 48000 80000;1149.142,484.526,10SEG 52000 80000;"
+                         "1151.979,956.929,10SEG 52000 84000;679.583,959.768,10SEG 48000 84000")
+
+    def test_paper_points_need_four_filled_in(self):
+        for bad in (POINTS[:2], POINTS[:3] + [{"page": [0, 0], "mgrs": ""}],
+                    POINTS[:3] + [{"page": [1, 2], "mgrs": "10SEG 1;2"}]):
+            with self.assertRaisesRegex(ValueError, "paperPoints"):
+                paper_points_env(bad)
+
+    def test_committed_placeholders_are_refused(self):
+        shots = json.loads((HERE / "shots.json").read_text())
+        with self.assertRaises(ValueError):
+            paper_points_env(shots["fixtures"]["paperPoints"])
+
+    def test_ios_env_paper_only_gets_points(self):
+        shots = {"fixtures": {"paperPoints": POINTS}}
+        night = ios_extra_env("ios-night", shots, Path("/fx"), Path("/fc/room.private"))
+        self.assertEqual(night, {"FILM_GEOPDF": "/fx/USGS_SF_North.pdf",
+                                 "FILM_PAPER_PDF": "/fx/USGS_SF_North_paper.pdf",
+                                 "FILM_ROOM_FILE": "/fc/room.private"})
+        paper = ios_extra_env("ios-paper", shots, Path("/fx"), Path("/fc/room.private"))
+        self.assertEqual(paper["FILM_PAPER_POINTS"], paper_points_env(POINTS))
+
+    def test_groups(self):
+        self.assertEqual(plan_groups(["ios-night", "android-team", "ios-team", "ios-account"], android=True),
+                         [[("ios-night", True)], [("ios-team", True), ("android-team", True)],
+                          [("ios-account", True), ("android-team", False)]])
+        self.assertEqual(plan_groups(["ios-team", "ios-account"], android=False),
+                         [[("ios-team", True)], [("ios-account", True)]])
+
+    def test_clock(self):
+        self.assertEqual(parse_device_time("1700000003500000000\n"), 1700000003.5)
+        self.assertEqual(parse_device_time("1700000003\n"), 1700000003.0)
+        self.assertEqual(clock_delta(1700000000.0, 1700000003.5, 1700000001.0), 3.0)
+        with self.assertRaises(ValueError):
+            parse_device_time("date: bad format")
+
+    def test_device_taps_move_to_the_host_clock(self):
+        self.assertEqual(convert_taps([{"wall": 1003.5, "x": .4, "y": .6}], 3.0), [{"wall": 1000.5, "x": .4, "y": .6}])
+
+    def test_recording_started(self):
+        self.assertTrue(recording_started("Recording started\n"))
+        self.assertFalse(recording_started("Wrote video to: /raw/ios-night.mp4\n"))
+
+    def test_room_code(self):
+        code = new_room_code()
+        self.assertRegex(code, r"^3:[23456789ABCDEFGHJKMNPQRSTVWXYZ]{16}$")
+        self.assertNotEqual(code, new_room_code())
+
+    def test_masked(self):
+        self.assertEqual(masked(["adb", "-e", "teamCode", "3:XYZ"], ["3:XYZ"]),
+                         ["adb", "-e", "teamCode", "<room code>"])
+
+    def test_instrument_result(self):
+        self.assertTrue(instrument_passed("INSTRUMENTATION_CODE: -1\nOK (1 test)\n"))
+        self.assertFalse(instrument_passed("FAILURES!!!\nTests run: 1,  Failures: 1\n"))
+        self.assertFalse(instrument_passed("INSTRUMENTATION_FAILED: com.tacmap.test/x\n"))
+
+
+class DryRunTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        shots = json.loads((HERE / "shots.json").read_text())
+        shots["fixtures"]["paperPoints"] = POINTS
+        (self.d / "shots.json").write_text(json.dumps(shots))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def dry(self, *args, check=True):
+        p = subprocess.run([sys.executable, str(HERE / "record.py"), "--dry-run", "--raw", str(self.d / "raw"),
+                            "--fixtures", str(self.d / "fx"), "--room", str(self.d / "room.private"),
+                            "--backup-dir", str(self.d / "backup"), "--shots", str(self.d / "shots.json"), *args],
+                           capture_output=True, text=True)
+        if check:
+            self.assertEqual(p.returncode, 0, p.stderr)
+        return p
+
+    def assertInOrder(self, out, *parts):
+        pos = -1
+        for part in parts:
+            i = out.find(part, pos + 1)
+            self.assertGreater(i, pos, f"{part!r} missing or out of order in:\n{out}")
+            pos = i
+
+    def test_ios_night(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-night").stdout
+        raw = self.d / "raw"
+        self.assertInOrder(out,
+                           "+ cd ios && xcodegen generate --quiet",
+                           "+ xcodebuild build-for-testing",
+                           "+ xcrun simctl status_bar UDID override --time 9:41",
+                           f"+ xcrun simctl io UDID recordVideo --codec=h264 --force {raw}/ios-night.mp4 &",
+                           "Recording started",
+                           f"+ env TEST_RUNNER_FILM_OUTPUT={raw} TEST_RUNNER_FILM_RECORDING=ios-night",
+                           "-only-testing:TacticalMapsUITests/FilmCaptureTests/testFilmNight",
+                           "SIGINT",
+                           f"{raw}/ios-night.rec.json",
+                           "+ xcrun simctl status_bar UDID clear")
+        self.assertNotIn("uninstall", out)
+        self.assertNotIn("adb", out)
+
+    def test_paper_passes_points(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-paper").stdout
+        self.assertIn("'TEST_RUNNER_FILM_PAPER_POINTS=676.742,487.37,10SEG 48000 80000;", out)
+
+    def test_paper_refused_without_points(self):
+        p = subprocess.run([sys.executable, str(HERE / "record.py"), "--dry-run", "--ios-udid", "UDID",
+                            "--only", "ios-paper"], capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("paperPoints", p.stderr)
+
+    def test_fresh_install_backs_up_first(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "--fresh-install").stdout
+        self.assertInOrder(out, "+ xcodebuild build-for-testing",
+                           "+ xcrun simctl get_app_container UDID com.tacticalmaps.app data",
+                           f"+ rsync -a '<data container>/' {self.d}/backup/ios-data/",
+                           "+ xcrun simctl uninstall UDID com.tacticalmaps.app",
+                           "+ xcrun simctl install UDID", "recordVideo")
+
+    def test_existing_backup_is_kept(self):
+        (self.d / "backup/ios-data").mkdir(parents=True)
+        (self.d / "backup/ios-data/Library").mkdir()
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "--fresh-install").stdout
+        self.assertNotIn("rsync", out)
+        self.assertIn("kept", out)
+        self.assertIn("+ xcrun simctl uninstall UDID com.tacticalmaps.app", out)
+
+    def test_android_fresh_install_needs_consent(self):
+        p = self.dry("--ios-udid", "UDID", "--android-serial", "S", "--fresh-install", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Keystore", p.stderr)
+        self.assertEqual(p.stdout, "")
+
+    def test_restore(self):
+        (self.d / "backup/ios-data").mkdir(parents=True)
+        out = self.dry("--ios-udid", "UDID", "--restore").stdout
+        self.assertInOrder(out, "+ xcrun simctl get_app_container UDID com.tacticalmaps.app data",
+                           "+ xcrun simctl terminate UDID com.tacticalmaps.app",
+                           f"+ rsync -a --delete {self.d}/backup/ios-data/ '<data container>/'",
+                           "restored-")
+        self.assertNotIn("recordVideo", out)
+
+    def test_team_pair_and_account_companion(self):
+        out = self.dry("--ios-udid", "UDID", "--android-serial", "S",
+                       "--only", "ios-team", "android-team", "ios-account").stdout
+        team, account = out.split("# ios-account\n")
+        self.assertIn("recordVideo", team)
+        self.assertIn("screenrecord", team)
+        self.assertIn("+ adb -s S shell date +%s%N", team)
+        self.assertIn("teamCode '<room code>'", team)
+        self.assertIn("recordVideo", account)
+        self.assertNotIn("screenrecord", account)
+        self.assertIn("am instrument", account)
+        self.assertInOrder(out, "./gradlew :app:assembleDebug", "+ adb -s S install -r")
+
+    def test_unknown_recording(self):
+        p = self.dry("--ios-udid", "UDID", "--only", "ios-nope", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("ios-nope", p.stderr)
+
+    def test_android_recording_needs_serial(self):
+        p = self.dry("--ios-udid", "UDID", "--only", "android-team", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--android-serial", p.stderr)
+
+
+@unittest.skipUnless(PdfReader, "pypdf not installed")
+class StripGeorefTests(unittest.TestCase):
+    def test_strip_removes_viewports(self):
+        src = HERE.parents[1] / "testdata/geopdf/tacmap_grid_sf_iso.pdf"
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d) / "plain.pdf"
+            strip(src, dst)
+            before, after = PdfReader(str(src)), PdfReader(str(dst))
+            self.assertTrue(any("/VP" in p for p in before.pages))
+            self.assertEqual(len(after.pages), len(before.pages))
+            for page in after.pages:
+                for key in ("/VP", "/LGIDict", "/Measure"):
+                    self.assertNotIn(key, page)
+
+    def test_strip_removes_lgidict(self):
+        src = HERE.parents[1] / "testdata/geopdf/tacmap_grid_sf_lgictm.pdf"
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d) / "plain.pdf"
+            strip(src, dst)
+            after = PdfReader(str(dst))
+            self.assertTrue(all("/LGIDict" not in p for p in after.pages))
+            self.assertNotIn("/LGIDict", after.trailer["/Root"])
+            self.assertEqual(len(after.pages), len(PdfReader(str(src)).pages))
+
+    def test_cli(self):
+        src = HERE.parents[1] / "testdata/geopdf/tacmap_grid_sf_iso.pdf"
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d) / "out" / "plain.pdf"
+            subprocess.run([sys.executable, str(HERE / "strip_georef.py"), str(src), str(dst)], check=True)
+            self.assertTrue(all("/VP" not in p for p in PdfReader(str(dst)).pages))
 
 
 if __name__ == "__main__":

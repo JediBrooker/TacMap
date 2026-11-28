@@ -32,7 +32,7 @@
     },
     "ios-team": {
       "device": "ios",
-      "test": "testFilmTeam",
+      "test": "testFilmTeamIOS",
       "airplaneAt": 0.0,
       "tapOffset": 0.0
     },
@@ -152,6 +152,20 @@
   },
   "fixtures": {
     "paperPoints": [
+      {
+        "page": [
+          0.0,
+          0.0
+        ],
+        "mgrs": ""
+      },
+      {
+        "page": [
+          0.0,
+          0.0
+        ],
+        "mgrs": ""
+      },
       {
         "page": [
           0.0,
