@@ -2,8 +2,8 @@ import type {Captions, ClipEntry, ClipManifest, Storyboard, Timeline, TimelineSh
 
 export class TimelineError extends Error {}
 
-const MIN_SECONDS = 45;
-const MAX_SECONDS = 55;
+/** Task 2 replaces the side machinery; until then every shot sits in the same spot. */
+export const PHONE_SIDE = 'left' as const;
 
 export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: Captions): Timeline {
   const secondsPerBeat = 60 / sb.bpm;
@@ -58,14 +58,16 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
   }
 
   shots.forEach((s, i) => {
-    s.prevSide = i > 0 ? shots[i - 1].side : null;
-    s.nextSide = i < shots.length - 1 ? shots[i + 1].side : null;
+    // the phone has one fixed place now, so a neighbour just means "there is one"
+    s.prevSide = i > 0 ? PHONE_SIDE : null;
+    s.nextSide = i < shots.length - 1 ? PHONE_SIDE : null;
   });
 
   const totalFrames = shots.reduce((n, s) => n + s.durationInFrames, 0);
   const totalSeconds = totalFrames / sb.fps;
-  if (totalSeconds < MIN_SECONDS || totalSeconds > MAX_SECONDS) {
-    throw new TimelineError(`film is ${totalSeconds.toFixed(1)} s; must be ${MIN_SECONDS}–${MAX_SECONDS} s`);
+  const [minSeconds, maxSeconds] = sb.durationRange;
+  if (totalSeconds < minSeconds || totalSeconds > maxSeconds) {
+    throw new TimelineError(`film "${sb.id}" is ${totalSeconds.toFixed(1)} s; must be ${minSeconds}–${maxSeconds} s`);
   }
 
   const poster = shots.find(s => s.id === sb.posterShot);

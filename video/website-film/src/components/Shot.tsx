@@ -2,6 +2,7 @@ import React from 'react';
 import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
 import {layoutFor, type LayoutKind} from '../lib/layout';
 import {edgeFade, kicked, phonePose} from '../lib/motion';
+import {PHONE_SIDE} from '../lib/timeline';
 import type {TimelineShot} from '../lib/types';
 import {captionFrames} from '../lib/caption';
 import {Caption} from './Caption';
@@ -14,7 +15,7 @@ export const Shot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, 
   const {fps} = useVideoConfig();
   const L = layoutFor(layout);
   const clip = shot.clipEntries[0];
-  const base = phonePose(frame, shot.durationInFrames, shot.prevSide, shot.side, shot.nextSide, L);
+  const base = phonePose(frame, shot.durationInFrames, shot.prevSide, PHONE_SIDE, shot.nextSide, L);
   // Cuts inside the clip are hidden by a quick kick of the phone.
   const pose = kicked(base, frame, fps, clip.cuts);
   // A shot with no neighbour on a side fades on that side instead of turning (see phonePose).
@@ -27,7 +28,6 @@ export const Shot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, 
       <Caption
         text={shot.caption} box={L.caption} canvasWidth={L.width}
         {...captionFrames(shot.durationInFrames)}
-        mirrored={layout === 'wide' && shot.side === 'right'}
       />
     </AbsoluteFill>
   );

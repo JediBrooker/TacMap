@@ -1,0 +1,144 @@
+{
+  "id": "full",
+  "fps": 30,
+  "bpm": 120,
+  "durationRange": [
+    120,
+    150
+  ],
+  "posterShot": "team-live",
+  "music": {
+    "file": "music/one-cool-minute-excerpt.m4a",
+    "licence": "music/LICENCE.md",
+    "offsetSeconds": 0
+  },
+  "shots": [
+    {
+      "id": "symbols",
+      "kind": "phone",
+      "beats": 16,
+      "clips": [
+        "symbols"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "room",
+      "kind": "phone",
+      "beats": 14,
+      "clips": [
+        "room"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "team-live",
+      "kind": "team",
+      "beats": 18,
+      "clips": [
+        "team-ios",
+        "team-android"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "team-updates",
+      "kind": "team",
+      "beats": 22,
+      "clips": [
+        "team-ios",
+        "team-android"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "encryption",
+      "kind": "team",
+      "beats": 14,
+      "clips": [
+        "team-ios",
+        "team-android"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "readout",
+      "kind": "phone",
+      "beats": 18,
+      "clips": [
+        "readout"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "track",
+      "kind": "phone",
+      "beats": 18,
+      "clips": [
+        "track"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "heatmap",
+      "kind": "phone",
+      "beats": 16,
+      "clips": [
+        "heatmap"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "sight",
+      "kind": "phone",
+      "beats": 22,
+      "clips": [
+        "sight"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "rings",
+      "kind": "phone",
+      "beats": 14,
+      "clips": [
+        "rings"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "drawings",
+      "kind": "phone",
+      "beats": 22,
+      "clips": [
+        "drawings"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "paper",
+      "kind": "phone",
+      "beats": 40,
+      "clips": [
+        "paper"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "geopdf",
+      "kind": "phone",
+      "beats": 16,
+      "clips": [
+        "geopdf"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "beats": 14,
+      "clips": [],
+      "pushIns": []
+    }
+  ]
+}

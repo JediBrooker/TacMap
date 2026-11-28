@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {bitrateKbps, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
+import {BUDGETS, bitrateKbps, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
 
 const probeFixture = (o = {}) => ({
   streams: [
@@ -8,7 +8,7 @@ const probeFixture = (o = {}) => ({
   ],
   format: {duration: String(o.duration ?? 48), size: String(o.size ?? 8_000_000)},
 });
-const wideMp4 = {width: 1920, height: 1080, seconds: 48, maxBytes: 12_000_000, videoCodec: 'h264', audio: false};
+const wideMp4 = {width: 1920, height: 1080, seconds: 48, maxBytes: BUDGETS.teaser.limit, videoCodec: 'h264', audio: false};
 
 describe('lib', () => {
   test('bitrate from budget', () => {
@@ -20,6 +20,14 @@ describe('lib', () => {
       'width 1280, expected 1920',
       'size 13000000 bytes, limit 12000000',
     ]));
+  test('budgets are per cut', () => {
+    expect(BUDGETS).toEqual({teaser: {target: 8_000_000, limit: 12_000_000}, full: {target: 20_000_000, limit: 24_000_000}});
+  });
+  test('a 21 MB file fails the teaser limit but fits the full cut', () => {
+    const big = probeFixture({size: 21_000_000});
+    expect(checkProbe(big, wideMp4)).toEqual(['size 21000000 bytes, limit 12000000']);
+    expect(checkProbe(big, {...wideMp4, maxBytes: BUDGETS.full.limit})).toEqual([]);
+  });
   test('good probe is clean', () => expect(checkProbe(probeFixture(), wideMp4)).toEqual([]));
   test('codec, duration and audio mismatches', () =>
     expect(checkProbe(probeFixture({codec: 'vp9', duration: 40, audio: true}), wideMp4)).toEqual([

@@ -2,12 +2,14 @@ import {describe, expect, test} from 'vitest';
 import {buildTimeline} from './timeline';
 import {PUSH_FRAMES, TURN_FRAMES, pushIn} from './motion';
 import type {Captions, ClipEntry, ClipManifest, Storyboard} from './types';
-import sbJson from '../data/storyboard.json';
+import fullJson from '../data/storyboard-full.json';
+import teaserJson from '../data/storyboard-teaser.json';
 import en from '../data/captions/en.json';
 
-const sb = sbJson as Storyboard;
-const names = ['signal', 'offline', 'paper', 'symbols', 'rescue', 'night', 'team-ios', 'team-android', 'account', 'sight'];
-const entry = (name: string, duration = 10): ClipEntry => ({
+const sb = fullJson as unknown as Storyboard;
+const teaser = teaserJson as unknown as Storyboard;
+const names = ['symbols', 'room', 'team-ios', 'team-android', 'readout', 'track', 'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf'];
+const entry = (name: string, duration = 30): ClipEntry => ({
   file: `clips/${name}.mp4`,
   device: name === 'team-android' ? 'android' : 'ios',
   size: [1080, 2340], duration, placeholder: true, cuts: [], taps: [], source: null,
@@ -29,71 +31,70 @@ const omit = (c: Captions, key: string): Captions => {
 };
 
 describe('buildTimeline', () => {
-  test('default storyboard is 52 s at 30 fps', () => {
+  test('full storyboard builds within its range', () => {
     const t = buildTimeline(sb, manifest10s, en);
-    expect(t.totalFrames).toBe(1560);
-    expect(t.shots.map(s => s.id)).toEqual(
-      ['signal', 'offline', 'paper', 'symbols', 'rescue', 'night', 'team', 'account', 'sight', 'end']);
-    expect(t.shots.map(s => s.from)).toEqual([0, 180, 330, 480, 630, 780, 900, 1080, 1200, 1350]);
-    expect(t.posterFrame).toBe(180 + 75);
+    expect(t.totalFrames).toBe(264 * 15);
+    expect(t.shots.map(s => s.id)).toEqual(['symbols', 'room', 'team-live', 'team-updates', 'encryption', 'readout', 'track',
+      'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf', 'end']);
+    expect(t.shots[1].from).toBe(16 * 15);
   });
+  test('teaser storyboard builds within its range', () => {
+    const t = buildTimeline(teaser, manifest10s, en);
+    expect(t.totalFrames).toBe(66 * 15);
+    expect(t.shots.map(s => s.id)).toEqual(['t-symbols', 't-team', 't-encryption', 't-heatmap', 't-sight', 't-paper', 'end']);
+    expect(t.shots[1].caption).toBe('See your team, live.');
+  });
+  test('range comes from the storyboard', () =>
+    expect(() => buildTimeline({...teaser, durationRange: [60, 70]}, manifest10s, en))
+      .toThrow('film "teaser" is 33.0 s; must be 60–70 s'));
   test('non-integer frames per beat round cumulatively', () => {
-    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(1586);
+    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(264 * 30 * 60 / 118));
   });
-  test('sides of neighbours are exposed', () => {
+  test('first and last shots have no neighbour on their open side', () => {
     const s = buildTimeline(sb, manifest10s, en).shots;
-    expect([s[0].prevSide, s[0].nextSide, s[9].nextSide]).toEqual([null, 'right', null]);
-    // military symbols right, SAR markers left, night right: phone shots keep alternating
-    expect([s[3].side, s[4].prevSide, s[4].side, s[4].nextSide]).toEqual(['right', 'right', 'left', 'right']);
+    expect([s[0].prevSide === null, s[0].nextSide !== null, s[13].nextSide === null]).toEqual([true, true, true]);
   });
   test('end shot uses the tagline caption', () => {
     const s = buildTimeline(sb, manifest10s, en).shots;
-    expect(s[9].caption).toBe('Offline field maps. Pay once.');
-    expect(s[6].clipEntries.map(c => c.device)).toEqual(['ios', 'android']);
+    expect(s[13].caption).toBe('Offline field maps. Pay once.');
+    expect(s[2].clipEntries.map(c => c.device)).toEqual(['ios', 'android']);
   });
   test('unknown clip', () => expect(() => buildTimeline(withClip('paper', 'nope'), manifest10s, en))
     .toThrow('unknown clip "nope" in shot "paper"'));
   test('clip too short', () => expect(() => buildTimeline(sb, withDuration('paper', 3.2), en))
-    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 5.00 s'));
-  test('film too long', () => expect(() => buildTimeline(withBeats('end', 30), manifest10s, en))
-    .toThrow('film is 60.0 s; must be 45–55 s'));
-  test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'night')))
-    .toThrow('no caption for shot "night"'));
+    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 20.00 s'));
+  test('film too long', () => expect(() => buildTimeline(withBeats('end', 60), manifest10s, en))
+    .toThrow('film "full" is 155.0 s; must be 120–150 s'));
+  test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'track')))
+    .toThrow('no caption for shot "track"'));
   test('team shot refuses pushIns, it would ignore them', () => {
-    const bad: Storyboard = {...sb, shots: sb.shots.map(s => (s.id === 'team' ? {...s, pushIns: [{at: 1, hold: 1, rect: [0, 0, 1, 1] as [number, number, number, number]}]} : s))};
-    expect(() => buildTimeline(bad, manifest10s, en)).toThrow('shot "team" is a team shot, which ignores pushIns');
+    const bad: Storyboard = {...sb, shots: sb.shots.map(s => (s.id === 'team-live' ? {...s, pushIns: [{at: 1, hold: 1, rect: [0, 0, 1, 1] as [number, number, number, number]}]} : s))};
+    expect(() => buildTimeline(bad, manifest10s, en)).toThrow('shot "team-live" is a team shot, which ignores pushIns');
   });
   test('team shot needs one ios and one android clip', () => expect(() =>
-    buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team" needs one ios and one android clip'));
+    buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team-live" needs one ios and one android clip'));
 });
 
 describe('storyboard push-ins', () => {
   const secondsPerBeat = 60 / sb.bpm;
-  test('the shots the brief asks for have one, and only phone shots do', () => {
-    const withPush = sb.shots.filter(s => s.pushIns.length > 0).map(s => s.id);
-    expect(withPush).toEqual(['offline', 'paper', 'rescue', 'account', 'sight']);
-    for (const s of sb.shots.filter(s => s.pushIns.length > 0)) expect(s.kind).toBe('phone');
-  });
-  test('each rect is on screen and each push starts after the turn in and before the shot ends', () => {
-    for (const s of sb.shots) {
-      for (const p of s.pushIns) {
-        const [x, y, w, h] = p.rect;
-        expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
-        expect(w).toBeGreaterThan(0); expect(h).toBeGreaterThan(0);
-        expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
-        expect(p.at * sb.fps).toBeGreaterThanOrEqual(TURN_FRAMES);
-        expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
-        expect(p.hold).toBeGreaterThan(0);
+  test('team shots carry none, and each rect (once there are any) is on screen', () => {
+    for (const board of [sb, teaser])
+      for (const s of board.shots) {
+        if (s.kind === 'team') expect(s.pushIns).toEqual([]);
+        for (const p of s.pushIns) {
+          const [x, y, w, h] = p.rect;
+          expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+          expect(w).toBeGreaterThan(0); expect(h).toBeGreaterThan(0);
+          expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
+          expect(p.at * sb.fps).toBeGreaterThanOrEqual(TURN_FRAMES);
+          expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
+          expect(p.hold).toBeGreaterThan(0);
+        }
       }
-    }
   });
-  test('sight is back to 1x for a second before the turn out, so the red Blocked line reads whole', () => {
-    const sight = sb.shots.find(s => s.id === 'sight')!;
-    const shotFrames = sight.beats * secondsPerBeat * sb.fps;
-    for (const p of sight.pushIns) {
-      const end = p.at * sb.fps + PUSH_FRAMES + p.hold * sb.fps + PUSH_FRAMES;
-      expect(end).toBeLessThanOrEqual(shotFrames - 1 - TURN_FRAMES - sb.fps);
-      expect(pushIn(Math.round(end) + 1, sb.fps, sight.pushIns).scale).toBe(1);
-    }
+  test('pushIn is back to 1x after a push finishes', () => {
+    const pushes = [{at: 2, hold: 1, rect: [0.1, 0.1, 0.5, 0.2] as [number, number, number, number]}];
+    const end = 2 * sb.fps + PUSH_FRAMES + sb.fps + PUSH_FRAMES;
+    expect(pushIn(Math.round(end) + 1, sb.fps, pushes).scale).toBe(1);
   });
 });

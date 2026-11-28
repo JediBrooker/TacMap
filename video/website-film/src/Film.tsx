@@ -6,13 +6,16 @@ import {Stage, VOID} from './components/Stage';
 import {TeamShot} from './components/TeamShot';
 import type {LayoutKind} from './lib/layout';
 import {loopSeamOpacity, musicVolume} from './lib/motion';
-import storyboard from './data/storyboard.json';
+import fullBoard from './data/storyboard-full.json';
+import teaserBoard from './data/storyboard-teaser.json';
 import type {TimelineShot, Timeline} from './lib/types';
 
 export type Layout = LayoutKind;
+export type Cut = 'full' | 'teaser';
 export type FilmProps = {
   footage: 'placeholder' | 'real';
   layout: Layout;
+  cut: Cut;
   timeline?: Timeline;
 };
 
@@ -36,9 +39,9 @@ const LoopSeam: React.FC = () => {
  * The soundtrack. The film still reads fine muted, this just sits under it. The offset is into the
  * committed excerpt, picked so the 16 s phrase start lands on a shot cut. The other phrase starts don't line up with cuts.
  */
-const Soundtrack: React.FC = () => {
+const Soundtrack: React.FC<{cut: Cut}> = ({cut}) => {
   const {fps, durationInFrames} = useVideoConfig();
-  const {music} = storyboard;
+  const {music} = cut === 'full' ? fullBoard : teaserBoard;
   if (!music) return null;
   return (
     <Audio
@@ -49,9 +52,9 @@ const Soundtrack: React.FC = () => {
   );
 };
 
-export const Film: React.FC<{timeline?: Timeline; layout: Layout}> = ({timeline, layout}) => (
+export const Film: React.FC<{timeline?: Timeline; layout: Layout; cut: Cut}> = ({timeline, layout, cut}) => (
   <Stage>
-    <Soundtrack />
+    <Soundtrack cut={cut} />
     {timeline?.shots.map(shot => (
       <Sequence key={shot.id} from={shot.from} durationInFrames={shot.durationInFrames} name={shot.id}>
         <ShotByKind shot={shot} layout={layout} />

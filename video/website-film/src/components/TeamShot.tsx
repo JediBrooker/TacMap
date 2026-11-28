@@ -23,7 +23,7 @@ export const TeamShot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({sh
   const {fps} = useVideoConfig();
   const L = layoutFor(layout);
   const T = teamLayoutFor(layout);
-  const group = phonePose(frame, shot.durationInFrames, shot.prevSide, shot.side, shot.nextSide, L);
+  const group = phonePose(frame, shot.durationInFrames, shot.prevSide, 'center', shot.nextSide, L);
   const opacity = edgeFade(frame, shot.durationInFrames, shot.prevSide, shot.nextSide);
   const [leftPose, rightPose] = pairPoses(group, T, L);
   // Each phone kicks at its own clip's cuts.

@@ -1,0 +1,79 @@
+{
+  "id": "teaser",
+  "fps": 30,
+  "bpm": 120,
+  "durationRange": [
+    30,
+    45
+  ],
+  "posterShot": "t-team",
+  "music": {
+    "file": "music/one-cool-minute-excerpt.m4a",
+    "licence": "music/LICENCE.md",
+    "offsetSeconds": 0
+  },
+  "shots": [
+    {
+      "id": "t-symbols",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "symbols"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "t-team",
+      "kind": "team",
+      "beats": 12,
+      "clips": [
+        "team-ios",
+        "team-android"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "t-encryption",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "room"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "t-heatmap",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "heatmap"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "t-sight",
+      "kind": "phone",
+      "beats": 10,
+      "clips": [
+        "sight"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "t-paper",
+      "kind": "phone",
+      "beats": 10,
+      "clips": [
+        "paper"
+      ],
+      "pushIns": []
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "beats": 10,
+      "clips": [],
+      "pushIns": []
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 // npm run verify -- [--release]
+// Checks every cut that render.json lists (a --cut=teaser render only has the teaser).
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync, statSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {LIMIT_BYTES, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
+import {BUDGETS, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(root, 'out');
@@ -16,17 +17,25 @@ const checked = (label, fn) => {
   try { fn(); } catch (e) { fail(`${label}: could not read it (${String(e.stderr || e.message).trim().split('\n')[0]})`); }
 };
 
-const storyboard = JSON.parse(readFileSync(resolve(root, 'src/data/storyboard.json'), 'utf8'));
 const renderJsonPath = resolve(out, 'render.json');
 if (!existsSync(renderJsonPath)) {
   console.log('FAIL out/render.json missing; run "npm run render" first');
   process.exit(1);
 }
 const info = JSON.parse(readFileSync(renderJsonPath, 'utf8'));
-const seconds = info.totalFrames / storyboard.fps;
-console.log(`render.json: footage=${info.footage}, ${info.totalFrames} frames (${seconds} s), poster frame ${info.posterFrame}, rendered ${info.renderedAt}`);
+const cuts = Object.keys(info.cuts ?? {});
+if (cuts.length === 0) {
+  console.log('FAIL out/render.json lists no cuts; re-run "npm run render"');
+  process.exit(1);
+}
+const storyboards = Object.fromEntries(cuts.map(c => [c, JSON.parse(readFileSync(resolve(root, `src/data/storyboard-${c}.json`), 'utf8'))]));
+for (const c of cuts) {
+  const {totalFrames, posterFrame} = info.cuts[c];
+  console.log(`render.json: ${c}: footage=${info.footage}, ${totalFrames} frames (${totalFrames / storyboards[c].fps} s), poster frame ${posterFrame}, rendered ${info.renderedAt}`);
+}
 
-const outputs = ['mp4', 'webm', 'poster.jpg', 'poster.webp'].flatMap(e => ['wide', 'tall'].map(n => e.startsWith('poster') ? `film-${n}-${e}` : `film-${n}.${e}`));
+const names = cuts.flatMap(c => ['wide', 'tall'].map(n => `${c}-${n}`));
+const outputs = names.flatMap(n => [`${n}.mp4`, `${n}.webm`, `${n}-poster.jpg`]);
 if (info.startedAt) {
   const present = outputs.filter(f => existsSync(resolve(out, f))).map(f => ({name: f, mtimeMs: statSync(resolve(out, f)).mtimeMs}));
   for (const f of staleFiles(present, Date.parse(info.startedAt))) fail(`${f} is stale: older than the render that wrote render.json (${info.startedAt})`);
@@ -54,24 +63,29 @@ function stillLuma(file, w, h) {
   return meanLuma709(buf);
 }
 
-for (const [name, [w, h]] of Object.entries(shapes)) {
-  for (const [ext, videoCodec] of Object.entries(codecs)) {
-    const file = resolve(out, `film-${name}.${ext}`);
-    const label = `film-${name}.${ext}`;
-    if (!existsSync(file)) { fail(`${label} missing`); continue; }
-    checked(label, () => {
-      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]).toString());
-      const problems = checkProbe(probe, {width: w, height: h, seconds, maxBytes: LIMIT_BYTES, videoCodec, audio: Boolean(storyboard.music)});
-      if (problems.length) problems.forEach(p => fail(`${label}: ${p}`));
-      else ok(`${label}: ${w}x${h} ${videoCodec} ${Number(probe.format.duration).toFixed(2)} s ${probe.format.size} bytes`);
-      const {firstLuma, lastLuma} = firstLastLuma(file, w, h);
-      (firstLuma <= 30 ? ok : fail)(`${label}: first frame luma ${firstLuma.toFixed(1)} (max 30)`);
-      (lastLuma <= 30 ? ok : fail)(`${label}: last frame luma ${lastLuma.toFixed(1)} (max 30)`);
-    });
-  }
-  for (const ext of ['jpg', 'webp']) {
-    const file = resolve(out, `film-${name}-poster.${ext}`);
-    const label = `film-${name}-poster.${ext}`;
+for (const cut of cuts) {
+  const storyboard = storyboards[cut];
+  const seconds = info.cuts[cut].totalFrames / storyboard.fps;
+  for (const [name, [w, h]] of Object.entries(shapes)) {
+    for (const [ext, videoCodec] of Object.entries(codecs)) {
+      const label = `${cut}-${name}.${ext}`;
+      const file = resolve(out, label);
+      if (!existsSync(file)) { fail(`${label} missing`); continue; }
+      checked(label, () => {
+        const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]).toString());
+        const problems = checkProbe(probe, {width: w, height: h, seconds, maxBytes: BUDGETS[cut].limit, videoCodec, audio: Boolean(storyboard.music)});
+        if (problems.length) problems.forEach(p => fail(`${label}: ${p}`));
+        else ok(`${label}: ${w}x${h} ${videoCodec} ${Number(probe.format.duration).toFixed(2)} s ${probe.format.size} bytes`);
+        // Only the teaser loops, so only it has to start and end on near-black.
+        if (cut === 'teaser') {
+          const {firstLuma, lastLuma} = firstLastLuma(file, w, h);
+          (firstLuma <= 30 ? ok : fail)(`${label}: first frame luma ${firstLuma.toFixed(1)} (max 30)`);
+          (lastLuma <= 30 ? ok : fail)(`${label}: last frame luma ${lastLuma.toFixed(1)} (max 30)`);
+        }
+      });
+    }
+    const label = `${cut}-${name}-poster.jpg`;
+    const file = resolve(out, label);
     if (!existsSync(file)) { fail(`${label} missing`); continue; }
     checked(label, () => {
       const luma = stillLuma(file, w, h);
@@ -86,7 +100,7 @@ if (release) {
   if (!existsSync(manifestPath)) fail('release: real manifest public/clips/manifest.json is missing (only the placeholder manifest exists)');
   else {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    const problems = releaseManifestProblems(manifest, storyboard);
+    const problems = Object.values(storyboards).flatMap(sb => releaseManifestProblems(manifest, sb));
     problems.forEach(p => fail(`release: ${p}`));
     if (!problems.length) ok(`release: real manifest has every storyboard clip, no placeholders, and a source on each`);
   }

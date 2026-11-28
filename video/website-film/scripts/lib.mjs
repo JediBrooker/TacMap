@@ -1,7 +1,10 @@
 // Pure helpers shared by render.mjs and verify.mjs.
 
-export const BUDGET_BYTES = 8_000_000;
-export const LIMIT_BYTES = 12_000_000;
+// Per-cut file budgets: the teaser autoplays on the page, the full demo loads only on play.
+export const BUDGETS = {
+  teaser: {target: 8_000_000, limit: 12_000_000},
+  full: {target: 20_000_000, limit: 24_000_000},
+};
 
 export function bitrateKbps(budgetBytes, seconds, audioKbps) {
   return Math.floor((budgetBytes * 8 * 0.9) / seconds / 1000 - audioKbps);

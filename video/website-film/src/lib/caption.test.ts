@@ -1,6 +1,9 @@
 import {expect, test} from 'vitest';
 import en from '../data/captions/en.json';
-import storyboard from '../data/storyboard.json';
+import fullBoard from '../data/storyboard-full.json';
+import teaserBoard from '../data/storyboard-teaser.json';
+
+const storyboard = {shots: [...fullBoard.shots, ...teaserBoard.shots]};
 import {captionFrames, fitsOneLine, letterStyle, TAGLINE_IN} from './caption';
 import {endCardLayoutFor, layoutFor, teamLayoutFor} from './layout';
 
@@ -30,7 +33,8 @@ test('the team caption and the tagline fit one line in both layouts', () => {
   for (const k of ['wide', 'tall'] as const) {
     const team = teamLayoutFor(k).caption;
     const tagline = endCardLayoutFor(k).tagline;
-    expect(fitsOneLine(en.team, team.fontSize, team.width)).toBe(true);
+    for (const shot of storyboard.shots.filter(s => s.kind === 'team'))
+      expect(fitsOneLine((en as Record<string, string>)[shot.id], team.fontSize, team.width), shot.id).toBe(true);
     expect(fitsOneLine(en.tagline, tagline.fontSize, tagline.width)).toBe(true);
   }
 });
@@ -48,7 +52,7 @@ test('every letter of every caption has left by the last frame of its shot', () 
   }
 });
 test('the tagline has fully appeared before the final fade and never leaves', () => {
-  const end = storyboard.shots.find(s => s.kind === 'end')!;
+  const end = fullBoard.shots.find(s => s.kind === 'end')!;
   const duration = end.beats * 15;
   const letters = Array.from(en.tagline);
   const shown = (frame: number) => letters.map((_, i) => letterStyle(i, letters.length, frame, TAGLINE_IN, duration).opacity);
