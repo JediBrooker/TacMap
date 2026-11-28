@@ -236,14 +236,12 @@ encoding settings that meet the size limits, and component structure.
   the camera so "from me" distance reads. Only 6a (paper map) and 6b (GeoPDF)
   show imported maps. These chapters therefore show the phone online.
 - **Unit Sync shows a whole team, not two phones (owner).** Chapters 3a-3c show
-  several members on both phones' maps and in the room's member list. The two
-  phones on screen are real devices taking real taps; three or four more members
-  (e.g. ALPHA-2, CHARLIE-3, DELTA-4, HQ) join the same room through the real relay
-  as headless clients (an updated `scripts/sync_push_situation.mjs`: current room
-  crypto, local relay URL), sending real encrypted, signed presence at simulated
-  positions around the map, some moving. Everything drawn is the app rendering
-  real room traffic; those members simply have no screen of their own, as the
-  phones' own GPS positions are simulated.
+  four members on both phones' maps and in the room's member list: the two
+  recorded phones (iPhone ALPHA, Android BRAVO) plus **two more real Android
+  emulators** (CHARLIE, DELTA) running the same film app, joined to the same room,
+  each at its own simulated position near the camera, one of them walking. They
+  are not recorded; they are real members whose markers and roster entries the
+  two recorded phones show. (Owner chose real emulators over scripted clients.)
 - Format: both a teaser (autoplay, muted) and the full walkthrough (click to
   play), 2 to 2½ minutes.
 - Order and content: the owner's list above, with the terrain heat map in the
