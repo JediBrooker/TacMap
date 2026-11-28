@@ -72,18 +72,22 @@ full-screen footage. The gain comes mostly from subtraction and camera motion.
 
 ## Constraints
 
-- **Recording needs a Mac.** iOS footage comes from the iOS simulator. The 3.0
-  raw recordings are not in the repo (they lived in the ignored
-  `ios/build/store-captures/` on the machine that made them). The cloud session
-  cannot run the simulator. Either the owner runs the recording script on their
-  Mac, or attaches the Mac to a session via Remote Control so it can be run
-  there.
+- **Recording needs the owner's Mac.** iOS footage comes from the iOS
+  simulator, Android footage from the Android emulator. The 3.0 raw recordings
+  are not in the repo (they lived in the ignored `ios/build/store-captures/` on
+  the machine that made them). The cloud session cannot run either. Decided:
+  the owner attaches their Mac to the session via Remote Control, and the
+  builder drives the simulator and emulator there and retakes as needed. Fallback
+  if the Mac can't attach: a script the owner runs in one pass, with a runbook
+  and self-checks.
+- **Anything that cuts the Mac's own network also cuts Remote Control.** So no
+  Mac-wide network cuts (Network Link Conditioner) while attached.
 - **Debug hooks are Debug-build only** (`docs/DEBUG_HOOKS.md`): import a PDF,
   set the camera, grid on, online/offline basemap, night mode. Captures use a
   Debug build.
-- **Tools are behind the one-time unlock since 3.1.0.** Capture builds must show
-  the unlocked app through StoreKit testing (the repo already has
-  `PaywallScreenshotTests`), not by patching the gate.
+- **Tools are behind the one-time unlock since 3.1.0.** Captures use a fresh
+  install's real free trial on both platforms (builder's call, see below), not a
+  faked purchase and not a patched gate. The trial notice is kept out of frame.
 - **Site security policy:** `media-src 'self'` (video must be served from the
   site), inline scripts and styles are allow-listed by hash in
   `site/src/security-policy.mjs`. Any inline script or style change means
@@ -126,29 +130,46 @@ slow to iterate.
   home page, before "REF 01 Compare". Autoplays muted and loops.
 - **Real TacMap screens only**, including the opener.
 - **Build with Remotion.**
-- **Storyboard** (proposed, not objected to): one short line per shot, built
-  around the site's headline "Your field map. Ready offline. Synced when
-  connected."
+- **Recording:** the builder records on the owner's Mac via Remote Control.
+- **Android is in.** The team shot pairs an iPhone with an Android phone (the
+  site's "one app on both platforms" point), and the opener is recorded on the
+  Android emulator.
+- **Speed-ups and trims are allowed** within a shot, and setup may happen before
+  recording starts (for example loading the PDF through the debug import hook
+  instead of showing the file picker). The line: every frame is a real
+  recording, and nothing appears that the app didn't actually produce. Cuts
+  inside a shot are hidden by the phone's movement.
+- **Offline first, then connected**, mirroring the site's headline "Your field
+  map. Ready offline. Synced when connected." Line of sight needs online
+  lookups, so it sits in the connected half with the phone visibly online, and
+  nothing in the film implies it works offline.
+- **German page:** the same English film on both pages for now, with a German
+  `aria-label` on `de.html`. Captions live in a strings file, so German captions
+  are a later render.
+- **Music:** the owner picks a track from a library that's free for commercial
+  use (for example YouTube Audio Library or Pixabay Music). Shots are timed to
+  its beat. Until it arrives, the builder times to a placeholder tempo and
+  re-times once the track is in. The track's licence terms are recorded next to
+  the file.
+- **Storyboard:** one short line per shot.
 
-| # | Line | What happens on the phone |
-|---|------|---------------------------|
-| 1 | Lose signal. Keep the map. | Connectivity drops (see rule below); the offline map stays sharp. |
-| 2 | Your field map. Ready offline. | Phone turns upright on a topo map; view pushes in on the live MGRS readout. |
-| 3 | Bring any paper map. | Import a PDF, add control points, the map locks into place. |
-| 4 | Plan in real symbols. | Build an APP-6 unit, drop it, draw a phase line. |
-| 5 | See what you can see. | Line of sight; the blocked part turns red. |
-| 6 | One map for the whole team. | Two phones side by side; a symbol placed on one appears on the other. |
-| 7 | No account. No server. | Joining with a team code. |
-| 8 | Red light after dark. | Night mode turns the screen red; the glow behind turns red with it. |
-| 9 | (end card) | TacMap logo, "Offline field maps. Pay once.", App Store and Google Play badges. |
+| # | Line | What happens on the phone | Network |
+|---|------|---------------------------|---------|
+| 1 | Lose signal. Keep the map. | Android emulator goes into airplane mode; the offline map stays sharp. | offline |
+| 2 | Your field map. Ready offline. | Phone turns upright on a topo map; view pushes in on the live MGRS readout. | offline |
+| 3 | Bring any paper map. | Control points are added to a PDF map, which locks into place (sped up). | offline |
+| 4 | Plan in real symbols. | Build an APP-6 unit, drop it, draw a phase line. | offline |
+| 5 | Red light after dark. | Night mode turns the screen red; the glow behind turns red with it. | offline |
+| 6 | One map for the whole team. | iPhone and Android phone side by side; a symbol placed on one appears on the other. | online |
+| 7 | No account. No server to set up. | The Unit Sync room after joining, with its members. No join code readable. | online |
+| 8 | See what you can see. | Line of sight; the blocked part turns red. Status bar shows the phone online. | online |
+| 9 | (end card) | TacMap logo, "Offline field maps. Pay once.", App Store and Google Play badges. | — |
 
 **Opener honesty rule.** The loss of connectivity shown must be real for the
-device on screen, and the status bar must show that real state. Acceptable:
-Android emulator in airplane mode (real radio state and status bar), or the iOS
-simulator with the network actually cut (for example Network Link Conditioner
-at 100% loss) and a status-bar override that matches that real state. The map
-on screen must genuinely come from offline data (an imported GeoPDF or offline
-tiles).
+device on screen, and the status bar must show that real state. Decided: the
+Android emulator in airplane mode, which changes the real radio state and
+status bar without touching the Mac's network. The map on screen must genuinely
+come from offline data (an imported GeoPDF or offline tiles).
 
 ## The design
 
@@ -197,22 +218,30 @@ tiles).
 
 ### Recording
 
-- A new XCUITest harness alongside the existing ones in
-  `scripts/store_capture/` (the existing `FeatureCaptureTests.swift` is pinned
-  to the 3.0 snapshot and used for stills). It records one continuous clip per
-  shot with `simctl io recordVideo`, driven by a script. Actions are slower and
-  deliberate, with pauses so each result reads on screen.
+- New film harnesses alongside the existing ones in `scripts/store_capture/`:
+  an XCUITest for iOS and an instrumentation test for Android (the existing
+  `FeatureCaptureTests.swift` and `FeatureCaptureTest.kt` are pinned to the 3.0
+  snapshot and used for stills). They record one continuous clip per shot with
+  `simctl io recordVideo` and Android `screenrecord`, following the existing
+  README's notes (signal the Android recorder with SIGINT and wait before
+  pulling). Actions are slower and deliberate, with pauses so each result reads
+  on screen. They run against the current app version on the owner's Mac,
+  driven by the builder over Remote Control.
 - Same fixtures as the store captures: the public-domain USGS San Francisco
   North PDF (`scripts/fetch_samples.sh`) and its metadata-free copy for manual
   calibration.
-- Clean status bar via `simctl status_bar override` (time, battery), except
-  where the opener rule above applies.
-- The two-phone sync shot records two clients against the pinned local relay,
-  as the existing Team test does. Using an iPhone and an Android phone makes
-  the point that one team can mix platforms.
-- **Tap log:** the harness writes each tap's position and time relative to the
-  recording's start into a JSON file beside the clip, so the tap circles land
-  exactly where real taps happened.
+- Clean status bar via `simctl status_bar override` on iOS and demo mode on
+  Android (time, battery), except where the opener rule above applies. In the
+  online half, the status bar must show a connection.
+- The two-phone sync shot records an iPhone and an Android phone at the same
+  time against the pinned local relay, as the existing Team test does, using a
+  fresh run-scoped room. The two clips are aligned by wall-clock timestamps.
+- **No join code is ever readable on screen** (the capture README forbids it).
+  Shot 7 is framed on the room after joining, not on the code.
+- **Tap log:** both harnesses write each tap's position and time relative to
+  the recording's start into a JSON file beside the clip, so the tap circles
+  land exactly where real taps happened. Sped-up shots scale the tap times to
+  match.
 - **Hand-off:** a script trims each recording to its shot, encodes it at high
   quality (roughly 1–3 MB per clip) and writes a manifest. The trimmed clips
   and manifest are committed under `video/website-film/` so the film can be
@@ -221,7 +250,9 @@ tiles).
 ### Sound
 
 Plays muted by default; visitors can unmute via the controls. The film must not
-rely on sound. Soundtrack: to be confirmed with the owner (see open questions).
+rely on sound. The soundtrack is a track the owner picks from a
+free-for-commercial-use library (see decisions). AAC at about 128 kbit/s adds
+under 1 MB to each file.
 
 ### Output and the website
 
@@ -233,7 +264,8 @@ rely on sound. Soundtrack: to be confirmed with the owner (see open questions).
   `<video autoplay muted loop playsinline controls preload="metadata" poster=…>`,
   with `<source media=…>` choosing the tall file on narrow screens and the
   widescreen one otherwise. An `aria-label` lists the film's lines in order, so
-  screen-reader users get the same story.
+  screen-reader users get the same story. `de.html` uses the same English video
+  files with a German `aria-label`.
 - The site tests must still pass, and the en/de structure stays identical.
 
 ### Verification
@@ -254,6 +286,20 @@ strength, which side the phone sits on per shot, how the end-card logo is
 assembled from footage, the encoding settings that meet the size budget, and
 the structure of the Remotion components.
 
+## Calls made without the owner (check these)
+
+- **Shot 7's caption is "No account. No server to set up."** Unit Sync routes
+  through a relay, so plain "No server" would be untrue. The wording matches the
+  site's "without standing up a server."
+- **No join code readable on screen.** Follows the capture README's rule.
+- **Unlocked tools via a fresh install's real free trial** on both platforms,
+  with the trial notice out of frame.
+- **Inter** for captions, **generic phone frame drawn in code**, **4:5** for the
+  tall version, **`video/website-film/`** as a self-contained project, and
+  **trimmed clips committed** to the repo (about 1–3 MB each).
+
 ## Open questions
 
-(To be filled in after the reviewer's read.)
+None. The reviewer's questions were answered by the owner on 28 November 2026
+(recording via Remote Control, Android in, speed-ups allowed, offline-then-
+connected order, English film on both pages, owner-picked music track).
