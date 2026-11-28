@@ -54,6 +54,23 @@ struct OpsecSettingsView: View {
                 }
 
                 Section {
+                    Picker(
+                        Messages.compassUnitsTitle(),
+                        selection: settingBinding(\.bearingUnit, set: opsec.setBearingUnit)
+                    ) {
+                        ForEach(BearingUnit.allCases) { unit in
+                            Text(unit.label).tag(unit)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.compassUnits")
+                } header: {
+                    Text(Messages.compassUnitsTitle())
+                } footer: {
+                    Text(Messages.compassUnitsHelp())
+                }
+
+                Section {
                     ForEach(MapOrientationMode.allCases) { mode in
                         Button {
                             _ = opsec.setMapOrientationMode(mode)

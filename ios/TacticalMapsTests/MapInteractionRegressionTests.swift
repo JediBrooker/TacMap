@@ -231,6 +231,19 @@ final class MapInteractionRegressionTests: XCTestCase {
         XCTAssertEqual(MapHeading.milsString(for: 359.99), "0000")
     }
 
+    func testHeadingFormatsAsZeroPaddedDegrees() {
+        XCTAssertEqual(MapHeading.wholeDegrees(for: 0), 0)
+        XCTAssertEqual(MapHeading.wholeDegrees(for: 90), 90)
+        XCTAssertEqual(MapHeading.wholeDegrees(for: -90), 270)
+        XCTAssertEqual(MapHeading.wholeDegrees(for: 359.6), 0)
+        XCTAssertEqual(MapHeading.degreesString(for: 45.4), "045°")
+        XCTAssertEqual(MapHeading.degreesString(for: 359.99), "000°")
+        XCTAssertEqual(BearingUnit.degrees.bearingString(for: 180), "180°")
+        XCTAssertEqual(BearingUnit.mils.bearingString(for: 180), "3200")
+        XCTAssertEqual(BearingUnit.mils.toggled, .degrees)
+        XCTAssertEqual(BearingUnit.degrees.toggled, .mils)
+    }
+
     func testCompassTapResetsBeforeEnteringHeadingUp() {
         XCTAssertEqual(
             MapHeading.compassTapAction(

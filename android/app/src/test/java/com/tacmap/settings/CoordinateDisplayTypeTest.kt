@@ -27,6 +27,23 @@ class CoordinateDisplayTypeTest {
         assertEquals(CoordinateDisplayType.entries.toSet(), CoordinateDisplayType.entries.map { it.next }.toSet())
     }
 
+    @Test fun bearingUnitDefaultsToMilsAndRoundTrips() {
+        assertEquals(BearingUnit.MILS, BearingUnit.fromPersisted(null))
+        assertEquals(BearingUnit.MILS, BearingUnit.fromPersisted("unknown"))
+        BearingUnit.entries.forEach { unit ->
+            assertEquals(unit, BearingUnit.fromPersisted(unit.name))
+            assertEquals(unit, unit.toggled.toggled)
+        }
+        assertEquals(BearingUnit.DEGREES, BearingUnit.MILS.toggled)
+    }
+
+    @Test fun bearingUnitCarriesOverOldGridMagneticDegreesChoice() {
+        assertEquals(BearingUnit.DEGREES, BearingUnit.fromPersisted(null, legacyGridMagneticMils = false))
+        assertEquals(BearingUnit.MILS, BearingUnit.fromPersisted(null, legacyGridMagneticMils = true))
+        // a saved setting beats the old G-M flag
+        assertEquals(BearingUnit.MILS, BearingUnit.fromPersisted("MILS", legacyGridMagneticMils = false))
+    }
+
     @Test fun mapOrientationDefaultsNorthUpAndRoundTrips() {
         assertEquals(MapOrientationMode.NORTH_UP, MapOrientationMode.fromPersisted(null))
         assertEquals(MapOrientationMode.NORTH_UP, MapOrientationMode.fromPersisted("unknown"))

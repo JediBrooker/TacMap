@@ -576,7 +576,8 @@ struct QuickAddSymbolButton: View {
 }
 
 /// Top-right compass chip. N marker rotates live with map heading,
-/// lower half shows NATO mils (6400/circle). Tap to reset to north.
+/// lower half shows the heading in mils (6400/circle) or degrees, per the
+/// Compass units setting. Tap to reset to north.
 struct CompassChip: View {
     @ObservedObject private var appLanguage = AppLanguage.shared
     /// Map heading in degrees (0 = north-up, 90 = east-up).
@@ -584,16 +585,26 @@ struct CompassChip: View {
     let orientationMode: MapOrientationMode
     let headingAvailable: Bool
     let northReference: HeadingNorthReference?
+    var bearingUnit: BearingUnit = .mils
     /// Triggered when the user taps the chip.
     let onTap: () -> Void
 
     private let size: CGFloat = 56
     private let northDialSize: CGFloat = 34
 
-    /// NATO mils, 6400 per circle. N=0000 E=1600 S=3200 W=4800.
-    /// Wraps via modulo so 6400 displays as 0000.
-    private var milsString: String {
-        MapHeading.milsString(for: heading)
+    /// mils: N=0000 E=1600 S=3200 W=4800. degrees: N=000° E=090°.
+    /// both wrap so a full turn reads as zero again
+    private var bearingString: String {
+        bearingUnit.bearingString(for: heading)
+    }
+
+    private var headingAccessibilityLabel: String {
+        switch bearingUnit {
+        case .mils:
+            return L10n.text("%1$@, map heading %2$@ mils, %3$@", orientationMode.label, MapHeading.milsString(for: heading), referenceAccessibilityLabel)
+        case .degrees:
+            return Messages.compassHeadingDegreesA11y(orientationMode.label, "\(MapHeading.wholeDegrees(for: heading))", referenceAccessibilityLabel)
+        }
     }
 
     private var referenceSuffix: String {
@@ -642,7 +653,7 @@ struct CompassChip: View {
 
                 // ----- Rotating N marker (orbits the upper compass face) -----
                 // Keep this dial above the separator so south-facing headings
-                // cannot collide with the static mils readout.
+                // cannot collide with the static bearing readout.
                 // Triangle tick at the top edge.
                 VStack(spacing: 0) {
                     Image(systemName: "triangle.fill")
@@ -667,17 +678,17 @@ struct CompassChip: View {
                 .rotationEffect(.degrees(-heading))
                 .offset(y: -(size - northDialSize) / 2)
 
-                // ----- Static mils readout (always upright, easy to read) -----
+                // ----- Static bearing readout (always upright, easy to read) -----
                 VStack(spacing: 0) {
                     Spacer()
-                    Text("\(milsString)\(referenceSuffix)")
+                    Text("\(bearingString)\(referenceSuffix)")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color(red: 0.55, green: 0.95, blue: 0.55))
                         .padding(.bottom, 5)
                 }
                 .frame(width: size, height: size)
 
-                // Thin separator between rotating face and mils readout.
+                // Thin separator between rotating face and bearing readout.
                 Rectangle()
                     .fill(.white.opacity(0.10))
                     .frame(width: size * 0.55, height: 0.5)
@@ -686,9 +697,7 @@ struct CompassChip: View {
             .frame(width: size, height: size)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(
-            L10n.text("%1$@, map heading %2$@ mils, %3$@", orientationMode.label, milsString, referenceAccessibilityLabel)
-        )
+        .accessibilityLabel(headingAccessibilityLabel)
         .accessibilityHint(tapHint)
     }
 }

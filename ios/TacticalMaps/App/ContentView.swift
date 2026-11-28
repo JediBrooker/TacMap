@@ -1319,6 +1319,8 @@ struct ContentView: View {
                 gridMagneticDegrees: GridMagnetic.angle(
                     latitude: headerCoordinate?.latitude,
                     longitude: headerCoordinate?.longitude),
+                bearingUnit: opsec.bearingUnit,
+                onToggleBearingUnit: { opsec.setBearingUnit(opsec.bearingUnit.toggled) },
                 distanceFromUser: distanceFromUserToCrosshair,
                 // GPS altitude is only a stand-in while the banner reads out
                 // your own position, never for a crosshair somewhere else.
@@ -1538,6 +1540,7 @@ struct ContentView: View {
                         orientationMode: opsec.mapOrientationMode,
                         headingAvailable: locationService.isHeadingAvailable,
                         northReference: locationService.headingNorthReference,
+                        bearingUnit: opsec.bearingUnit,
                         onTap: handleCompassTap
                     )
                     .tourTarget(.compass)
@@ -1598,7 +1601,7 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, max(bottomInset, 8) + 6)
         } else if measureSession.isActive {
-            MeasureToolbar(session: measureSession) {
+            MeasureToolbar(session: measureSession, bearingUnit: opsec.bearingUnit) {
                 profileRequest = ElevationProfileRequest(measureSession.points)
             }
                 .padding(.horizontal, 12)

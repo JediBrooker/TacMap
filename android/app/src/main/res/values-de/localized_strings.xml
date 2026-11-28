@@ -142,6 +142,11 @@
     <string name="chat_recipient_in_background">"TacMap dieser Einheit läuft im Hintergrund und kann erst wieder Chatnachrichten empfangen, wenn die App geöffnet wird."</string>
     <string name="chat_replay_table_full">"Eine Nachricht aus einer neuen Sitzung einer Einheit wurde blockiert, weil der Wiedergabeschutz des Chats in diesem Raum voll ist. Erstelle einen neuen Beitrittscode, um weiter mit neuen Sitzungen zu chatten."</string>
     <string name="common_ok">"OK"</string>
+    <string name="compass_degrees_a11y">", Kompass, %1$s Grad"</string>
+    <string name="compass_units_degrees">"Grad (360°)"</string>
+    <string name="compass_units_help">"Legt fest, wie Kompass, Peilung im Messwerkzeug und Gitter-magnetischer Winkel angezeigt werden. Standard ist Strich."</string>
+    <string name="compass_units_mils">"Strich (6400)"</string>
+    <string name="compass_units_title">"Kompasseinheiten"</string>
     <string name="coord_chip_hint">"Koordinatenformat, %1$s. Tippen zum Wechseln."</string>
     <string name="coord_chip_latlon">"LAT/LON"</string>
     <string name="coord_chip_mgrs">"MGRS"</string>
@@ -471,6 +476,7 @@
     <string name="tour_add_title">"Symbol platzieren"</string>
     <string name="tour_back">"Zurück"</string>
     <string name="tour_compass_body">"Zeigt die Kartenausrichtung in Strich. Tippe darauf, um die Karte wieder nach Norden auszurichten oder deiner Blickrichtung folgen zu lassen."</string>
+    <string name="tour_compass_body_degrees">"Zeigt die Kartenausrichtung in Grad. Tippe darauf, um die Karte wieder nach Norden auszurichten oder deiner Blickrichtung folgen zu lassen."</string>
     <string name="tour_compass_title">"Kompass"</string>
     <string name="tour_edit_body">"Tippe auf ein Symbol oder eine Zeichnung, um es zu bearbeiten, oder halte es gedrückt und ziehe es, um es zu verschieben. Du kannst diese Tour jederzeit im Menü unter „Über TacMap und Mitwirkende“ erneut abspielen."</string>
     <string name="tour_edit_title">"Bearbeiten und verschieben"</string>
