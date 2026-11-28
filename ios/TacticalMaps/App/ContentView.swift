@@ -535,6 +535,7 @@ struct ContentView: View {
                     readOnly: !access.isFullVersion,
                     drawingControlsPreview: drawingControlsPreview,
                     presence: syncManager.presence,
+                    trackRecorder: trackRecorder,
                     onPeerTap: presentDirectChat,
                     onMutationError: { missionMutationMessage = $0 },
                     onEmptyMapLongPress: { coordinate in

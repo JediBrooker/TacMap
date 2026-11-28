@@ -44,10 +44,12 @@ import com.tacmap.map.render.HeatmapGroundLayer
 import com.tacmap.map.render.PresenceLayer
 import com.tacmap.map.render.TileMapView
 import com.tacmap.map.render.TileSource
+import com.tacmap.map.render.TrackTrailLayer
 import com.tacmap.map.render.UserLocationCanvas
 import com.tacmap.map.render.WaypointLabelsLayer
 import com.tacmap.map.render.WaypointSymbolsLayer
 import com.tacmap.map.render.UnitAmplifierLabelsLayer
+import com.tacmap.models.TrackPoint
 import com.tacmap.sync.PresencePeer
 import com.tacmap.waypoints.Waypoint
 import androidx.compose.ui.unit.dp
@@ -116,6 +118,8 @@ internal fun CustomMapScreen(
     drawingsVisible: Boolean = true,
     userLocationVisible: Boolean = true,
     peers: Map<String, PresencePeer> = emptyMap(),
+    /** the recorder's in-memory points (live or finished-not-discarded), drawn as a trail */
+    trackPoints: List<TrackPoint> = emptyList(),
     selectedDrawingId: String? = null,
     myLat: Double? = null,
     myLon: Double? = null,
@@ -339,6 +343,11 @@ internal fun CustomMapScreen(
 
         val projection = remember(camera, density) { MapProjection(camera, density) }
         if (!overlaysHidden) {
+            // track trail rides with the Drawings toggle and sits just under the
+            // drawings, same as iOS, so planned graphics stay readable over it
+            if (drawingsVisible) {
+                TrackTrailLayer(points = trackPoints, camera = camera, density = density)
+            }
             DrawingsCanvas(
                 features = visibleDrawings, draft = draftDrawing.takeIf { drawingsVisible },
                 selectedId = selectedDrawingId, projection = projection
