@@ -15,7 +15,7 @@ const GOOGLE_PAD = 41 / 250;
 
 /**
  * The end card, centred: the app icon scales in (frames 0–20), "TacMap" rises in (10–30), the tagline
- * ripples in from TAGLINE_IN and stays, the store badges fade in (40–55). Badges and icon are used unaltered.
+ * fades and rises in from TAGLINE_IN and stays, the store badges fade in (40–55). Badges and icon are used unaltered.
  * The film's closing fade to --void is the loop seam in Film.
  */
 export const EndCard: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, layout}) => {

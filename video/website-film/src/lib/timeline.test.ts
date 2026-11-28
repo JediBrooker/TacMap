@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {buildTimeline} from './timeline';
-import {PUSH_FRAMES, TURN_FRAMES, pushIn} from './motion';
+import {CROSSFADE_FRAMES, PUSH_FRAMES, pushIn} from './motion';
 import type {Captions, ClipEntry, ClipManifest, Storyboard} from './types';
 import fullJson from '../data/storyboard-full.json';
 import teaserJson from '../data/storyboard-teaser.json';
@@ -50,9 +50,8 @@ describe('buildTimeline', () => {
   test('non-integer frames per beat round cumulatively', () => {
     expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(264 * 30 * 60 / 118));
   });
-  test('first and last shots have no neighbour on their open side', () => {
-    const s = buildTimeline(sb, manifest10s, en).shots;
-    expect([s[0].prevSide === null, s[0].nextSide !== null, s[13].nextSide === null]).toEqual([true, true, true]);
+  test('shots carry no side, the phone has one place', () => {
+    for (const s of buildTimeline(sb, manifest10s, en).shots) expect(Object.keys(s)).not.toContain('prevSide');
   });
   test('end shot uses the tagline caption', () => {
     const s = buildTimeline(sb, manifest10s, en).shots;
@@ -86,7 +85,7 @@ describe('storyboard push-ins', () => {
           expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
           expect(w).toBeGreaterThan(0); expect(h).toBeGreaterThan(0);
           expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
-          expect(p.at * sb.fps).toBeGreaterThanOrEqual(TURN_FRAMES);
+          expect(p.at * sb.fps).toBeGreaterThanOrEqual(CROSSFADE_FRAMES);
           expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
           expect(p.hold).toBeGreaterThan(0);
         }

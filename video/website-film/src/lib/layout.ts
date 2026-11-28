@@ -1,9 +1,7 @@
-import type {Side} from './types';
-
 export type LayoutKind = 'wide' | 'tall';
 
 export interface CaptionBox {
-  /** Left edge of the caption box, in frame px. Wide: for a phone on the left; mirror it for a phone on the right. */
+  /** Left edge of the caption box, in frame px. */
   x: number;
   /** Vertical centre of the caption line, in frame px. */
   y: number;
@@ -17,8 +15,8 @@ export interface StageLayout {
   height: number;
   /** Outer height of the phone (screen plus bezel), in frame px. */
   phoneHeight: number;
-  /** Phone centre x for each side, in frame px. */
-  phoneX: Record<Side, number>;
+  /** Phone centre x, in frame px. The phone has exactly one place. */
+  phoneX: number;
   /** Phone centre y, in frame px. */
   phoneY: number;
   caption: CaptionBox;
@@ -39,18 +37,16 @@ const RADIUS = 0.135;  // of screen width: large, modern-phone corners
 
 export function layoutFor(kind: LayoutKind): StageLayout {
   if (kind === 'wide') {
-    // Phone on one side, the caption beside it. Sides mirror about the centre.
+    // Big phone left of centre (92% of the height), caption to its right. 900 px at 52 fits 30 chars.
     return {
-      width: 1920, height: 1080, phoneHeight: 900,
-      phoneX: {left: 360, right: 1560, center: 960}, phoneY: 540,
-      caption: {x: 655, y: 540, width: 1200, align: 'left', fontSize: 64},
+      width: 1920, height: 1080, phoneHeight: 994, phoneX: 620, phoneY: 540,
+      caption: {x: 960, y: 540, width: 900, align: 'left', fontSize: 52},
     };
   }
-  // Tall (4:5): phone centred, caption centred above it.
+  // Tall (4:5): phone centred (78% of the height), sat low so the caption has room above it.
   return {
-    width: 1080, height: 1350, phoneHeight: 980,
-    phoneX: {left: 540, right: 540, center: 540}, phoneY: 730,
-    caption: {x: 60, y: 150, width: 960, align: 'center', fontSize: 52},
+    width: 1080, height: 1350, phoneHeight: 1053, phoneX: 540, phoneY: 760,
+    caption: {x: 60, y: 130, width: 960, align: 'center', fontSize: 48},
   };
 }
 
@@ -64,25 +60,27 @@ export function screenRectFor(clipSize: readonly [number, number], phoneHeight: 
 }
 
 export interface TeamLayout {
-  /** Outer height of each of the two phones: 0.82 of the single phone's. */
+  /** Outer height of each of the two phones. */
   phoneHeight: number;
-  /** The iOS phone rests this far left of the stage's centre phone x, the Android phone this far right. */
+  /** The iOS phone rests this far left of the frame's centre, the Android phone this far right. */
   offsetX: number;
-  /** The pair's centre y at rest. While edge-on the phones are at the single phone's place (see pairPoses). */
+  /** The pair's centre y. */
   phoneY: number;
+  /** The Android phone slides in from this far right of its spot. Tall has hardly any room, so it barely moves. */
+  slideX: number;
   caption: CaptionBox;
 }
 
-const TEAM_SCALE = 0.82;
-
-/** Team shot: two phones side by side, the caption centred under them (wide) or above them (tall). */
+/**
+ * Team shot: two phones side by side, centred, the caption under them (wide) or above them (tall).
+ * offsetX is picked per layout so the gap between the two phones lands around 50-80 px.
+ */
 export function teamLayoutFor(kind: LayoutKind): TeamLayout {
-  const phoneHeight = layoutFor(kind).phoneHeight * TEAM_SCALE;
-  const offsetX = 0.3 * phoneHeight;
   if (kind === 'wide') {
-    return {phoneHeight, offsetX, phoneY: 480, caption: {x: 360, y: 950, width: 1200, align: 'center', fontSize: 64}};
+    return {phoneHeight: 864, offsetX: 245, phoneY: 472, slideX: 160, caption: {x: 510, y: 990, width: 900, align: 'center', fontSize: 52}};
   }
-  return {phoneHeight, offsetX, phoneY: 740, caption: {x: 60, y: 250, width: 960, align: 'center', fontSize: 52}};
+  // bottom edge lines up with the single phone's, so the iPhone shrinks down toward it and the caption doesn't move
+  return {phoneHeight: 945, offsetX: 248, phoneY: 814, slideX: 40, caption: {x: 60, y: 130, width: 960, align: 'center', fontSize: 48}};
 }
 
 export interface EndCardLayout {

@@ -1,31 +1,26 @@
 import React from 'react';
 import {useCurrentFrame} from 'remotion';
 import '@fontsource/inter/600.css';
-import {letterStyle} from '../lib/caption';
+import {captionStyle} from '../lib/caption';
 import type {CaptionBox} from '../lib/layout';
 import {useFontReady} from './useFontReady';
 
-/** One caption line: letters ripple in from `inFrame` and out from `outFrame` (frames of the current sequence). */
+/** One caption line: the whole line fades and rises in from `inFrame` and back out from `outFrame` (sequence frames). */
 export const Caption: React.FC<{
   text: string; box: CaptionBox; inFrame: number; outFrame: number;
 }> = ({text, box, inFrame, outFrame}) => {
   useFontReady('600 64px Inter');
   const frame = useCurrentFrame();
-    return (
+  const s = captionStyle(frame, inFrame, outFrame);
+  if (s.opacity <= 0) return null;
+  return (
     <div style={{
-      position: 'absolute', left: box.x, top: box.y, width: box.width, transform: 'translateY(-50%)',
+      position: 'absolute', left: box.x, top: box.y, width: box.width,
+      transform: `translateY(-50%) translateY(${s.translateY}px)`, opacity: s.opacity,
       textAlign: box.align, whiteSpace: 'nowrap', fontFamily: 'Inter, sans-serif', fontWeight: 600,
       fontSize: box.fontSize, lineHeight: 1.2, color: '#E7EDEC',
     }}>
-      {Array.from(text).map((ch, i, all) => {
-        const s = letterStyle(i, all.length, frame, inFrame, outFrame);
-        return (
-          <span key={i} style={{
-            display: 'inline-block', whiteSpace: 'pre', opacity: s.opacity,
-            filter: s.blurPx > 0 ? `blur(${s.blurPx}px)` : undefined, transform: `translateY(${s.translateY}px)`,
-          }}>{ch}</span>
-        );
-      })}
+      {text}
     </div>
   );
 };

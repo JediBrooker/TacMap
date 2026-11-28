@@ -1,34 +1,38 @@
 import React from 'react';
 import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
-import {layoutFor, type LayoutKind} from '../lib/layout';
-import {edgeFade, kicked, phonePose} from '../lib/motion';
-import {PHONE_SIDE} from '../lib/timeline';
-import type {TimelineShot} from '../lib/types';
 import {captionFrames} from '../lib/caption';
+import {layoutFor, type LayoutKind} from '../lib/layout';
+import {exitFade, heldFrame, phonePose, screenCrossfade} from '../lib/motion';
+import type {TimelineShot} from '../lib/types';
 import {Caption} from './Caption';
 import {Glow} from './Glow';
 import {Phone} from './Phone';
 
-/** One phone shot: the glow, then the phone playing the shot's clip. Frame 0 is the shot's first frame. */
-export const Shot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, layout}) => {
+/**
+ * One phone shot: the glow, the phone playing the shot's clip, the caption. Frame 0 is the shot's first frame.
+ * The phone never moves. Coming from another shot with a phone of the same device, the screen crossfades
+ * from that shot's last frame; going into the end card the phone fades away.
+ */
+export const Shot: React.FC<{
+  shot: TimelineShot; prev: TimelineShot | null; next: TimelineShot | null; layout: LayoutKind;
+}> = ({shot, prev, next, layout}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const L = layoutFor(layout);
   const clip = shot.clipEntries[0];
-  const base = phonePose(frame, shot.durationInFrames, shot.prevSide, PHONE_SIDE, shot.nextSide, L);
-  // Cuts inside the clip are hidden by a quick kick of the phone.
-  const pose = kicked(base, frame, fps, clip.cuts);
-  // A shot with no neighbour on a side fades on that side instead of turning (see phonePose).
-  const opacity = edgeFade(frame, shot.durationInFrames, shot.prevSide, shot.nextSide);
+  const pose = phonePose(frame, shot.durationInFrames, L);
+  const held = heldFrame(prev, clip.device);
+  const screenOpacity = held ? screenCrossfade(frame, shot.durationInFrames) : 1;
+  const opacity = !next || next.kind === 'end' ? exitFade(frame, shot.durationInFrames) : 1;
 
   return (
     <AbsoluteFill>
-      <Glow clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} />
-      <Phone clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps} pushIns={shot.pushIns} />
-      <Caption
-        text={shot.caption} box={L.caption}
-        {...captionFrames(shot.durationInFrames)}
+      <Glow clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} held={held} screenOpacity={screenOpacity} />
+      <Phone
+        clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps} pushIns={shot.pushIns}
+        held={held} screenOpacity={screenOpacity}
       />
+      <Caption text={shot.caption} box={L.caption} {...captionFrames(shot.durationInFrames)} />
     </AbsoluteFill>
   );
 };

@@ -19,10 +19,12 @@ export type FilmProps = {
   timeline?: Timeline;
 };
 
-const ShotByKind: React.FC<{shot: TimelineShot; layout: Layout}> = ({shot, layout}) => {
+type ShotProps = {shot: TimelineShot; prev: TimelineShot | null; next: TimelineShot | null; layout: Layout};
+
+const ShotByKind: React.FC<ShotProps> = ({shot, prev, next, layout}) => {
   switch (shot.kind) {
-    case 'phone': return <Shot shot={shot} layout={layout} />;
-    case 'team': return <TeamShot shot={shot} layout={layout} />;
+    case 'phone': return <Shot shot={shot} prev={prev} next={next} layout={layout} />;
+    case 'team': return <TeamShot shot={shot} prev={prev} next={next} layout={layout} />;
     case 'end': return <EndCard shot={shot} layout={layout} />;
   }
 };
@@ -55,9 +57,10 @@ const Soundtrack: React.FC<{cut: Cut}> = ({cut}) => {
 export const Film: React.FC<{timeline?: Timeline; layout: Layout; cut: Cut}> = ({timeline, layout, cut}) => (
   <Stage>
     <Soundtrack cut={cut} />
-    {timeline?.shots.map(shot => (
+    {timeline?.shots.map((shot, i, shots) => (
       <Sequence key={shot.id} from={shot.from} durationInFrames={shot.durationInFrames} name={shot.id}>
-        <ShotByKind shot={shot} layout={layout} />
+        {/* neighbours, so a shot knows what to crossfade from and whether the team chapter starts or ends here */}
+        <ShotByKind shot={shot} prev={shots[i - 1] ?? null} next={shots[i + 1] ?? null} layout={layout} />
       </Sequence>
     ))}
     <LoopSeam />

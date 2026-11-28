@@ -2,9 +2,6 @@ import type {Captions, ClipEntry, ClipManifest, Storyboard, Timeline, TimelineSh
 
 export class TimelineError extends Error {}
 
-/** Task 2 replaces the side machinery; until then every shot sits in the same spot. */
-export const PHONE_SIDE = 'left' as const;
-
 export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: Captions): Timeline {
   const secondsPerBeat = 60 / sb.bpm;
   let beatsSoFar = 0;
@@ -52,16 +49,8 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
     const caption = captions[captionKey];
     if (caption === undefined) throw new TimelineError(`no caption for shot "${spec.id}"`);
 
-    shots.push({
-      ...spec, from, durationInFrames: end - from, caption, clipEntries, prevSide: null, nextSide: null,
-    });
+    shots.push({...spec, from, durationInFrames: end - from, caption, clipEntries});
   }
-
-  shots.forEach((s, i) => {
-    // the phone has one fixed place now, so a neighbour just means "there is one"
-    s.prevSide = i > 0 ? PHONE_SIDE : null;
-    s.nextSide = i < shots.length - 1 ? PHONE_SIDE : null;
-  });
 
   const totalFrames = shots.reduce((n, s) => n + s.durationInFrames, 0);
   const totalSeconds = totalFrames / sb.fps;

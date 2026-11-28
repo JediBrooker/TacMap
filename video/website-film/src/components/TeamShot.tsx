@@ -1,47 +1,63 @@
 import React from 'react';
 import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
-import {captionFrames} from '../lib/caption';
+import {teamCaptionFrames} from '../lib/caption';
 import {layoutFor, teamLayoutFor, type LayoutKind} from '../lib/layout';
-import {edgeFade, kicked, pairPoses, phonePose} from '../lib/motion';
-import type {ClipEntry, TimelineShot} from '../lib/types';
+import {exitFade, heldFrame, screenCrossfade, teamBlend, teamPoses} from '../lib/motion';
+import type {Device, TimelineShot} from '../lib/types';
 import {Caption} from './Caption';
 import {Glow} from './Glow';
 import {Phone} from './Phone';
 
-const byDevice = (shot: TimelineShot, device: ClipEntry['device']) => {
+const byDevice = (shot: TimelineShot, device: Device) => {
   const clip = shot.clipEntries.find(c => c.device === device);
   if (!clip) throw new Error(`team shot "${shot.id}" has no ${device} clip`);
   return clip;
 };
 
 /**
- * The team shot: the iOS phone on the left and the Android phone on the right, each playing its own clip
- * with its own taps and glow. They turn in and out together with the single shots' turn (see pairPoses).
+ * A team shot: the iOS phone on the left, the Android phone on the right, each with its own clip, taps and glow.
+ * At the start of the team chapter the lone iPhone eases (once, TEAM_EASE_FRAMES) to its place in the pair while
+ * the Android phone slides and fades in; at the chapter's end they ease back. Between two team shots nothing
+ * moves, the screens just crossfade.
  */
-export const TeamShot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, layout}) => {
+export const TeamShot: React.FC<{
+  shot: TimelineShot; prev: TimelineShot | null; next: TimelineShot | null; layout: LayoutKind;
+}> = ({shot, prev, next, layout}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const L = layoutFor(layout);
   const T = teamLayoutFor(layout);
-  const group = phonePose(frame, shot.durationInFrames, shot.prevSide, 'center', shot.nextSide, L);
-  const opacity = edgeFade(frame, shot.durationInFrames, shot.prevSide, shot.nextSide);
-  const [leftPose, rightPose] = pairPoses(group, T, L);
-  // Each phone kicks at its own clip's cuts.
-  const phones = [
-    {clip: byDevice(shot, 'ios'), base: leftPose},
-    {clip: byDevice(shot, 'android'), base: rightPose},
-  ].map(({clip, base}) => ({clip, pose: kicked(base, frame, fps, clip.cuts)}));
+  const fromTeam = prev?.kind === 'team';
+  const toTeam = next?.kind === 'team';
+  const blend = teamBlend(frame, shot.durationInFrames, fromTeam, toTeam);
+  const [iosPose, androidPose] = teamPoses(blend, L, T);
+  const exit = !next || next.kind === 'end' ? exitFade(frame, shot.durationInFrames) : 1;
+  const phones = ([['ios', iosPose, 1], ['android', androidPose, blend]] as const).map(([device, pose, shown]) => {
+    const held = heldFrame(prev, device);
+    return {
+      clip: byDevice(shot, device), pose, held, opacity: shown * exit,
+      screenOpacity: held ? screenCrossfade(frame, shot.durationInFrames) : 1,
+    };
+  });
 
   return (
     <AbsoluteFill>
       {/* Both glows first, so neither lies over the other phone. */}
-      {phones.map(({clip, pose}) => (
-        <Glow key={clip.file} clip={clip} height={T.phoneHeight} pose={pose} opacity={opacity} />
+      {phones.map(p => (
+        <Glow
+          key={p.clip.device} clip={p.clip} height={L.phoneHeight} pose={p.pose} opacity={p.opacity}
+          held={p.held} screenOpacity={p.screenOpacity}
+        />
       ))}
-      {phones.map(({clip, pose}) => (
-        <Phone key={clip.file} clip={clip} height={T.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps} />
+      {/* Android under the iPhone: in tall the two overlap for the first half of the ease, and the Android
+          phone should come out from behind it, not be laid see-through over the top. */}
+      {[...phones].reverse().map(p => (
+        <Phone
+          key={p.clip.device} clip={p.clip} height={L.phoneHeight} pose={p.pose} opacity={p.opacity}
+          frame={frame} fps={fps} held={p.held} screenOpacity={p.screenOpacity}
+        />
       ))}
-      <Caption text={shot.caption} box={T.caption} {...captionFrames(shot.durationInFrames)} />
+      <Caption text={shot.caption} box={T.caption} {...teamCaptionFrames(shot.durationInFrames, fromTeam, toTeam)} />
     </AbsoluteFill>
   );
 };

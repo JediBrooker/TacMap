@@ -1,38 +1,99 @@
 import {expect, test} from 'vitest';
 import {layoutFor, teamLayoutFor} from './layout';
-import {cutKick, edgeFade, kicked, loopSeamOpacity, musicVolume, pairPoses, phonePose, pushIn, pushView} from './motion';
+import {
+  CROSSFADE_FRAMES, EXIT_FRAMES, PUSH_FRAMES, TEAM_EASE_FRAMES, exitFade, heldFrame, loopSeamOpacity, musicVolume,
+  phonePose, pushIn, pushView, screenCrossfade, teamBlend, teamPoses,
+} from './motion';
+import type {ClipEntry, TimelineShot} from './types';
 
 const L = layoutFor('wide');
+const range = (from: number, to: number) => Array.from({length: to - from}, (_, i) => from + i);
 
-test('rest pose mid-shot', () => {
-  const p = phonePose(75, 150, 'left', 'right', 'left', layoutFor('wide'));
-  expect(Math.abs(p.rotateY)).toBeLessThanOrEqual(8); expect(Math.abs(p.rotateX)).toBeLessThanOrEqual(6);
+test('phone never moves inside a shot', () => {
+  for (const k of ['wide', 'tall'] as const) {
+    const ps = range(0, 300).map(f => phonePose(f, 300, layoutFor(k)));
+    expect(new Set(ps.map(p => JSON.stringify(p))).size).toBe(1);
+  }
 });
 
-test('edge-on at boundaries', () => {
-  expect(phonePose(0, 150, 'left', 'right', 'left', L).rotateY).toBeCloseTo(-90);
-  expect(phonePose(149, 150, 'left', 'right', 'left', L).rotateY).toBeCloseTo(90, 0);
+test('the phone rests at the layout place, flat and full size', () => {
+  expect(phonePose(0, 300, L)).toEqual({x: L.phoneX, y: L.phoneY, scale: 1});
 });
 
-test('first shot fades in instead of turning', () =>
-  expect(phonePose(0, 180, null, 'left', 'right', L).rotateY).toBeGreaterThan(-90));
+test('team blend eases only at a boundary with a non-team shot', () => {
+  expect(TEAM_EASE_FRAMES).toBe(15);
+  expect(teamBlend(0, 300, false, true)).toBe(0);
+  expect(teamBlend(15, 300, false, true)).toBe(1);
+  expect(teamBlend(0, 300, true, true)).toBe(1);
+  expect(teamBlend(299, 300, true, true)).toBe(1);
+  // and back out at the end when the next shot is a single phone
+  expect(teamBlend(299, 300, true, false)).toBe(0);
+  expect(teamBlend(299 - 15, 300, true, false)).toBe(1);
+  // still for the whole middle
+  for (const f of range(15, 285)) expect(teamBlend(f, 300, false, false)).toBe(1);
+  // and it really eases, never jumps
+  const ramp = range(0, 16).map(f => teamBlend(f, 300, false, true));
+  ramp.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(ramp[i]));
+});
 
-test('deterministic', () => expect(phonePose(40, 150, 'left', 'right', 'left', L)).toEqual(phonePose(40, 150, 'left', 'right', 'left', L)));
+test('screen crossfades in over 8 frames', () => {
+  expect(CROSSFADE_FRAMES).toBe(8);
+  expect(screenCrossfade(0, 300)).toBe(0);
+  expect(screenCrossfade(4, 300)).toBeCloseTo(0.5);
+  expect(screenCrossfade(8, 300)).toBe(1);
+  expect(screenCrossfade(299, 300)).toBe(1);
+});
 
-test('outgoing and incoming phones meet at the same place', () => {
-  const out = phonePose(179, 180, null, 'left', 'right', L);
-  const inc = phonePose(0, 150, 'left', 'right', 'left', L);
-  expect(out.x).toBeCloseTo(inc.x, 0);
-  expect(out.y).toBeCloseTo(inc.y, 0);
-  expect(out.scale).toBeCloseTo(inc.scale, 2);
+test('a phone fades out over its last frames before the end card', () => {
+  expect(exitFade(300 - 1 - EXIT_FRAMES, 300)).toBe(1);
+  expect(exitFade(299, 300)).toBe(0);
+  expect(exitFade(0, 300)).toBe(1);
+});
+
+const clip = (device: 'ios' | 'android'): ClipEntry => ({
+  file: `clips/${device}.mp4`, device, size: device === 'ios' ? [1080, 2340] : [1080, 2400], duration: 30,
+  placeholder: true, cuts: [], taps: [], source: null,
+});
+const shot = (kind: TimelineShot['kind'], clips: ClipEntry[], durationInFrames = 240): TimelineShot => ({
+  id: kind, kind, beats: durationInFrames / 15, clips: clips.map(c => c.file), pushIns: [], from: 0,
+  durationInFrames, caption: '', clipEntries: clips,
+});
+
+test('the held frame is the previous shot\'s last frame on the same device', () => {
+  const ios = clip('ios');
+  const android = clip('android');
+  expect(heldFrame(null, 'ios')).toBeNull();
+  expect(heldFrame(shot('end', []), 'ios')).toBeNull();
+  expect(heldFrame(shot('phone', [ios], 240), 'ios')).toEqual({clip: ios, frame: 239, pushIns: []});
+  expect(heldFrame(shot('phone', [ios], 240), 'android')).toBeNull();
+  expect(heldFrame(shot('team', [ios, android], 180), 'android')).toEqual({clip: android, frame: 179, pushIns: []});
+});
+
+test('team phones: the iPhone starts at the single phone place, the pair ends side by side', () => {
+  for (const k of ['wide', 'tall'] as const) {
+    const S = layoutFor(k);
+    const T = teamLayoutFor(k);
+    const [ios0, android0] = teamPoses(0, S, T);
+    // exactly the single phone at blend 0, so the cut into the team shot is invisible
+    expect(ios0).toEqual(phonePose(0, 1, S));
+    expect(android0.x).toBeGreaterThan(S.width / 2 + T.offsetX);
+    const [ios1, android1] = teamPoses(1, S, T);
+    expect(ios1.x).toBeCloseTo(S.width / 2 - T.offsetX, 6);
+    expect(android1.x).toBeCloseTo(S.width / 2 + T.offsetX, 6);
+    for (const p of [ios1, android1]) {
+      expect(p.y).toBeCloseTo(T.phoneY, 6);
+      expect(p.scale * S.phoneHeight).toBeCloseTo(T.phoneHeight, 6);
+    }
+  }
 });
 
 test('push-in reaches target and returns', () => {
+  expect(PUSH_FRAMES).toBe(20);
   const p = [{at: 1, hold: 1, rect: [0.35, 0.05, 0.3, 0.1] as [number, number, number, number]}];
   expect(pushIn(29, 30, p).scale).toBe(1);
   // x is centred on the rect; the rect is near the top, so y clamps to the top edge (origin 0)
-  expect(pushIn(30 + 18, 30, p)).toMatchObject({scale: 2.4, originX: 0.5, originY: 0});
-  expect(pushIn(30 + 18 + 30 + 18, 30, p).scale).toBe(1);
+  expect(pushIn(30 + 20, 30, p)).toMatchObject({scale: 2.4, originX: 0.5, originY: 0});
+  expect(pushIn(30 + 20 + 30 + 20, 30, p).scale).toBe(1);
 });
 
 type Rect = [number, number, number, number];
@@ -46,7 +107,7 @@ const onScreen = (view: Rect) => view[0] >= -1e-9 && view[1] >= -1e-9
 
 test('a mid-screen push-in centres on its rect', () => {
   const rect: Rect = [0.35, 0.45, 0.3, 0.1];
-  const v = pushView(pushIn(48, 30, [{at: 1, hold: 1, rect}]));
+  const v = pushView(pushIn(50, 30, [{at: 1, hold: 1, rect}]));
   expect(v[0] + v[2] / 2).toBeCloseTo(0.5, 9);
   expect(v[1] + v[3] / 2).toBeCloseTo(0.5, 9);
 });
@@ -62,74 +123,20 @@ test('edge rects stay fully on screen through the whole push-in', () => {
   ];
   for (const rect of rects) {
     const p = [{at: 1, hold: 1, rect}];
-    for (let f = 30; f <= 30 + 18 + 30 + 18; f++) {
+    for (let f = 30; f <= 30 + 20 + 30 + 20; f++) {
       const v = pushView(pushIn(f, 30, p));
       expect(onScreen(v)).toBe(true);
       expect(inside(rect, v)).toBe(true);
     }
   }
   // the top-edge one really does push in, about the top edge
-  const top = pushIn(48, 30, [{at: 1, hold: 1, rect: rects[0]}]);
+  const top = pushIn(50, 30, [{at: 1, hold: 1, rect: rects[0]}]);
   expect(top.scale).toBeCloseTo(0.9 / 0.72, 9);
   expect(top.originY).toBe(0);
 });
 
 test('a rect wider than the push fill never zooms out', () => {
-  expect(pushIn(48, 30, [{at: 1, hold: 1, rect: [0.02, 0.3, 0.96, 0.2]}]).scale).toBe(1);
-});
-
-test('kick only around cuts', () => {
-  expect(cutKick(60, 30, [2])).not.toEqual({rotateY: 0, scale: 1});
-  expect(cutKick(50, 30, [2])).toEqual({rotateY: 0, scale: 1});
-});
-
-test('team phones sit together while edge-on and spread apart as they face the viewer', () => {
-  for (const k of ['wide', 'tall'] as const) {
-    const S = layoutFor(k);
-    const T = teamLayoutFor(k);
-    const edge = phonePose(0, 180, 'left', 'center', 'right', S);
-    const [a, b] = pairPoses(edge, T, S);
-    expect(a).toEqual({...edge, x: a.x, y: a.y});
-    expect(a.x).toBeCloseTo(edge.x, 6); expect(a.y).toBeCloseTo(edge.y, 6);
-    expect(b.x).toBeCloseTo(edge.x, 6); expect(b.y).toBeCloseTo(edge.y, 6);
-
-    const facing = {...phonePose(90, 180, 'left', 'center', 'right', S), rotateY: 0};
-    const [l, r] = pairPoses(facing, T, S);
-    expect(l.x).toBeCloseTo(facing.x - T.offsetX, 6);
-    expect(r.x).toBeCloseTo(facing.x + T.offsetX, 6);
-    expect(l.y).toBeCloseTo(facing.y + T.phoneY - S.phoneY, 6);
-    expect(r.y).toBeCloseTo(l.y, 6);
-    expect(l.rotateY).toBe(0); expect(r.scale).toBe(facing.scale);
-  }
-});
-
-test('team phones meet the neighbouring single phones edge-on', () => {
-  const T = teamLayoutFor('wide');
-  const before = phonePose(119, 120, 'right', 'left', 'center', L);
-  const after = phonePose(0, 120, 'center', 'right', 'left', L);
-  for (const p of pairPoses(phonePose(0, 180, 'left', 'center', 'right', L), T, L)) {
-    expect(p.x).toBeCloseTo(before.x, 0); expect(p.y).toBeCloseTo(before.y, 0);
-  }
-  for (const p of pairPoses(phonePose(179, 180, 'left', 'center', 'right', L), T, L)) {
-    expect(p.x).toBeCloseTo(after.x, 0); expect(p.y).toBeCloseTo(after.y, 0);
-  }
-});
-
-test('kicked adds the cut kick to a pose', () => {
-  const p = phonePose(60, 150, 'left', 'right', 'left', L);
-  const k = cutKick(61, 30, [2]);
-  expect(kicked(p, 61, 30, [2])).toEqual({...p, rotateY: p.rotateY + k.rotateY, scale: p.scale * k.scale});
-  expect(kicked(p, 30, 30, [2])).toEqual(p);
-});
-
-test('a shot fades only on a side with no neighbour', () => {
-  expect(edgeFade(0, 150, 'left', 'right')).toBe(1);
-  expect(edgeFade(149, 150, 'left', 'right')).toBe(1);
-  expect(edgeFade(0, 150, null, 'right')).toBe(0);
-  expect(edgeFade(15, 150, null, 'right')).toBe(1);
-  expect(edgeFade(149, 150, 'left', null)).toBe(0);
-  expect(edgeFade(134, 150, 'left', null)).toBe(1);
-  expect(edgeFade(141, 150, 'left', null)).toBeCloseTo(8 / 15);
+  expect(pushIn(50, 30, [{at: 1, hold: 1, rect: [0.02, 0.3, 0.96, 0.2]}]).scale).toBe(1);
 });
 
 test('the film starts and ends on solid void for a seamless loop', () => {
