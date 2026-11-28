@@ -715,6 +715,8 @@ def devices_json(runner, args):
 
 def require_film_simulator(runner, args):
     """Exit unless --ios-udid is the simulator named "TacMap Film": nothing else is ever erased."""
+    if not args.ios_udid:
+        sys.exit(f'iOS takes need --ios-udid (the "{FILM_SIM_NAME}" simulator)')
     devs = devices_json(runner, args)
     if devs is None:
         runner.note(f'dry run: --ios-udid must be the simulator named "{FILM_SIM_NAME}" (checked when run)')
@@ -787,7 +789,8 @@ def main(argv=None):
     ap.add_argument("--device-type", help="with --setup-film-simulator: simctl device type id")
     ap.add_argument("--runtime", help="with --setup-film-simulator: simctl runtime id")
     ap.add_argument("--simctl-devices-json", type=Path,
-                    help="read this `simctl list devices --json` file instead of asking simctl (offline dry runs)")
+                    help="read this `simctl list devices --json` file instead of asking simctl "
+                         "(offline --dry-run only; refused on real runs)")
     ap.add_argument("--android-serial", help="the existing emulator, e.g. emulator-5560")
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
@@ -806,6 +809,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     for name in ("raw", "fixtures", "room", "backup_dir"):
         setattr(args, name, getattr(args, name).resolve())
+    if args.simctl_devices_json and not args.dry_run:
+        ap.error("--simctl-devices-json is only for --dry-run: a real run must ask simctl, never a saved file")
     runner = Runner(args.dry_run)
 
     if args.new_room:

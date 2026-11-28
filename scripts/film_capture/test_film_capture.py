@@ -714,6 +714,16 @@ class DryRunTests(unittest.TestCase):
         self.assertNotIn("erase", p.stdout)
         self.assertNotIn("boot", p.stdout)
 
+    def test_devices_file_refused_on_real_runs(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        p = subprocess.run([sys.executable, str(HERE / "record.py"), "--ios-udid", "OWNER-UDID", "--only",
+                            "ios-night", "--simctl-devices-json", str(devs), "--shots", str(self.d / "shots.json")],
+                           capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--dry-run", p.stderr)
+        self.assertEqual(p.stdout, "")  # no command was shown or run
+
     def test_film_simulator_is_accepted(self):
         devs = self.d / "devices.json"
         devs.write_text(json.dumps(DEVICES))
