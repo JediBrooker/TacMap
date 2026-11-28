@@ -218,6 +218,16 @@ so the room lists a member.
 The iOS takes skip unless `FILM_OUTPUT` is set, and the Android ones unless
 `filmOutput` is set, so CI never runs them.
 
+To run the Android harness through Gradle (for example, to check that it
+skips), always add `-PtacmapFilmCapture=true`. `connectedDebugAndroidTest`
+installs the debug app and uninstalls it after the run, and without the
+property that app is the owner's `com.tacmap`:
+
+```sh
+cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.film.FilmCaptureTest
+```
+
 ## 9. Record
 
 ```sh
