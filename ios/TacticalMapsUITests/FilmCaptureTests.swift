@@ -60,6 +60,36 @@ final class FilmCaptureTests: XCTestCase {
         hold(4)
     }
 
+    /// record.py puts a stationary Core Location fix near this hillside and grants
+    /// location before launch. Both readouts must come from the running app.
+    func testFilmSatellitePan() throws {
+        launchSatellite(camera: twinPeaksCamera)
+        let distance = app.staticTexts.matching(NSPredicate(
+            format: "label MATCHES %@", "FROM ME .*?[0-9].*")).firstMatch
+        let elevation = app.staticTexts.matching(NSPredicate(
+            format: "label MATCHES %@", "ELEV -?[0-9]+ m")).firstMatch
+        XCTAssertTrue(distance.waitForExistence(timeout: 30), "No current location fix")
+        XCTAssertTrue(elevation.waitForExistence(timeout: 40), "No terrain elevation at the crosshair")
+        let initialRange = distance.label
+        let initialHeight = elevation.label
+        mark("satellite-before-pan")
+        hold(3)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.58))
+            .press(forDuration: 0.1,
+                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.38)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        // Allow the debounced lookup to finish after the camera comes to rest.
+        let updated = NSPredicate { _, _ in
+            distance.exists && elevation.exists
+                && distance.label != initialRange && elevation.label != initialHeight
+        }
+        let result = XCTNSPredicateExpectation(predicate: updated, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [result], timeout: 40), .completed,
+                       "The pan must show the changed range and a measured terrain height")
+        mark("satellite-after-pan")
+        hold(5)
+    }
+
     /// Shot 3: calibrate the metadata-free copy with four printed grid
     /// intersections (FILM_PAPER_POINTS), NAD83, then finish.
     func testFilmPaper() throws {
@@ -97,9 +127,7 @@ final class FilmCaptureTests: XCTestCase {
 
     /// Shot 4: build a symbol at the crosshair, then draw a phase line.
     func testFilmSymbols() throws {
-        let pdf = try geoPDF()
-        launch(pdf: pdf, camera: mapCamera)
-        waitForMap()
+        launchSatellite(camera: mapCamera)
         hold(2)
         addSymbolAtCrosshair()
         menu("Drawings")
@@ -117,9 +145,7 @@ final class FilmCaptureTests: XCTestCase {
     /// Shot 4b: same map, but a Search & Rescue marker this time (Point Last
     /// Seen) instead of a military symbol, then hold on it at the crosshair.
     func testFilmRescue() throws {
-        let pdf = try geoPDF()
-        launch(pdf: pdf, camera: mapCamera)
-        waitForMap()
+        launchSatellite(camera: mapCamera)
         hold(2)
         addRescueMarker("Point Last Seen (PLS)")
         hold(4)
@@ -127,9 +153,7 @@ final class FilmCaptureTests: XCTestCase {
 
     /// Shot 5: night mode on, hold; back to day mode after the shot.
     func testFilmNight() throws {
-        let pdf = try geoPDF()
-        launch(pdf: pdf, camera: mapCamera)
-        waitForMap()
+        launchSatellite(camera: mapCamera)
         hold(2)
         let night = app.buttons["map.nightMode"]
         XCTAssertTrue(night.exists, app.debugDescription)
@@ -140,13 +164,11 @@ final class FilmCaptureTests: XCTestCase {
     }
 
     /// Shot 6, iPhone side: join the room as ALPHA, then add a symbol at the
-    /// crosshair while the Android phone (BRAVO) watches it arrive. Same GeoPDF
+    /// crosshair while the Android phone (BRAVO) watches it arrive. Same satellite view
     /// and camera as FilmCaptureTest.filmTeamAndroid: one map on both phones, and
     /// the symbol lands in the middle of the Android screen.
     func testFilmTeamIOS() throws {
-        let pdf = try geoPDF()
-        launch(pdf: pdf, camera: teamCamera, online: true)
-        waitForMap()
+        launchSatellite(camera: teamCamera)
         hold(2)
         try openRoom()
         close()
@@ -159,8 +181,7 @@ final class FilmCaptureTests: XCTestCase {
     /// Shot 7: the Unit Sync room after joining, scrolled to its members. The
     /// code row is above them, so the hold never shows it.
     func testFilmAccount() throws {
-        launch(camera: teamCamera, online: true)
-        waitForMap()
+        launchSatellite(camera: teamCamera)
         try openRoom()
         let members = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
         for _ in 0..<10 {
@@ -174,10 +195,64 @@ final class FilmCaptureTests: XCTestCase {
         close()
     }
 
+    /// ALPHA watches two other app installations join a new room in turn.
+    /// Each cue releases one guest only after the previous state is visible.
+    func testFilmRoomArrivals() throws {
+        launchSatellite(camera: teamCamera)
+        try openRoom()
+        let header = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
+        let roomFile = try setting("FILM_ROOM_FILE", default: "room.private")
+        let code = try String(contentsOfFile: roomFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let codeRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", code)).firstMatch
+        for _ in 0..<10 {
+            if header.isHittable && header.frame.midY < app.frame.height * 0.55 && !codeRow.isHittable { break }
+            sheetScroll()
+        }
+        XCTAssertTrue(header.isHittable && !codeRow.isHittable, "The roster should fill the shot")
+        let empty = app.staticTexts["No other sessions currently reported by the relay"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 45) && empty.isHittable,
+                      "Wait for the connected, empty room before admitting a guest")
+        let locationSection = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS[c] %@", "Shared map locations")).firstMatch
+        XCTAssertTrue(header.label.contains("(0)"))
+        func markRoster(_ name: String) {
+            marks.append(["name": name, "wall": Date().timeIntervalSince1970,
+                          "headerTop": (header.frame.minY - app.frame.minY) / app.frame.height])
+        }
+        markRoster("roster-empty")
+
+        var names: [String] = []
+        for guest in ["BRAVO", "CHARLIE"] {
+            hold(3)
+            let cue = URL(fileURLWithPath: roomFile).deletingLastPathComponent()
+                .appendingPathComponent("admit-" + guest)
+            try Data().write(to: cue, options: .atomic)
+            names.append(guest)
+            let rows = names.map { name in
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Message " + name)).firstMatch
+            }
+            let count = names.count
+            let visible = NSPredicate { _, _ in
+                header.isHittable && header.label.contains("(\(count))")
+                    && rows.allSatisfy { row in
+                        row.isHittable && row.frame.midY > header.frame.maxY
+                            && (!locationSection.exists || row.frame.midY < locationSection.frame.minY)
+                    } && !codeRow.isHittable
+            }
+            let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 150), .completed,
+                           "Expected all \(count) named teammates on ALPHA’s roster")
+            markRoster("roster-" + guest.lowercased())
+        }
+        hold(5)
+        mark("roster-end")
+    }
+
     /// Shot 8: measure across Twin Peaks, open the profile, hold on the line of sight.
     func testFilmSight() throws {
-        launch(camera: twinPeaksCamera, online: true)
-        waitForMap()
+        launchSatellite(camera: twinPeaksCamera)
         hold(2)
         // Long press, as ElevationProfileUITests does: no menu sheet on screen.
         let measure = app.buttons["Measure From Here"]
@@ -269,6 +344,25 @@ final class FilmCaptureTests: XCTestCase {
     }
 
     // MARK: - Launch
+
+    /// A previous take can leave a PDF selected even with online tiles enabled.
+    /// Switch through Layers before the usable part of the take, then reapply its camera.
+    private func launchSatellite(camera: String) {
+        launch(camera: camera, online: true)
+        waitForMap()
+        menu("Layers and Labels")
+        let satellite = app.buttons["Satellite (Esri)"]
+        for _ in 0..<12 {
+            if satellite.exists && satellite.isHittable { break }
+            scrollUp()
+        }
+        XCTAssertTrue(satellite.exists && satellite.isHittable, "Satellite imagery unavailable in this build")
+        satellite.tap()
+        tap("Done")
+        launch(camera: camera, online: true)
+        waitForMap()
+        XCTAssertTrue(app.staticTexts["Online basemap"].waitForExistence(timeout: 30))
+    }
 
     private func launch(pdf: String? = nil, point: String? = nil, camera: String, online: Bool = false) {
         app.terminate()

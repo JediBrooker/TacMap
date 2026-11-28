@@ -129,10 +129,11 @@ class FilmCaptureTest {
         }
         grantForUnitSync()
         check(opsec.setRelayUrl(RELAY)) { "The relay URL $RELAY was refused" }
-        // The GeoPDF is the active map, so a GPS fix off the sheet (the emulator's default
-        // location) leaves the camera on the iPhone's crosshair point.
-        launch(pdf = geoPdf(), camera = TEAM_CAMERA, online = true)
-        waitForPdf()
+        launch(camera = TEAM_CAMERA, online = true)
+        menu(L10n.text("Layers and Labels"))
+        tap(menuRow(L10n.text("Satellite (Esri)")))
+        device.pressBack()
+        waitFor(By.text(L10n.text("Online basemap")), 30_000)
         hold(2_000)
         joinRoom(code)
         mark("room-closed") // no join code on screen from here on
@@ -176,7 +177,7 @@ class FilmCaptureTest {
                 "and adb reverse set (record.py does it)?"
         }
         hold(1_500)
-        setCallsign("BRAVO")
+        setCallsign(args.getString("filmCallsign") ?: "BRAVO")
         tap(waitFor(By.text(L10n.text("Done"))))
         hold(2_000)
     }
@@ -245,16 +246,16 @@ class FilmCaptureTest {
 
     // ---- launch -----------------------------------------------------------------
 
-    private fun launch(pdf: File, camera: String, online: Boolean) {
+    private fun launch(pdf: File? = null, camera: String, online: Boolean) {
         // night mode hides the status bar, whose network icons the film shows
         check(opsec.setNightMode(false)) { "Could not turn night mode off" }
         check(opsec.setOnlineBasemaps(online) && opsec.setOnlineLookups(online)) { "Could not set the online settings" }
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(DebugLaunchHooks.EXTRA_IMPORT_PDF, pdf.absolutePath)
             .putExtra(DebugLaunchHooks.EXTRA_CAMERA, camera)
             .putExtra(DebugLaunchHooks.EXTRA_GRID, "1")
             .putExtra(DebugLaunchHooks.EXTRA_ALLOW_SCREENSHOTS, "1") // screenrecord films FLAG_SECURE as black
+        if (pdf != null) intent.putExtra(DebugLaunchHooks.EXTRA_IMPORT_PDF, pdf.absolutePath)
         scenario = ActivityScenario.launch<MainActivity>(intent)
         hold(4_000)
     }

@@ -27,6 +27,7 @@ restore: nothing the takes touch holds owner data. --fresh-install only reinstal
 --dry-run prints the command sequence and touches nothing.
 """
 import argparse
+import contextlib
 import json
 import queue
 import re
@@ -35,6 +36,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -62,15 +64,15 @@ SCREENRECORD_LIMIT = 180  # seconds; the most older Android versions accept. Fil
 RELAY_PORT = 8794  # the pinned local relay (README.md, Relay and room)
 GEOPDF = "USGS_SF_North.pdf"
 PAPER_PDF = "USGS_SF_North_paper.pdf"
-# Android first, with a head start (it imports the GeoPDF and joins): its test is then waiting in the room
+# Android first, with a head start (it selects satellite imagery and joins): its test is then waiting in the room
 # before the iPhone places the symbol, about 45-55 s after the iOS test starts.
 TOGETHER = [("android-team", "ios-team")]
 HEAD_START = 20  # seconds
 COMPANION = {"ios-account": "android-team"}  # unrecorded second member, so the room lists someone
 ROOM_TAKES = {"ios-team", "ios-account", "android-team"}
 AIRPLANE_TAKES = {"android-signal"}
-# iOS takes that import the GeoPDF fixture (FilmCaptureTests calls geoPDF()); every Android take does too
-IOS_GEOPDF_TAKES = {"ios-offline", "ios-symbols", "ios-rescue", "ios-night", "ios-team"}
+# Imported-map demos are the only takes that need the GeoPDF fixture.
+IOS_GEOPDF_TAKES = {"ios-offline"}
 ROOM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # SyncCrypto.generateJoinCode
 ROOM_PLACEHOLDER = "<room code>"
 STARTED = re.compile(r"recording started", re.I)
@@ -229,9 +231,10 @@ def ios_extra_env(rec, shots, fixtures, room_file):
 
 
 def android_args(rec, team_code, companion=False):
-    """Instrumentation arguments; paths are relative to the film app's data directory. Every Android take
-    imports the GeoPDF: in the team take, with it active, a GPS fix off the sheet leaves the camera alone."""
-    args = {"filmOutput": ANDROID_TAPS_DIR, "filmRecording": rec, "filmGeoPdf": f"{ANDROID_FIXTURES_DIR}/{GEOPDF}"}
+    """Only the imported-map demo receives an import fixture."""
+    args = {"filmOutput": ANDROID_TAPS_DIR, "filmRecording": rec}
+    if rec == "android-signal":
+        args["filmGeoPdf"] = f"{ANDROID_FIXTURES_DIR}/{GEOPDF}"
     if rec in ROOM_TAKES:
         args["teamCode"] = team_code
     if companion:
@@ -526,15 +529,19 @@ class AndroidRecorder:
         return got_taps
 
 
-def start_test(runner, args, shots, rec, recorded, team_code):
+def start_test(runner, args, shots, rec, recorded, team_code, *, serial=None, callsign=None):
     r = shots["recordings"][rec]
     if r["device"] == "ios":
         env = ios_extra_env(rec, shots, args.fixtures, args.room)
         cmd = xcodebuild_cmd(r["test"], args.ios_udid, args.raw, rec, env)
         log = args.raw / f"{rec}.xcodebuild.log"
     else:
-        cmd = adb_instrument_cmd(args.android_serial, r["test"], android_args(rec, team_code, companion=not recorded))
-        log = args.raw / f"{rec}{'' if recorded else '.companion'}.instrument.log"
+        options = android_args(rec, team_code, companion=not recorded)
+        if callsign:
+            options["filmCallsign"] = callsign
+        cmd = adb_instrument_cmd(serial or args.android_serial, r["test"], options)
+        suffix = f".{callsign}" if callsign else ("" if recorded else ".companion")
+        log = args.raw / f"{rec}{suffix}.instrument.log"
     runner.show(cmd, suffix=f" > {log}")
     if runner.dry:
         return None
@@ -542,8 +549,63 @@ def start_test(runner, args, shots, rec, recorded, team_code):
     return rec, r["device"], log, out, subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
 
 
+def capture_arrivals(runner, args, shots):
+    # A new room and cue directory prevent a previous session from appearing
+    # before the opening shot. Each guest joins through the ordinary app UI.
+    room_dir = (contextlib.nullcontext(str(args.raw / "arrival-cues")) if runner.dry
+                else tempfile.TemporaryDirectory(prefix="arrivals-", dir=args.raw))
+    with room_dir as directory:
+        stage = argparse.Namespace(**vars(args))
+        stage.room = Path(directory) / "room.private"
+        code = new_room_code()
+        runner.hidden.append(code)
+        if not runner.dry:
+            stage.room.write_text(code)
+        host = start_test(runner, stage, shots, "ios-room-arrivals", True, code)
+        guests = []
+        try:
+            for name, serial in [("BRAVO", args.android_serial), ("CHARLIE", args.room_guest_serial)]:
+                cue = stage.room.parent / ("admit-" + name)
+                runner.note(f"wait for ALPHA's roster cue before {name} joins")
+                if not runner.dry:
+                    deadline = time.monotonic() + 240
+                    while not cue.exists():
+                        if host[-1].poll() is not None or time.monotonic() >= deadline:
+                            raise RuntimeError(f"iOS capture stopped before {name}'s cue (see {host[2]})")
+                        time.sleep(.25)
+                guest = start_test(runner, stage, shots, "android-team", False, code,
+                                   serial=serial, callsign=name)
+                guests.append((serial, guest))
+            if host is None or host[-1].wait(timeout=210) == 0:
+                return []
+            return ["ios-room-arrivals"]
+        finally:
+            if host is not None:
+                if host[-1].poll() is None:
+                    host[-1].terminate()
+                    host[-1].wait()
+                host[-2].close()
+            for serial, guest in guests:
+                runner.run(["adb", "-s", serial, "shell", "am", "force-stop", ANDROID_FILM_PACKAGE], check=False)
+                if guest is not None:
+                    if guest[-1].poll() is None:
+                        guest[-1].terminate()
+                    guest[-1].wait()
+                    guest[-2].close()
+
+
 def record_group(runner, args, shots, group, team_code):
     """Runs one group of takes at the same time. Returns the takes whose test failed."""
+    for rec, _ in group:
+        take = shots["recordings"][rec]
+        if "location" not in take:
+            continue
+        lat, lon = take["location"]
+        if take["device"] == "ios":
+            runner.run(["xcrun", "simctl", "privacy", args.ios_udid, "grant", "location", IOS_BUNDLE])
+            runner.run(["xcrun", "simctl", "location", args.ios_udid, "set", f"{lat},{lon}"])
+        else:
+            runner.run(["adb", "-s", args.android_serial, "emu", "geo", "fix", str(lon), str(lat)])
     recorders = []
     for rec, recorded in group:
         runner.note(rec if recorded else f"{rec}: runs unrecorded, as the second member of the room")
@@ -570,7 +632,10 @@ def record_group(runner, args, shots, group, team_code):
                 runner.note(f"give {group[0][0]} a {HEAD_START} s head start, so it is in the room when {rec} {why}")
                 if not runner.dry:
                     time.sleep(HEAD_START)
-            running.append(start_test(runner, args, shots, rec, recorded, team_code))
+            if rec == "ios-room-arrivals":
+                failed.extend(capture_arrivals(runner, args, shots))
+            else:
+                running.append(start_test(runner, args, shots, rec, recorded, team_code))
         for item in running:
             if item is None:
                 continue
@@ -636,7 +701,7 @@ def selection(ap, args, shots):
         chosen = [r for item in args.only for r in item.split(",") if r]
     else:
         chosen = [r for r, v in recs.items()
-                  if (v["device"] == "ios" and args.ios_udid) or (v["device"] == "android" and args.android_serial)]
+                  if r != "ios-room-arrivals" and ((v["device"] == "ios" and args.ios_udid) or (v["device"] == "android" and args.android_serial))]
     for rec in chosen:
         if rec not in recs:
             ap.error(f"unknown recording {rec} (shots.json has: {', '.join(recs)})")
@@ -658,8 +723,7 @@ def preflight(args, shots, groups):
     if args.dry_run:
         return
     need = []
-    android = any(shots["recordings"][r]["device"] == "android" for r in takes)
-    if takes & IOS_GEOPDF_TAKES or android:
+    if takes & IOS_GEOPDF_TAKES or "android-signal" in takes:
         need.append(args.fixtures / GEOPDF)
     if "ios-paper" in takes:
         need.append(args.fixtures / PAPER_PDF)
@@ -682,6 +746,7 @@ def main(argv=None):
                     help="read this `simctl list devices --json` file instead of asking simctl "
                          "(offline --dry-run only; refused on real runs)")
     ap.add_argument("--android-serial", help="the existing emulator, e.g. emulator-5560")
+    ap.add_argument("--room-guest-serial", help="second dedicated film emulator for --only ios-room-arrivals")
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
     ap.add_argument("--fresh-install", action="store_true",
@@ -717,11 +782,17 @@ def main(argv=None):
         ap.error("give --ios-udid and/or --android-serial")
     shots = json.loads(args.shots.read_text())
     chosen = selection(ap, args, shots)
+    arrivals = "ios-room-arrivals" in chosen
+    if arrivals and (not args.android_serial or not args.room_guest_serial or args.android_serial == args.room_guest_serial):
+        ap.error("ios-room-arrivals needs two distinct film emulator serials: --android-serial and --room-guest-serial")
+    if args.room_guest_serial and not arrivals:
+        ap.error("--room-guest-serial requires --only ios-room-arrivals")
     groups = plan_groups(chosen, android=bool(args.android_serial))
     preflight(args, shots, groups)
     takes = [(rec, recorded) for g in groups for rec, recorded in g]
     ios = any(shots["recordings"][r]["device"] == "ios" for r, _ in takes)
     android = any(shots["recordings"][r]["device"] == "android" for r, _ in takes)
+    located_devices = {shots["recordings"][r]["device"] for r, _ in takes if "location" in shots["recordings"][r]}
     if "ios-account" in chosen and not args.android_serial:
         print("warning: ios-account without --android-serial: nobody else will be in the room", file=sys.stderr)
     team_code = new_room_code()  # a dry run shows a throwaway, masked like the real one
@@ -742,18 +813,27 @@ def main(argv=None):
             sys.exit("xcodebuild -showBuildSettings failed: can't find the built app")
         else:
             ios_app = app_path_from_build_settings(settings)
-    if android:
+    android_serials = [args.android_serial, args.room_guest_serial] if arrivals else ([args.android_serial] if android else [])
+    for serial in android_serials:
+        if arrivals or "android" in located_devices:
+            avd = runner.capture(["adb", "-s", serial, "emu", "avd", "name"], "TacMap_Film_API_36")
+            if not avd or avd.splitlines()[0].strip() != "TacMap_Film_API_36":
+                sys.exit("The satellite team take requires the TacMap_Film_API_36 capture emulator")
+    if android_serials:
         runner.run(android_build_cmd(), cwd=ROOT / "android")
     if ios:
         for cmd in film_prepare_cmds(args.ios_udid):
             runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
         runner.run(ios_install_cmd(args.ios_udid, ios_app))  # the erase removed the app: a genuine new trial
-    if android:
-        for cmd in android_install_cmds(args.android_serial, fresh=args.fresh_install):
+    for serial in android_serials:
+        for cmd in android_install_cmds(serial, fresh=args.fresh_install):
             runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
-        runner.run(android_push_fixture_cmd(args.android_serial), stdin_path=args.fixtures / GEOPDF)
-        if any(r in ROOM_TAKES and shots["recordings"][r]["device"] == "android" for r, _ in takes):
-            runner.run(android_reverse_cmd(args.android_serial))
+        if serial == args.android_serial and "android-signal" in chosen:
+            runner.run(android_push_fixture_cmd(serial), stdin_path=args.fixtures / GEOPDF)
+        if arrivals or any(r in ROOM_TAKES and shots["recordings"][r]["device"] == "android" for r, _ in takes):
+            runner.run(android_reverse_cmd(serial))
+        if arrivals:
+            runner.run(["adb", "-s", serial, "emu", "geo", "fix", "-122.445", "37.774"])
 
     failed = []
     try:
@@ -763,6 +843,8 @@ def main(argv=None):
             failed += record_group(runner, args, shots, group, team_code)
     finally:
         if ios:
+            if "ios" in located_devices:
+                runner.run(["xcrun", "simctl", "location", args.ios_udid, "clear"], check=False)
             runner.run(ios_status_bar_clear_cmd(args.ios_udid), check=False)
     if failed:
         sys.exit("failed takes: " + ", ".join(failed))

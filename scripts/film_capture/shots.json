@@ -13,6 +13,16 @@
       "airplaneAt": 0.0,
       "tapOffset": 0.0
     },
+    "ios-satellite-pan": {
+      "device": "ios",
+      "test": "testFilmSatellitePan",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.752,
+        -122.447
+      ]
+    },
     "ios-paper": {
       "device": "ios",
       "test": "testFilmPaper",
@@ -23,44 +33,82 @@
       "device": "ios",
       "test": "testFilmSymbols",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.787,
+        -122.446
+      ]
     },
     "ios-rescue": {
       "device": "ios",
       "test": "testFilmRescue",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.787,
+        -122.446
+      ]
     },
     "ios-night": {
       "device": "ios",
       "test": "testFilmNight",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.787,
+        -122.446
+      ]
     },
     "ios-team": {
       "device": "ios",
       "test": "testFilmTeamIOS",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.775,
+        -122.446
+      ]
     },
     "android-team": {
       "device": "android",
       "test": "filmTeamAndroid",
       "airplaneAt": 0.0,
       "startLag": 0.6,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.774,
+        -122.445
+      ]
     },
     "ios-account": {
       "device": "ios",
       "test": "testFilmAccount",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.775,
+        -122.446
+      ]
+    },
+    "ios-room-arrivals": {
+      "device": "ios",
+      "test": "testFilmRoomArrivals",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.775,
+        -122.446
+      ]
     },
     "ios-sight": {
       "device": "ios",
       "test": "testFilmSight",
       "airplaneAt": 0.0,
-      "tapOffset": 0.0
+      "tapOffset": 0.0,
+      "location": [
+        37.752,
+        -122.447
+      ]
     }
   },
   "clips": {

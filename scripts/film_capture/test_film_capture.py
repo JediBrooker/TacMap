@@ -681,13 +681,13 @@ class RecordHelperTests(unittest.TestCase):
                          [[("ios-team", True)], [("ios-account", True)]])
 
     def test_android_args(self):
-        # both takes import the GeoPDF: with it active, a GPS fix off the sheet can't move the team camera
+        # Only the imported map demo uses the fixture.
         self.assertEqual(android_args("android-signal", "3:X"),
                          {"filmOutput": "files/film-capture", "filmRecording": "android-signal",
                           "filmGeoPdf": "files/film-fixtures/USGS_SF_North.pdf"})
         self.assertEqual(android_args("android-team", "3:X"),
                          {"filmOutput": "files/film-capture", "filmRecording": "android-team",
-                          "filmGeoPdf": "files/film-fixtures/USGS_SF_North.pdf", "teamCode": "3:X"})
+                          "teamCode": "3:X"})
         self.assertEqual(android_args("android-team", "3:X", companion=True)["filmCompanion"], "true")
 
     def test_film_app_id_stays_in_step(self):
@@ -708,7 +708,7 @@ class RecordHelperTests(unittest.TestCase):
         self.assertIn(f'check(context.packageName == "{ANDROID_FILM_PACKAGE}")', kotlin)
 
     def test_both_phones_show_the_same_team_map(self):
-        # "One map for the whole team": the same GeoPDF and camera, so the iPhone's symbol lands mid-screen on both
+        # Both devices show satellite imagery at the same camera position.
         root = HERE.parents[1]
         swift = (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
         kotlin = (root / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
@@ -716,9 +716,10 @@ class RecordHelperTests(unittest.TestCase):
         android_camera = re.search(r'TEAM_CAMERA = "([^"]+)"', kotlin).group(1)
         self.assertEqual(android_camera.split(",")[:3], ios_camera.split(","))
         ios_team = swift.split("func testFilmTeamIOS()")[1].split("    func ")[0]
-        self.assertIn("let pdf = try geoPDF()\n        launch(pdf: pdf, camera: teamCamera, online: true)", ios_team)
+        self.assertIn("launchSatellite(camera: teamCamera)", ios_team)
         android_team = kotlin.split("fun filmTeamAndroid()")[1].split("    fun ")[0]
-        self.assertIn("launch(pdf = geoPdf(), camera = TEAM_CAMERA, online = true)", android_team)
+        self.assertIn("launch(camera = TEAM_CAMERA, online = true)", android_team)
+        self.assertIn('L10n.text("Satellite (Esri)")', android_team)
 
     def test_shots_name_real_harness_tests(self):
         root = HERE.parents[1]
@@ -738,7 +739,7 @@ class RecordHelperTests(unittest.TestCase):
         shots = json.loads((HERE / "shots.json").read_text())
         uses = {rec for rec, r in shots["recordings"].items() if r["device"] == "ios"
                 and "try geoPDF()" in swift.split(f"func {r['test']}()")[1].split("\n    func ")[0]}
-        self.assertIn("ios-rescue", uses)
+        self.assertEqual(uses, {"ios-offline"})
         self.assertEqual(uses, IOS_GEOPDF_TAKES)
 
     def test_clock(self):
@@ -876,6 +877,25 @@ class DryRunTests(unittest.TestCase):
         self.assertNotIn("uninstall", out)
         self.assertNotIn("adb", out)
 
+    def test_room_arrivals_gate_distinct_guests_on_the_ios_roster(self):
+        out = self.dry("--ios-udid", "I", "--android-serial", "emulator-5560",
+                       "--room-guest-serial", "emulator-5562", "--only", "ios-room-arrivals").stdout
+        self.assertInOrder(out, "emulator-5560 emu avd name", "emulator-5562 emu avd name",
+                           "testFilmRoomArrivals", "before BRAVO joins",
+                           "emulator-5560 shell am instrument", "filmCallsign BRAVO",
+                           "before CHARLIE joins", "emulator-5562 shell am instrument", "filmCallsign CHARLIE")
+        self.assertEqual(out.count("teamCode '<room code>'"), 2)
+        same = self.dry("--ios-udid", "I", "--android-serial", "S", "--room-guest-serial", "S",
+                        "--only", "ios-room-arrivals", check=False)
+        self.assertNotEqual(same.returncode, 0)
+        self.assertIn("distinct film emulator serials", same.stderr)
+
+    def test_satellite_pan_sets_a_fix_before_recording(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-satellite-pan").stdout
+        self.assertInOrder(out, "simctl privacy UDID grant location com.tacticalmaps.app",
+                           "simctl location UDID set 37.752,-122.447", "simctl io UDID recordVideo",
+                           "/testFilmSatellitePan", "simctl location UDID clear")
+
     def test_paper_passes_points(self):
         out = self.dry("--ios-udid", "UDID", "--only", "ios-paper").stdout
         self.assertIn("'TEST_RUNNER_FILM_PAPER_POINTS=676.742,487.37,10SEG 48000 80000;", out)
@@ -1011,13 +1031,12 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("recordVideo", account)
         self.assertNotIn("screenrecord", account)
         self.assertInOrder(out, "./gradlew :app:assembleDebug", "+ adb -s S install -r",
-                           f"< {self.d}/fx/USGS_SF_North.pdf", "+ adb -s S reverse tcp:8794 tcp:8794",
+                           "+ adb -s S reverse tcp:8794 tcp:8794", "+ adb -s S emu geo fix -122.445 37.774",
                            "# android-team")
 
-    def test_android_takes_need_the_geopdf(self):
+    def test_imported_map_takes_need_the_geopdf(self):
         # not a dry run: the missing fixture stops it before any command
-        for device, rec in (("--android-serial", "android-signal"), ("--android-serial", "android-team"),
-                            ("--ios-udid", "ios-team")):
+        for device, rec in (("--android-serial", "android-signal"), ("--ios-udid", "ios-offline")):
             p = subprocess.run([sys.executable, str(HERE / "record.py"), device, "S", "--only", rec,
                                 "--raw", str(self.d / "raw"), "--fixtures", str(self.d / "fx"),
                                 "--room", str(self.d / "room.private"), "--shots", str(self.d / "shots.json")],
