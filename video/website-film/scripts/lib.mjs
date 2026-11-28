@@ -34,3 +34,8 @@ export function meanLuma709(rgb) {
   for (let i = 0; i < px * 3; i += 3) sum += 0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
   return sum / px;
 }
+
+// Names of files last modified before the render began (leftovers from an earlier run).
+export function staleFiles(files, startedAtMs) {
+  return files.filter(f => f.mtimeMs < startedAtMs).map(f => f.name);
+}

@@ -20,6 +20,8 @@ if (music && !existsSync(music)) throw new Error(`storyboard.music not found: ${
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args], {stdio: 'inherit', cwd: out});
 
 mkdirSync(out, {recursive: true});
+// A stale render.json must never vouch for half-written output: remove it before anything else.
+rmSync(resolve(out, 'render.json'), {force: true});
 const t0 = Date.now();
 const serveUrl = await bundle({entryPoint: resolve(root, 'src/index.ts')});
 const browserExecutable = process.env.REMOTION_BROWSER || null;
@@ -68,5 +70,5 @@ for (const [name, id] of [['wide', 'FilmWide'], ['tall', 'FilmTall']]) {
   for (const f of [`${log}-0.log`, `${log}-0.log.mbtree`]) rmSync(resolve(out, f), {force: true});
 }
 
-writeFileSync(resolve(out, 'render.json'), JSON.stringify({footage, ...meta, renderedAt: new Date().toISOString()}, null, 2) + '\n');
+writeFileSync(resolve(out, 'render.json'), JSON.stringify({footage, ...meta, startedAt: new Date(t0).toISOString(), renderedAt: new Date().toISOString()}, null, 2) + '\n');
 console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);

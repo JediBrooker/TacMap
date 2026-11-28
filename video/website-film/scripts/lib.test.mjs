@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {bitrateKbps, checkProbe, meanLuma709} from './lib.mjs';
+import {bitrateKbps, checkProbe, meanLuma709, staleFiles} from './lib.mjs';
 
 const probeFixture = (o = {}) => ({
   streams: [
@@ -30,5 +30,13 @@ describe('lib', () => {
   test('mean luma is Rec.709 over rgb24', () => {
     expect(meanLuma709(Buffer.from([255, 0, 0, 0, 255, 0]))).toBeCloseTo((0.2126 * 255 + 0.7152 * 255) / 2, 5);
     expect(meanLuma709(Buffer.from([14, 21, 25]))).toBeCloseTo(0.2126 * 14 + 0.7152 * 21 + 0.0722 * 25, 5);
+  });
+});
+
+describe('staleness', () => {
+  test('names files older than the render start', () => {
+    const t = Date.parse('2026-11-28T08:00:00Z');
+    expect(staleFiles([{name: 'a.mp4', mtimeMs: t + 5}, {name: 'b.webm', mtimeMs: t - 1000}], t)).toEqual(['b.webm']);
+    expect(staleFiles([{name: 'a.mp4', mtimeMs: t}], t)).toEqual([]);
   });
 });

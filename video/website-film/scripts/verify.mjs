@@ -1,9 +1,9 @@
 // npm run verify -- [--release]
 import {execFileSync} from 'node:child_process';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, statSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {LIMIT_BYTES, checkProbe, meanLuma709} from './lib.mjs';
+import {LIMIT_BYTES, checkProbe, meanLuma709, staleFiles} from './lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(root, 'out');
@@ -21,6 +21,12 @@ if (!existsSync(renderJsonPath)) {
 const info = JSON.parse(readFileSync(renderJsonPath, 'utf8'));
 const seconds = info.totalFrames / storyboard.fps;
 console.log(`render.json: footage=${info.footage}, ${info.totalFrames} frames (${seconds} s), poster frame ${info.posterFrame}, rendered ${info.renderedAt}`);
+
+const outputs = ['mp4', 'webm', 'poster.jpg', 'poster.webp'].flatMap(e => ['wide', 'tall'].map(n => e.startsWith('poster') ? `film-${n}-${e}` : `film-${n}.${e}`));
+if (info.startedAt) {
+  const present = outputs.filter(f => existsSync(resolve(out, f))).map(f => ({name: f, mtimeMs: statSync(resolve(out, f)).mtimeMs}));
+  for (const f of staleFiles(present, Date.parse(info.startedAt))) fail(`${f} is stale: older than the render that wrote render.json (${info.startedAt})`);
+} else fail('render.json has no startedAt; re-run "npm run render"');
 
 const shapes = {wide: [1920, 1080], tall: [1080, 1350]};
 const codecs = {mp4: 'h264', webm: 'vp9'};
