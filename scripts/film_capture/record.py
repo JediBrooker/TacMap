@@ -109,6 +109,19 @@ def ios_status_bar_clear_cmd(udid):
     return ["xcrun", "simctl", "status_bar", udid, "clear"]
 
 
+def ios_location_cmd(udid, lat, lon):
+    """A stationary Core Location fix, so FROM ME and the user dot have something to read."""
+    return ["xcrun", "simctl", "location", udid, "set", f"{_num(lat)},{_num(lon)}"]
+
+
+def ios_route_cmd(udid, points, speed_mps):
+    """Walk the waypoints at speed_mps (simctl interpolates, one update a second by default)."""
+    if len(points) < 2:
+        raise ValueError("a route needs two waypoints at least (simctl location start)")
+    return (["xcrun", "simctl", "location", udid, "start", f"--speed={_num(speed_mps)}"]
+            + [f"{_num(lat)},{_num(lon)}" for lat, lon in points])
+
+
 def film_simulator_cmds(device_type, runtime):
     return [["xcrun", "simctl", "create", FILM_SIM_NAME, device_type, runtime]]
 
@@ -463,6 +476,38 @@ class AirplaneCue:
                   "Turn it off by hand before the next take.", file=sys.stderr)
 
 
+class RouteCue:
+    """Starts a take's simulated walk `after` s past startWall, from a timer while the test runs. The test
+    itself waits for the walk to finish, so a late start only means a longer (trimmed) wait."""
+
+    def __init__(self, runner, udid, route):
+        self.runner, self.udid, self.route = runner, udid, route
+        self.cmd = ios_route_cmd(udid, route["points"], route["speed"])
+        self.timer, self.fired = None, False
+
+    def start(self, start_wall):
+        self.runner.note(f"at startWall + {self.route['after']:g} s, while the test runs:")
+        if self.runner.dry:
+            self.runner.show(self.cmd)
+            return
+        self.timer = threading.Timer(airplane_delay(start_wall, self.route["after"], time.time()), self._go)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def _go(self):
+        self.fired = True
+        if self.runner.run(self.cmd, check=False).returncode != 0:
+            print("warning: the simulated walk did not start (see the simctl output above)", file=sys.stderr)
+
+    def cancel(self):
+        """After the test: an unfired walk never fires, and a running one stops where it is."""
+        if self.timer:
+            self.timer.cancel()
+            self.timer.join()
+        if self.fired or self.runner.dry:
+            self.runner.run(["xcrun", "simctl", "location", self.udid, "clear"], check=False)
+
+
 class AndroidRecorder:
     def __init__(self, runner, serial, rec, raw, airplane_at=None):
         self.runner, self.serial, self.rec, self.raw = runner, serial, rec, raw
@@ -603,7 +648,7 @@ def record_group(runner, args, shots, group, team_code):
         lat, lon = take["location"]
         if take["device"] == "ios":
             runner.run(["xcrun", "simctl", "privacy", args.ios_udid, "grant", "location", IOS_BUNDLE])
-            runner.run(["xcrun", "simctl", "location", args.ios_udid, "set", f"{lat},{lon}"])
+            runner.run(ios_location_cmd(args.ios_udid, lat, lon))
         else:
             runner.run(["adb", "-s", args.android_serial, "emu", "geo", "fix", str(lon), str(lat)])
     recorders = []
@@ -619,6 +664,15 @@ def record_group(runner, args, shots, group, team_code):
                     (args.raw / stale).unlink(missing_ok=True)
             recorder.start()
             recorders.append(recorder)
+    # a take with a route walks it while the test runs (the fix above is where the walk starts)
+    walks = []
+    for rec, recorded in group:
+        take = shots["recordings"][rec]
+        if recorded and take["device"] == "ios" and "route" in take:
+            walk = RouteCue(runner, args.ios_udid, take["route"])
+            ios_rec = next(r for r in recorders if r.rec == rec)
+            walk.start(0.0 if runner.dry else ios_rec.start_wall)
+            walks.append(walk)
     failed = []
     try:
         if len(group) > 1:
@@ -647,6 +701,8 @@ def record_group(runner, args, shots, group, team_code):
                 failed.append(rec)
                 print(f"FAILED: {rec} (see {log})", file=sys.stderr)
     finally:
+        for walk in walks:
+            walk.cancel()
         for recorder in recorders:
             recorder.stop()
     for recorder in recorders:

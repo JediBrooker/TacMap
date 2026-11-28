@@ -21,6 +21,10 @@ final class FilmCaptureTests: XCTestCase {
     private let paperOverviewCamera = "37.786,-122.438,13"
     private let teamCamera = "37.774,-122.445,14"
     private let twinPeaksCamera = "37.752,-122.447,14"
+    // v2 takes. the track camera frames shots.json's ios-v2-track route (Pacific Heights, ~400 m)
+    private let trackCamera = "37.7895,-122.4357,16"
+    private let terrainCamera = "37.754,-122.453,14" // Twin Peaks + Mount Sutro, both ridges on screen
+    private let ringsCamera = "37.770,-122.447,13.5" // the 1.5 km ring just fits, big enough to read
 
     override func setUpWithError() throws {
         guard let out = env["FILM_OUTPUT"], !out.isEmpty else {
@@ -274,11 +278,333 @@ final class FilmCaptureTests: XCTestCase {
         hold(5)
     }
 
+    // MARK: - v2 map-feature takes
+    //
+    // All on the online satellite basemap. record.py sets a simulated fix near each camera
+    // (shots.json "location") before the take, so the header shows FROM ME and a live ELEV.
+    // Everything before a take's first mark is setup and gets trimmed, menus included.
+
+    /// Ch 1: a small plan is already on the map (three APP-6 units and a PLS, each put in at
+    /// the crosshair of its own camera), then one more unit goes in at the crosshair on camera.
+    func testFilmV2Symbols() throws {
+        launchSatellite(camera: mapCamera)
+        let plan: [(camera: String, affiliation: String?)] = [
+            ("37.7903,-122.4483,15", nil), ("37.7897,-122.4412,15", nil), ("37.7853,-122.4428,15", "Hostile")]
+        for item in plan {
+            launch(camera: item.camera, online: true)
+            waitForMap()
+            addSymbolAtCrosshair(affiliation: item.affiliation)
+        }
+        launch(camera: "37.7858,-122.4478,15", online: true)
+        waitForMap()
+        addRescueMarker("Point Last Seen (PLS)")
+        launch(camera: mapCamera, online: true)
+        waitForMap()
+        waitForReadout()
+        hold(1)
+        mark("plan-ready")
+        hold(3)
+        addSymbolAtCrosshair()
+        mark("symbol-added")
+        hold(3)
+    }
+
+    /// Ch 4a: like testFilmSatellitePan (pan off a stationary fix, hold the whole header until
+    /// ELEV and FROM ME both update), then the format chip: MGRS -> Lat/Long -> UTM.
+    func testFilmV2Readout() throws {
+        launchSatellite(camera: twinPeaksCamera)
+        let (distance, elevation) = waitForReadout()
+        let initialRange = distance.label
+        let initialHeight = elevation.label
+        mark("readout-start")
+        hold(3)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.58))
+            .press(forDuration: 0.1,
+                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.38)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        let updated = NSPredicate { _, _ in
+            distance.exists && elevation.exists
+                && distance.label != initialRange && elevation.label != initialHeight
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updated, object: nil)], timeout: 40),
+                       .completed, "The pan must show the changed range and a measured terrain height")
+        mark("readout-mgrs")
+        hold(2)
+        let chip = app.buttons["header.formatChip"]
+        XCTAssertTrue(chip.exists, "No format chip in the header: \(app.debugDescription)")
+        for (format, name) in [("LAT/LON", "readout-latlon"), ("UTM", "readout-utm")] {
+            filmTap(chip)
+            let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", format), object: chip)
+            XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 5), .completed, "Chip never showed \(format)")
+            mark(name)
+            hold(2)
+        }
+        hold(0.5)
+        chip.tap() // back to MGRS for the next take; after the shot, so not logged
+        hold(3) // let the setting save before the app gets killed (1 s wasn't enough)
+    }
+
+    /// Ch 4b: start a track, record.py walks shots.json's route at 6 m/s, stop. The iOS app
+    /// doesn't draw recorded tracks on the map (it only keeps them for GPX export), so the
+    /// result on screen is the user dot at the end of the walk and the REC pill's point count.
+    func testFilmV2Track() throws {
+        launchSatellite(camera: trackCamera)
+        waitForReadout()
+        hold(2)
+        menu("Start Track Recording")
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Recording track")).firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 15), "Track recording never started: \(app.debugDescription)")
+        mark("track-started")
+        // the walk starts route.after s into the take; wait until it has run and stopped moving
+        var count = 0
+        var steadySince = Date()
+        let deadline = Date().addingTimeInterval(200)
+        while Date() < deadline {
+            let now = firstNumber(in: pill.label)
+            if now != count { count = now; steadySince = Date() }
+            if count >= 40 && Date().timeIntervalSince(steadySince) > 5 { break }
+            hold(1)
+        }
+        XCTAssertGreaterThanOrEqual(count, 40, "The walk never ran (shots.json route?): \(pill.label)")
+        mark("track-drawn")
+        hold(2)
+        filmTap(pill) // stops it
+        waitUntil("exists == false", pill, timeout: 10, "Track recording didn't stop")
+        mark("track-stopped")
+        hold(2)
+    }
+
+    /// Ch 4c: terrain heat map over Twin Peaks / Mount Sutro (live Open-Meteo).
+    func testFilmV2Heatmap() throws {
+        launchSatellite(camera: terrainCamera)
+        waitForReadout()
+        hold(2)
+        showHeatmap()
+        mark("heatmap-shown")
+        hold(4)
+    }
+
+    /// Ch 4d: heat map on (setup), then measure across the ridge as testFilmSight, open the
+    /// profile and hold on the line of sight.
+    func testFilmV2Sight() throws {
+        launchSatellite(camera: terrainCamera)
+        waitForReadout()
+        hold(2)
+        showHeatmap()
+        hold(2)
+        mark("sight-start")
+        let measure = app.buttons["Measure From Here"]
+        for _ in 0..<3 {
+            filmPress(at: CGVector(dx: 0.2, dy: 0.52))
+            if measure.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(measure.exists, "No point menu: \(app.debugDescription)")
+        settle(measure)
+        filmTap(measure)
+        hold(1.5)
+        filmTap(at: CGVector(dx: 0.8, dy: 0.47))
+        hold(2)
+        let profile = app.buttons["measure.profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 5), app.debugDescription)
+        waitUntil("isEnabled == true", profile, timeout: 5, "Profile stays disabled after two points")
+        filmTap(profile)
+        XCTAssertTrue(app.otherElements["profile.chart"].waitForExistence(timeout: 40),
+                      "No elevation profile after 40 s (Open-Meteo?): \(app.debugDescription)")
+        mark("profile-shown")
+        hold(5)
+    }
+
+    /// Ch 4e: long press, Range Rings Here, the default rings (3 x 500 m).
+    func testFilmV2Rings() throws {
+        launchSatellite(camera: ringsCamera)
+        waitForReadout()
+        hold(2)
+        mark("rings-start")
+        let here = app.buttons["Range Rings Here"]
+        for _ in 0..<3 {
+            filmPress(at: CGVector(dx: 0.5, dy: 0.55))
+            if here.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(here.exists, "No point menu: \(app.debugDescription)")
+        settle(here)
+        filmTap(here)
+        let add = app.buttons["Add Rings"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "No rings sheet: \(app.debugDescription)")
+        waitUntil("isEnabled == true", add, timeout: 5, "Add Rings stays disabled with the defaults")
+        hold(1)
+        filmTap(add)
+        waitUntil("exists == false", add, timeout: 10, "The rings sheet stayed open")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Rings not created: \(app.debugDescription)")
+        closeDrawingControls()
+        mark("rings-shown")
+        hold(3)
+    }
+
+    /// Ch 5: a phase line (Line Tool, 3 taps), an area (4 taps) and a freehand route.
+    func testFilmV2Drawings() throws {
+        launchSatellite(camera: mapCamera)
+        waitForReadout()
+        hold(2)
+        mark("drawings-start")
+        startDrawing("Line Tool")
+        for point in [CGVector(dx: 0.2, dy: 0.36), CGVector(dx: 0.5, dy: 0.31), CGVector(dx: 0.8, dy: 0.36)] {
+            filmTap(at: point)
+            hold(1)
+        }
+        finishDrawing()
+        startDrawing("New Area")
+        for point in [CGVector(dx: 0.3, dy: 0.47), CGVector(dx: 0.56, dy: 0.44),
+                      CGVector(dx: 0.64, dy: 0.57), CGVector(dx: 0.34, dy: 0.6)] {
+            filmTap(at: point)
+            hold(1)
+        }
+        finishDrawing()
+        startDrawing("Free Draw")
+        // one stroke. it should commit when the finger lifts, but under XCUITest the stroke can get
+        // cut short without a lift (2026-11-29 take: 21 points, Finish still up), so finish by hand then
+        let from = CGVector(dx: 0.2, dy: 0.72), to = CGVector(dx: 0.72, dy: 0.67)
+        logTap(x: from.dx, y: from.dy)
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to),
+                   withVelocity: XCUIGestureVelocity(250), thenHoldForDuration: 0.2)
+        hold(1.5)
+        let finish = button("Finish")
+        if finish.exists && finish.isHittable && finish.isEnabled { filmTap(finish); hold(2) }
+        XCTAssertFalse(button("Finish").exists && button("Finish").isHittable, "The freehand route never committed")
+        closeDrawingControls()
+        mark("drawings-done")
+        hold(3)
+    }
+
     // MARK: - Shared steps
 
-    private func addSymbolAtCrosshair() {
+    /// Both header readouts are live: a fix (FROM ME) and a fetched terrain height (ELEV).
+    @discardableResult
+    private func waitForReadout() -> (distance: XCUIElement, elevation: XCUIElement) {
+        let distance = app.staticTexts.matching(NSPredicate(
+            format: "label MATCHES %@", "FROM ME .*?[0-9].*")).firstMatch
+        let elevation = app.staticTexts.matching(NSPredicate(
+            format: "label MATCHES %@", "ELEV -?[0-9]+ m")).firstMatch
+        XCTAssertTrue(distance.waitForExistence(timeout: 30), "No current location fix (did record.py set one?)")
+        XCTAssertTrue(elevation.waitForExistence(timeout: 40), "No terrain elevation at the crosshair")
+        return (distance, elevation)
+    }
+
+    /// Layers > Terrain Heat-map on, then waits up to 40 s for the overlay to actually paint.
+    /// There's no accessibility element for it, so it compares screenshots: the ~45% blue-to-red
+    /// wash makes the map a lot more colourful than bare satellite imagery.
+    private func showHeatmap() {
+        var before = settledChroma()
+        menu("Layers and Labels")
+        if (heatmapToggle().value as? String) == "1" {
+            // an earlier take left it on, so the reference frame would already have it. off first
+            setSwitch(heatmapToggle(), on: false)
+            tap("Done")
+            hold(3)
+            before = settledChroma()
+            menu("Layers and Labels")
+        }
+        mark("heatmap-toggle")
+        setSwitch(heatmapToggle(), on: true)
+        tap("Done")
+        var now = before
+        let deadline = Date().addingTimeInterval(40)
+        while Date() < deadline {
+            now = mapChroma()
+            if now >= before + 30 { break }
+            hold(0.5)
+        }
+        print("film: heat map chroma \(before) -> \(now)")
+        XCTAssertGreaterThanOrEqual(now, before + 30,
+                                    "No heat map after 40 s (map chroma \(before) -> \(now)): did the Open-Meteo fetch fail?")
+    }
+
+    private func heatmapToggle() -> XCUIElement {
+        let toggle = app.switches["Terrain Heat-map"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "No heat map switch: \(app.debugDescription)")
+        return toggle
+    }
+
+    /// SwiftUI Toggle rows don't always flip from a tap on the label half, so fall back to a
+    /// short press on the switch itself.
+    private func setSwitch(_ toggle: XCUIElement, on: Bool) {
+        let want = on ? "1" : "0"
+        if (toggle.value as? String) == want { return }
+        filmTap(toggle)
+        hold(1)
+        if (toggle.value as? String) != want {
+            let f = toggle.frame, a = app.frame
+            logTap(x: (f.maxX - 30 - a.minX) / a.width, y: (f.midY - a.minY) / a.height)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).press(forDuration: 0.15)
+            hold(1)
+        }
+        XCTAssertEqual(toggle.value as? String, want, "\(toggle.label) didn't switch")
+    }
+
+    /// mapChroma once it stops changing (tiles done loading), max 10 s.
+    private func settledChroma() -> Double {
+        var last = mapChroma()
+        for _ in 0..<10 {
+            hold(1)
+            let next = mapChroma()
+            if abs(next - last) < 2 { return next }
+            last = next
+        }
+        return last
+    }
+
+    /// Mean max-minus-min channel of the map between the header and the bottom bar.
+    private func mapChroma() -> Double {
+        guard let image = app.screenshot().image.cgImage else { return 0 }
+        let rect = CGRect(x: image.width / 10, y: image.height * 3 / 10,
+                          width: image.width * 8 / 10, height: image.height * 4 / 10)
+        guard let crop = image.cropping(to: rect) else { return 0 }
+        let w = crop.width, h = crop.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return 0 }
+        var total = 0, count = 0
+        for i in stride(from: 0, to: pixels.count, by: 4 * 9) { // every 9th pixel is plenty
+            let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+            total += max(r, g, b) - min(r, g, b)
+            count += 1
+        }
+        return count > 0 ? Double(total) / Double(count) : 0
+    }
+
+    private func firstNumber(in text: String) -> Int {
+        text.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) } ?? 0
+    }
+
+    private func startDrawing(_ row: String) {
+        menu("Drawings")
+        tap(row)
+    }
+
+    private func finishDrawing() {
+        tap("Finish", hold: 2)
+        closeDrawingControls()
+    }
+
+    private func closeDrawingControls() {
+        let controls = button("Close drawing controls")
+        if controls.waitForExistence(timeout: 2) && controls.isHittable { filmTap(controls); hold(1.5) }
+    }
+
+    private func addSymbolAtCrosshair(affiliation: String? = nil) {
         menu("Symbology")
         tap("Add at Crosshair", hold: 2) // the symbol builder
+        if let affiliation {
+            // menu-style picker, same as ScreenshotTests' hostile unit
+            tapMatching(NSPredicate(format: "label CONTAINS[c] %@", "Affiliation"), "Affiliation picker")
+            tapMatching(NSPredicate(format: "label == %@", affiliation), affiliation)
+        }
         tap("Save")
         tap("Done")
         let editor = button("Close symbol editor")

@@ -273,6 +273,34 @@ python3 scripts/film_capture/record.py --android-serial $SERIAL --fresh-install 
 python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-night
 ```
 
+### v2 map-feature takes (iOS)
+
+`ios-v2-symbols`, `-readout`, `-track`, `-heatmap`, `-sight`, `-rings` and
+`-drawings` all run on the online satellite basemap. Before each take
+`record.py` grants location and sets the shots.json `location` with
+`simctl location set`, so the header shows FROM ME and a live ELEV. A take with
+a `route` (`ios-v2-track`) also gets `simctl location start --speed=<s> <lat,lon> …`
+`after` seconds past startWall; the test waits for the walk to finish, so a late
+start only means a longer wait that gets trimmed. Each take marks its result
+(`plan-ready`/`symbol-added`, `readout-latlon`/`readout-utm`, `track-drawn`,
+`heatmap-shown`, `profile-shown`, `rings-shown`, `drawings-done`); everything
+before the first mark is setup.
+
+What a session leaves behind carries into the next take (symbols, drawings,
+rings, the heat map switch), so order matters. This order keeps each shot clean:
+
+```sh
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-track ios-v2-symbols ios-v2-drawings
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-readout ios-v2-rings
+# live Open-Meteo results, own run; a take fails if its result isn't there in 40 s, retake once
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-heatmap ios-v2-sight
+```
+
+The iOS app doesn't draw a recorded track on the map (it keeps it for GPX
+export), so `ios-v2-track` shows the user dot walking and the REC pill counting
+points. The heat map has no accessibility element either: the test compares
+screenshots and waits for the map to get much more colourful.
+
 Every iOS run erases the film simulator first, so a retake with `--only` also
 starts from a fresh app (earlier takes' data is gone). `--fresh-install` now
 only matters on Android (it reinstalls `com.tacmap.film`). Without `--only` it records every take for the devices

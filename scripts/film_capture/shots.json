@@ -109,6 +109,98 @@
         37.752,
         -122.447
       ]
+    },
+    "ios-v2-symbols": {
+      "device": "ios",
+      "test": "testFilmV2Symbols",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.787,
+        -122.446
+      ]
+    },
+    "ios-v2-readout": {
+      "device": "ios",
+      "test": "testFilmV2Readout",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7505,
+        -122.4445
+      ]
+    },
+    "ios-v2-track": {
+      "device": "ios",
+      "test": "testFilmV2Track",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7889,
+        -122.4339
+      ],
+      "route": {
+        "points": [
+          [
+            37.7889,
+            -122.4339
+          ],
+          [
+            37.7891,
+            -122.4356
+          ],
+          [
+            37.7893,
+            -122.4373
+          ],
+          [
+            37.7902,
+            -122.4375
+          ]
+        ],
+        "speed": 6,
+        "after": 80
+      }
+    },
+    "ios-v2-heatmap": {
+      "device": "ios",
+      "test": "testFilmV2Heatmap",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7515,
+        -122.4505
+      ]
+    },
+    "ios-v2-sight": {
+      "device": "ios",
+      "test": "testFilmV2Sight",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7515,
+        -122.4505
+      ]
+    },
+    "ios-v2-rings": {
+      "device": "ios",
+      "test": "testFilmV2Rings",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7745,
+        -122.4405
+      ]
+    },
+    "ios-v2-drawings": {
+      "device": "ios",
+      "test": "testFilmV2Drawings",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.787,
+        -122.446
+      ]
     }
   },
   "clips": {

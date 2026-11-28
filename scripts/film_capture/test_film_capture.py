@@ -731,6 +731,33 @@ class RecordHelperTests(unittest.TestCase):
             decl = ("func " if r["device"] == "ios" else "fun ") + r["test"] + "()"
             self.assertIn(decl, harness[r["device"]], f"{rec}: no {decl} in the {r['device']} harness")
         self.assertGreater(shots["recordings"]["android-signal"]["airplaneAt"], 0)
+        # the v2 map-feature takes: online satellite, each with a fix near its camera so FROM ME reads
+        v2 = {"ios-v2-symbols": "testFilmV2Symbols", "ios-v2-readout": "testFilmV2Readout",
+              "ios-v2-track": "testFilmV2Track", "ios-v2-heatmap": "testFilmV2Heatmap",
+              "ios-v2-sight": "testFilmV2Sight", "ios-v2-rings": "testFilmV2Rings",
+              "ios-v2-drawings": "testFilmV2Drawings"}
+        for rec, test in v2.items():
+            r = shots["recordings"][rec]
+            self.assertEqual((r["device"], r["test"]), ("ios", test), rec)
+            self.assertEqual(len(r["location"]), 2, rec)
+            body = re.split(r"\n    (?:private )?func |\n    // MARK", harness["ios"].split(f"func {test}()")[1])[0]
+            self.assertNotIn("geoPDF()", body, f"{rec} must stay on the online basemap")
+        route = shots["recordings"]["ios-v2-track"]["route"]
+        self.assertGreaterEqual(len(route["points"]), 2)
+        self.assertEqual(route["points"][0], shots["recordings"]["ios-v2-track"]["location"])
+        self.assertGreater(route["after"], 0)
+
+    def test_ios_location_cmd(self):
+        self.assertEqual(record.ios_location_cmd("UDID", 37.752, -122.447),
+                         ["xcrun", "simctl", "location", "UDID", "set", "37.752,-122.447"])
+
+    def test_ios_route_cmd(self):
+        self.assertEqual(record.ios_route_cmd("UDID", [[37.7889, -122.4339], [37.7902, -122.4375]], 6),
+                         ["xcrun", "simctl", "location", "UDID", "start", "--speed=6",
+                          "37.7889,-122.4339", "37.7902,-122.4375"])
+        self.assertEqual(record.ios_route_cmd("U", [[1, 2], [3, 4]], 1.4)[4:6], ["start", "--speed=1.4"])
+        with self.assertRaises(ValueError):
+            record.ios_route_cmd("U", [[1, 2]], 6)  # simctl wants two waypoints at least
 
     def test_geopdf_preflight_matches_harness(self):
         # preflight only checks for the GeoPDF fixture on the takes in IOS_GEOPDF_TAKES, so a new
@@ -895,6 +922,18 @@ class DryRunTests(unittest.TestCase):
         self.assertInOrder(out, "simctl privacy UDID grant location com.tacticalmaps.app",
                            "simctl location UDID set 37.752,-122.447", "simctl io UDID recordVideo",
                            "/testFilmSatellitePan", "simctl location UDID clear")
+
+    def test_v2_track_walks_its_route_during_the_take(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-track").stdout
+        self.assertInOrder(out, "simctl privacy UDID grant location com.tacticalmaps.app",
+                           "simctl location UDID set 37.7889,-122.4339", "simctl io UDID recordVideo",
+                           "at startWall + ", "simctl location UDID start --speed=6 37.7889,-122.4339",
+                           "/testFilmV2Track", "simctl location UDID clear")
+
+    def test_v2_takes_without_a_route_only_set_a_fix(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-heatmap").stdout
+        self.assertInOrder(out, "simctl location UDID set ", "simctl io UDID recordVideo", "/testFilmV2Heatmap")
+        self.assertNotIn("location UDID start", out)
 
     def test_paper_passes_points(self):
         out = self.dry("--ios-udid", "UDID", "--only", "ios-paper").stdout
