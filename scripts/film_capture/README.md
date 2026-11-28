@@ -237,8 +237,10 @@ first, 20 s ahead of the iOS test: it imports the GeoPDF, joins as BRAVO and
 closes the sheet, then waits up to 90 s for the iPhone's symbol to appear
 mid-screen (both cameras centre on the iPhone's crosshair point) and holds
 4 s. Android takes stay under the 180 s recorder limit. For `ios-account` the
-Android team test runs unrecorded (`filmCompanion`): it joins and stays 45 s,
-so the room lists a member.
+Android team test runs unrecorded (`filmCompanion`), 20 s ahead of the iPhone:
+it joins and stays 150 s, so the room lists a member. If it fails with
+"Join / create" missing, the film app is still in an old room: rerun with
+`--fresh-install`.
 
 The iOS takes skip unless `FILM_OUTPUT` is set, and the Android ones unless
 `filmOutput` is set, so CI never runs them.

@@ -284,7 +284,7 @@ def plan_groups(selected, android):
             continue
         group = [(rec, True)]
         if rec in COMPANION and android:
-            group.append((COMPANION[rec], False))
+            group.insert(0, (COMPANION[rec], False))  # first: it's in the room before the iPhone looks
         groups.append(group)
         done.add(rec)
     return groups
@@ -345,6 +345,16 @@ def masked(cmd, hidden):
                 arg = arg.replace(h, ROOM_PLACEHOLDER)
         out.append(arg)
     return out
+
+
+def parse_device_taps(text):
+    """The device's tap log, or None when it's missing or not JSON (a crashed take leaves run-as's
+    'No such file' message on stdout)."""
+    try:
+        log = json.loads(text) if text else None
+    except json.JSONDecodeError:
+        return None
+    return log if isinstance(log, dict) and isinstance(log.get("taps"), list) else None
 
 
 def instrument_passed(text):
@@ -538,8 +548,8 @@ class AndroidRecorder:
         if self.runner.dry:
             return
         marks = []
-        if text:
-            log = json.loads(text)
+        log = parse_device_taps(text)
+        if log is not None:
             marks = convert_taps(log.get("marks", []), self.delta)
             (self.raw / f"{self.rec}.taps.json").write_text(
                 json.dumps({"taps": convert_taps(log["taps"], self.delta), "marks": marks}, indent=2) + "\n")
@@ -590,11 +600,12 @@ def record_group(runner, args, shots, group, team_code):
         if len(group) > 1:
             runner.note("these tests run at the same time:")
         paired = any({r for r, _ in group} == set(p) for p in TOGETHER)
+        companion = len(group) > 1 and not group[0][1]
         running = []
         for i, (rec, recorded) in enumerate(group):
-            if i == 1 and paired:
-                runner.note(f"give {group[0][0]} a {HEAD_START} s head start, so it is in the room when {rec} "
-                            "adds the symbol")
+            if i == 1 and (paired or companion):
+                why = "adds the symbol" if paired else "looks for members"
+                runner.note(f"give {group[0][0]} a {HEAD_START} s head start, so it is in the room when {rec} {why}")
                 if not runner.dry:
                     time.sleep(HEAD_START)
             running.append(start_test(runner, args, shots, rec, recorded, team_code))

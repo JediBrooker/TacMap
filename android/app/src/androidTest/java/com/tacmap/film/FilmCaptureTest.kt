@@ -347,7 +347,7 @@ class FilmCaptureTest {
         const val SIGNAL_HOLD_MS = 12_000L
         const val SYMBOL_WAIT_MS = 90_000L
         const val ARRIVAL_HOLD_MS = 4_000L
-        const val COMPANION_HOLD_MS = 45_000L
+        const val COMPANION_HOLD_MS = 150_000L // not recorded so the 180s cap doesnt apply. has to outlast ios-account (joins ~30s in, then waits up to 90s for members)
         // record.py stops screenrecord at 180 s from about this test's start; keep a margin
         const val TAKE_LIMIT_MS = 170_000L
     }

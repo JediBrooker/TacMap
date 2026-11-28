@@ -24,7 +24,7 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
                     find_film_simulator, simulator_name, film_prepare_cmds, FILM_SIM_NAME, clock_delta,
                     convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
-                    ios_fresh_install_cmds, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_restore_cmds, ios_status_bar_cmd, masked,
+                    ios_fresh_install_cmds, parse_device_taps, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_restore_cmds, ios_status_bar_cmd, masked,
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
                     tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
                     ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE)
@@ -278,6 +278,13 @@ class RecordCommandTests(unittest.TestCase):
         self.assertNotIn("-derivedDataPath", xcodebuild_build_cmd("UDID"))
         self.assertEqual(ios_build_settings_cmd("UDID"), ["xcodebuild", "-showBuildSettings", "-json"] + XCODE_COMMON)
 
+    def test_device_taps_that_arent_json_are_missing(self):
+        # a crashed take: run-as prints its error where the log should be
+        self.assertIsNone(parse_device_taps("cat: files/film-capture/android-team.taps.json: No such file"))
+        self.assertIsNone(parse_device_taps(""))
+        self.assertIsNone(parse_device_taps("[]"))
+        self.assertEqual(parse_device_taps('{"taps": [], "marks": []}'), {"taps": [], "marks": []})
+
     def test_app_path_from_build_settings(self):
         text = json.dumps([
             {"target": "TacticalMapsTests", "buildSettings": {"WRAPPER_EXTENSION": "xctest",
@@ -388,7 +395,7 @@ class RecordHelperTests(unittest.TestCase):
         # the Android team take starts first, so it is waiting in the room before the iPhone places its symbol
         self.assertEqual(plan_groups(["ios-night", "android-team", "ios-team", "ios-account"], android=True),
                          [[("ios-night", True)], [("android-team", True), ("ios-team", True)],
-                          [("ios-account", True), ("android-team", False)]])
+                          [("android-team", False), ("ios-account", True)]])
         self.assertEqual(plan_groups(["ios-team", "ios-account"], android=False),
                          [[("ios-team", True)], [("ios-account", True)]])
 
@@ -868,12 +875,12 @@ class DryRunTests(unittest.TestCase):
         # Android first: recorder, then its test, so it waits in the room before the iPhone adds the symbol
         self.assertInOrder(team, "screenrecord", "recordVideo", "#filmTeamAndroid", "20 s head start",
                            "testFilmTeamIOS")
-        self.assertNotIn("head start", account)
+        # the companion goes first too, so it's in the room before the iPhone looks for members
+        self.assertInOrder(account, "-e filmCompanion true", "20 s head start", "testFilmAccount")
         self.assertNotIn("airplane-mode", out)
         self.assertNotIn("filmCompanion", team)
         self.assertIn("recordVideo", account)
         self.assertNotIn("screenrecord", account)
-        self.assertInOrder(account, "am instrument", "-e filmCompanion true")
         self.assertInOrder(out, "./gradlew :app:assembleDebug", "+ adb -s S install -r",
                            f"< {self.d}/fx/USGS_SF_North.pdf", "+ adb -s S reverse tcp:8794 tcp:8794",
                            "# android-team")
