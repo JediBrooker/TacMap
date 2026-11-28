@@ -18,7 +18,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
-                  output_duration, to_output_time, validate_shots)
+                  input_args, output_duration, to_output_time, validate_shots)
 from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
                     android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
                     android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
@@ -63,6 +63,10 @@ class MathTests(unittest.TestCase):
             self.assertLess(chain.index("fps=30"), chain.index("trim="))
         self.assertIn("concat=n=2", f)
         self.assertIn("scale=1080:-2", f)
+
+    def test_inputs_ignore_dts(self):
+        # the ios-team take timed frames by dts without this and came out ~16 s off its taps
+        self.assertEqual(input_args(Path("/raw/a.mp4")), ["-fflags", "+igndts", "-i", "/raw/a.mp4"])
 
 
 class BoundsTests(unittest.TestCase):

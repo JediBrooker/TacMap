@@ -70,6 +70,13 @@ def ffmpeg_filter(segments, input_index, width=1080):
     return ";".join(chains)
 
 
+def input_args(path):
+    # simctl recordings can carry junk dts plus the odd duplicate pts. One dup is enough for ffmpeg's
+    # decoder to give up on pts and time frames by dts instead, which put ios-team ~16 s off its
+    # taps and marks. Dropping dts on the way in keeps every frame on its real pts.
+    return ["-fflags", "+igndts", "-i", str(path)]
+
+
 def validate_shots(shots, storyboard_clip_ids):
     recs, clips = shots.get("recordings", {}), shots.get("clips", {})
     for rec, r in recs.items():
@@ -203,7 +210,7 @@ def main(argv=None):
         dest = out / f"{cid}.mp4"
         cmd = ["ffmpeg", "-v", "error", "-y"]
         for u in used:
-            cmd += ["-i", str(raw / f"{u}.mp4")]
+            cmd += input_args(raw / f"{u}.mp4")
         cmd += ["-filter_complex", ffmpeg_filter(segs, idx), "-map", "[out]", "-an", "-r", str(FPS),
                 "-fps_mode", "cfr", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart", str(dest)]

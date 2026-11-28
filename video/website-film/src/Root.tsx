@@ -23,12 +23,12 @@ export const Root: React.FC = () => (
   <>
     <Composition
       id="FilmWide" component={Wide} width={1920} height={1080} fps={30} durationInFrames={1440}
-      defaultProps={{footage: 'placeholder', layout: 'wide'} satisfies FilmProps}
+      defaultProps={{footage: 'real', layout: 'wide'} satisfies FilmProps}
       calculateMetadata={calculateMetadata}
     />
     <Composition
       id="FilmTall" component={Tall} width={1080} height={1350} fps={30} durationInFrames={1440}
-      defaultProps={{footage: 'placeholder', layout: 'tall'} satisfies FilmProps}
+      defaultProps={{footage: 'real', layout: 'tall'} satisfies FilmProps}
       calculateMetadata={calculateMetadata}
     />
   </>

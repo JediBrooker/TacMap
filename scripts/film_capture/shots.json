@@ -60,8 +60,8 @@
       "segments": [
         {
           "recording": "android-signal",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 16.8,
+          "to": 23.8,
           "speed": 1.0
         }
       ],
@@ -71,8 +71,8 @@
       "segments": [
         {
           "recording": "ios-offline",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 19.0,
+          "to": 25.0,
           "speed": 1.0
         }
       ],
@@ -82,8 +82,20 @@
       "segments": [
         {
           "recording": "ios-paper",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 75.1,
+          "to": 81.4,
+          "speed": 3.0
+        },
+        {
+          "recording": "ios-paper",
+          "from": 89.5,
+          "to": 93.5,
+          "speed": 2.5
+        },
+        {
+          "recording": "ios-paper",
+          "from": 98.1,
+          "to": 101.0,
           "speed": 1.0
         }
       ],
@@ -93,9 +105,15 @@
       "segments": [
         {
           "recording": "ios-symbols",
-          "from": 0.0,
-          "to": 1.0,
-          "speed": 1.0
+          "from": 21.6,
+          "to": 32.4,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-symbols",
+          "from": 45.6,
+          "to": 57.6,
+          "speed": 4.0
         }
       ],
       "alignWith": null
@@ -104,8 +122,8 @@
       "segments": [
         {
           "recording": "ios-night",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 13.4,
+          "to": 19.1,
           "speed": 1.0
         }
       ],
@@ -115,8 +133,14 @@
       "segments": [
         {
           "recording": "ios-team",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 80.3,
+          "to": 86.1,
+          "speed": 2.0
+        },
+        {
+          "recording": "ios-team",
+          "from": 86.1,
+          "to": 90.6,
           "speed": 1.0
         }
       ],
@@ -126,8 +150,8 @@
       "segments": [
         {
           "recording": "ios-account",
-          "from": 0.0,
-          "to": 1.0,
+          "from": 87.8,
+          "to": 92.9,
           "speed": 1.0
         }
       ],
@@ -137,9 +161,15 @@
       "segments": [
         {
           "recording": "ios-sight",
-          "from": 0.0,
-          "to": 1.0,
-          "speed": 1.0
+          "from": 16.8,
+          "to": 22.8,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-sight",
+          "from": 26.5,
+          "to": 33.0,
+          "speed": 1.5
         }
       ],
       "alignWith": null
