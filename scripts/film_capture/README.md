@@ -1,7 +1,7 @@
 # Film capture runbook
 
 Raw footage for the website film (`video/website-film/`) is recorded on the
-owner's Mac: iOS takes on the existing iPhone simulator, Android takes on the
+owner's Mac: iOS takes on a dedicated `TacMap Film` simulator, Android takes on the
 existing emulator. Then `trim.py` cuts them into the committed clips.
 
 | File | Role |
@@ -23,56 +23,64 @@ Needs on the Mac: Xcode, `xcodegen`, `ffmpeg`/`ffprobe`, `rsync`, Python 3 with
 
 ## 1. Devices
 
-Use the existing devices. Create, clone or erase none.
+The owner's own simulators are never used for takes. iOS takes run on a
+separate simulator named `TacMap Film`, erased at the start of every session;
+Android uses the existing emulator `emulator-5560` (see `docs/DEBUG_HOOKS.md`).
 
-- iOS: the pinned simulator in `ios/.tacmap-simulator-udid` (see
-  `ios/scripts/install_simulator.sh`). Language English, portrait.
-- Android: `emulator-5560` (see `docs/DEBUG_HOOKS.md`).
+1. Pick the largest current iPhone device type and an installed iOS runtime:
+
+   ```sh
+   xcrun simctl list devicetypes | grep iPhone
+   xcrun simctl list runtimes
+   ```
+
+2. Create it once (prints its UDID; reuses it if it already exists). Try
+   `--dry-run` first:
+
+   ```sh
+   python3 scripts/film_capture/record.py --setup-film-simulator \
+     --device-type com.apple.CoreSimulator.SimDeviceType.<largest iPhone> \
+     --runtime com.apple.CoreSimulator.SimRuntime.iOS-<version>
+   ```
+
+3. Language English, portrait.
 
 ```sh
-UDID=$(cat ios/.tacmap-simulator-udid)
+UDID=<the UDID printed above>
 SERIAL=emulator-5560
 ```
 
-## 2. Back up first
+Every iOS session runs `simctl shutdown`, `erase`, `boot`, then installs the
+app, so each starts from a genuinely fresh device and the app gets a real new
+free trial. `record.py` refuses (non-zero exit, nothing erased) unless `$UDID`
+is the simulator named `TacMap Film`, so erase can never reach another one.
 
-```sh
-python3 scripts/film_capture/record.py --ios-udid $UDID --backup
-```
+## 2. Backup
 
-- iOS: a copy of the app's data container in `ios/build/film-captures/backup/ios-data/`.
-- Android needs no backup. The takes run a separate app, `com.tacmap.film`
-  (step 3), and never install over, uninstall or run the owner's
-  `com.tacmap`. To back it up anyway, add `--android-serial $SERIAL`:
-  `run-as com.tacmap tar` of `files shared_prefs databases no_backup` in
-  `ios/build/film-captures/backup/android-data.tar` (only works if that
-  install is a debuggable build).
-
-Each backup is written to a `.partial` name and moved into place only once it
-checks out: rsync exited 0 and copied something; for Android, `adb shell -T`
-exited 0 and the tar lists at least one entry on the Mac. (`-T` uses adb's
-shell protocol, so device errors can't end up inside the tar.) A failed attempt
-stops the run with nothing changed. An existing backup is never overwritten, so
-a second run can't replace the owner's data with film data. An existing backup
-that doesn't check out stops the run too. `--restore` renames it afterwards, so
-the next session takes a new one.
+iOS needs none: the film simulator holds no owner data, and the backup and
+restore steps are not used for it. Android needs none either. The takes run a
+separate app, `com.tacmap.film` (step 3), and never install over, uninstall or
+run the owner's `com.tacmap`. To back that up anyway, run
+`record.py --android-serial $SERIAL --backup`: `run-as com.tacmap tar` of
+`files shared_prefs databases no_backup` in
+`ios/build/film-captures/backup/android-data.tar` (only works if that install
+is a debuggable build). It is written to a `.partial` name and moved into place
+only once `adb shell -T` exited 0 and the tar lists at least one entry. An
+existing backup is never overwritten; `--restore` renames it afterwards.
+(`--backup` and `--restore` with `--ios-udid` still exist for other
+simulators, but takes don't need them.)
 
 ## 3. Fresh install for the real trial
 
 Tools sit behind the one-time unlock. The takes use a fresh install's real free
-trial: no faked purchase, no patched gate. `--fresh-install` (step 9) builds,
-backs up the iOS data if there is no backup yet, uninstalls and installs.
+trial: no faked purchase, no patched gate. Each iOS session erases the film
+simulator and installs the app, so the trial and Keychain are new too.
 
 Read this before the first fresh install:
 
-- **iOS keeps the trial start in the Keychain, which survives uninstall.** If
-  TacMap was first launched on this simulator more than 3 days ago, a fresh
-  install does **not** restart the trial (`ios/project.yml` notes the
-  simulator's trial is usually lapsed). The harness checks: if the menu shows
-  the free-viewer banner, the take fails with "Tools are locked". Then stop
-  and ask the owner. Don't patch the gate. Resetting the simulator's Keychain
-  would also delete TacMap's data key, so the backed-up data could no longer be
-  read; that is the owner's call.
+- **iOS:** because the film simulator is erased (Keychain included), the trial
+  always starts fresh. If a take still fails with "Tools are locked", stop and
+  ask the owner. Don't patch the gate.
 - **Android takes run their own app, `com.tacmap.film`.** `record.py` builds
   with `-PtacmapFilmCapture=true`, which gives the debug build the
   `applicationIdSuffix` `.film` (`android/app/build.gradle.kts`; default and
@@ -138,7 +146,7 @@ fix off the sheet (the emulator's default location) doesn't recentre the map.
 `ios-team` imports the same GeoPDF with the same camera, so both phones show
 one map and the iPhone's symbol lands in the middle of the Android screen.
 A re-import of the same file shows a short duplicate notice, so record the
-opener after a `--fresh-install` when you can.
+opener right after a session's erase (any iOS run) when you can.
 
 ## 6. Paper points
 
@@ -162,7 +170,7 @@ over the map body, roughly a rectangle a few km across.
 5. Confirm in the app: run the `ios-paper` take and check in the recording that
    the crosshair sits on each intersection before it is added, and that the fit
    panel's error is a few metres. A finished take calibrates the map, so a
-   retake needs `--fresh-install` (or delete the map in Layers and Labels).
+   retake needs a new session, which erases the simulator (or delete the map in Layers and Labels).
 
 ## 7. Relay and room
 
@@ -186,7 +194,7 @@ that span must start after both phones' `room-closed`. `android-team` also
 marks `symbol-arrived`.
 
 Each `ios-team` take adds a symbol at the same point. Before a retake, delete
-the last take's symbol on the iPhone (or start from `--fresh-install`), or the
+the last take's symbol on the iPhone (or start a new session: every run erases the simulator), or the
 new one lands on top of it and its arrival can't be seen.
 
 ## 8. What a take does
@@ -235,10 +243,10 @@ cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true 
 ## 9. Record
 
 ```sh
-# iOS: fresh install (backs up first if there is no backup), then the iOS-only takes
-python3 scripts/film_capture/record.py --ios-udid $UDID --fresh-install --dry-run \
+# iOS: erase the film simulator, install, then the iOS-only takes
+python3 scripts/film_capture/record.py --ios-udid $UDID --dry-run \
   --only ios-offline ios-paper ios-symbols ios-night ios-sight
-python3 scripts/film_capture/record.py --ios-udid $UDID --fresh-install \
+python3 scripts/film_capture/record.py --ios-udid $UDID \
   --only ios-offline ios-paper ios-symbols ios-night ios-sight
 # the takes that need both phones (record.py installs the separate com.tacmap.film app)
 python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial $SERIAL \
@@ -249,8 +257,9 @@ python3 scripts/film_capture/record.py --android-serial $SERIAL --fresh-install 
 python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-night ios-sight
 ```
 
-`--fresh-install` applies to every device given (on Android, only to
-`com.tacmap.film`). Without `--only` it records every take for the devices
+Every iOS run erases the film simulator first, so a retake with `--only` also
+starts from a fresh app (earlier takes' data is gone). `--fresh-install` now
+only matters on Android (it reinstalls `com.tacmap.film`). Without `--only` it records every take for the devices
 given. Raw files land in
 `ios/build/film-captures/raw/`, with each test's log beside them
 (`<rec>.xcodebuild.log`, `<rec>.instrument.log`). A failed test is reported at
@@ -260,16 +269,16 @@ Then choose segments and trim (see `trim.py`).
 
 ## 10. Restore
 
+iOS needs no restore: the owner's simulators were never touched, and the film
+simulator's status bar was already cleared after the takes. Only if you made
+an Android backup in step 2:
+
 ```sh
-python3 scripts/film_capture/record.py --ios-udid $UDID --restore
+python3 scripts/film_capture/record.py --android-serial $SERIAL --restore
 ```
 
-It checks every backup first and refuses, touching nothing, if one doesn't
-check out. Then it copies the backup back over the app's data and renames the
-backup to `*.restored-<time>`. The iOS copy leaves out the container's own
-`.com.apple.mobile_container_manager.metadata.plist`, which names the current
-container. The iOS status bar was already cleared after the takes.
-Add `--android-serial $SERIAL` only if you made an Android backup in step 2.
+It checks the backup first and refuses, touching nothing, if it doesn't check
+out. Then it copies the backup back and renames it to `*.restored-<time>`.
 Stop the relay and delete `ios/build/film-captures/room.private`. On the
 emulator, remove the film app and the relay forward (airplane mode is already
 off):

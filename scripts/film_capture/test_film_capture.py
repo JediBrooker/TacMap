@@ -21,7 +21,8 @@ from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_f
                   output_duration, to_output_time, validate_shots)
 from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
                     android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
-                    android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, clock_delta,
+                    android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
+                    find_film_simulator, simulator_name, film_prepare_cmds, FILM_SIM_NAME, clock_delta,
                     convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
                     ios_fresh_install_cmds, ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked,
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
@@ -593,6 +594,46 @@ class BackupValidationTests(unittest.TestCase):
         self.assertEqual(len(list((self.d / "backup").glob("android-data.tar.restored-*"))), 1)
 
 
+DEVICES = {"devices": {
+    "com.apple.CoreSimulator.SimRuntime.iOS-18-0": [
+        {"name": "iPhone 16", "udid": "OWNER-UDID", "state": "Shutdown", "isAvailable": True},
+        {"name": "TacMap Film", "udid": "FILM-UDID", "state": "Shutdown", "isAvailable": True}],
+    "com.apple.CoreSimulator.SimRuntime.iOS-17-0": [
+        {"name": "TacMap Film Old", "udid": "OTHER", "state": "Shutdown", "isAvailable": True}]}}
+
+
+class FilmSimulatorTests(unittest.TestCase):
+    def test_create_and_erase_commands(self):
+        self.assertEqual(FILM_SIM_NAME, "TacMap Film")
+        self.assertEqual(film_simulator_cmds("com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max",
+                                             "com.apple.CoreSimulator.SimRuntime.iOS-18-0"),
+                         [["xcrun", "simctl", "create", "TacMap Film",
+                           "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max",
+                           "com.apple.CoreSimulator.SimRuntime.iOS-18-0"]])
+        self.assertEqual(film_prepare_cmds("U"),
+                         [["xcrun", "simctl", "shutdown", "U"], ["xcrun", "simctl", "erase", "U"],
+                          ["xcrun", "simctl", "boot", "U"], ["xcrun", "simctl", "bootstatus", "U", "-b"]])
+
+    def test_find(self):
+        self.assertEqual(find_film_simulator(DEVICES), "FILM-UDID")
+
+    def test_find_not_found_ignores_other_names(self):
+        other = {"devices": {"rt": [{"name": "iPhone 16", "udid": "A"}, {"name": "TacMap Film 2", "udid": "B"},
+                                    {"name": "tacmap film", "udid": "C"}]}}
+        self.assertIsNone(find_film_simulator(other))
+        self.assertIsNone(find_film_simulator({"devices": {}}))
+        self.assertIsNone(find_film_simulator({}))
+
+    def test_find_skips_unavailable(self):
+        d = {"devices": {"rt": [{"name": "TacMap Film", "udid": "A", "isAvailable": False}]}}
+        self.assertIsNone(find_film_simulator(d))
+
+    def test_simulator_name(self):
+        self.assertEqual(simulator_name(DEVICES, "OWNER-UDID"), "iPhone 16")
+        self.assertEqual(simulator_name(DEVICES, "FILM-UDID"), "TacMap Film")
+        self.assertIsNone(simulator_name(DEVICES, "missing"))
+
+
 class DryRunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -647,29 +688,71 @@ class DryRunTests(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("paperPoints", p.stderr)
 
-    def test_fresh_install_backs_up_first(self):
-        out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "--fresh-install").stdout
+    def test_ios_session_starts_from_an_erased_film_simulator(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "ios-sight").stdout
         self.assertInOrder(out, "+ xcodebuild build-for-testing",
-                           "+ xcrun simctl get_app_container UDID com.tacticalmaps.app data",
-                           f"+ rsync -a '<data container>/' {self.d}/backup/ios-data.partial/",
-                           "then rename it to ios-data",
-                           "+ xcrun simctl uninstall UDID com.tacticalmaps.app",
-                           "+ xcrun simctl install UDID", "recordVideo")
+                           "+ xcrun simctl shutdown UDID", "+ xcrun simctl erase UDID",
+                           "+ xcrun simctl boot UDID", "+ xcrun simctl bootstatus UDID -b",
+                           "+ xcrun simctl install UDID", "+ xcrun simctl status_bar UDID override",
+                           "recordVideo")
+        self.assertEqual(out.count("simctl erase"), 1)  # once per session, not per take
+        for owner in ("rsync", "get_app_container", "ios-data", "uninstall"):
+            self.assertNotIn(owner, out)
 
-    def test_existing_backup_is_kept(self):
-        (self.d / "backup/ios-data").mkdir(parents=True)
-        (self.d / "backup/ios-data/Library").mkdir()
+    def test_fresh_install_has_no_backup_step(self):
         out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "--fresh-install").stdout
         self.assertNotIn("rsync", out)
-        self.assertIn("kept", out)
-        self.assertIn("+ xcrun simctl uninstall UDID com.tacticalmaps.app", out)
+        self.assertEqual(out.count("simctl erase"), 1)
+
+    def test_non_film_simulator_is_refused(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        p = self.dry("--ios-udid", "OWNER-UDID", "--only", "ios-night", "--simctl-devices-json", str(devs),
+                     check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("TacMap Film", p.stderr)
+        self.assertNotIn("erase", p.stdout)
+        self.assertNotIn("boot", p.stdout)
+
+    def test_film_simulator_is_accepted(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        out = self.dry("--ios-udid", "FILM-UDID", "--only", "ios-night", "--simctl-devices-json", str(devs)).stdout
+        self.assertIn("+ xcrun simctl erase FILM-UDID", out)
+
+    def test_unknown_udid_is_refused(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        p = self.dry("--ios-udid", "NOPE", "--only", "ios-night", "--simctl-devices-json", str(devs), check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("erase", p.stdout)
+
+    def test_setup_film_simulator_creates_when_missing(self):
+        devs = self.d / "none.json"
+        devs.write_text(json.dumps({"devices": {}}))
+        out = self.dry("--setup-film-simulator", "--device-type", "DT", "--runtime", "RT",
+                       "--simctl-devices-json", str(devs)).stdout
+        self.assertIn("+ xcrun simctl create 'TacMap Film' DT RT", out)
+
+    def test_setup_film_simulator_reuses_existing(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        out = self.dry("--setup-film-simulator", "--device-type", "DT", "--runtime", "RT",
+                       "--simctl-devices-json", str(devs)).stdout
+        self.assertNotIn("create", out)
+        self.assertIn("FILM-UDID", out)
+
+    def test_setup_needs_device_type_and_runtime(self):
+        p = self.dry("--setup-film-simulator", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--device-type", p.stderr)
 
     def test_android_fresh_install_only_touches_the_film_app(self):
         out = self.dry("--ios-udid", "UDID", "--android-serial", "S", "--fresh-install",
                        "--only", "ios-night", "android-signal").stdout
         self.assertInOrder(out, "+ cd android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest "
                                 "-PtacmapFilmCapture=true",
-                           "ios-data.partial",  # the iPhone's data is still backed up first
+                           "+ xcrun simctl erase UDID",
                            "+ adb -s S uninstall com.tacmap.film\n",
                            "+ adb -s S install -r android/app/build/outputs/apk/debug/app-debug.apk")
         for owner in ("uninstall com.tacmap\n", "run-as com.tacmap ", "android-data.tar", "force-stop com.tacmap"):

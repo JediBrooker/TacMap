@@ -15,6 +15,12 @@ the take. startWall is host time: iOS when simctl says recording started,
 Android when screenrecord is launched. Android taps are moved from the device
 clock to the host clock with the delta measured by `adb shell date +%s%N`.
 
+iOS takes run only on a dedicated simulator named "TacMap Film" (create it once with
+--setup-film-simulator --device-type <id> --runtime <id>). Every session shuts it down,
+erases it, boots it and installs the app, so the app gets a genuine new free trial and
+no other simulator is ever touched; --ios-udid must resolve to that name or the run
+refuses. Its status bar override (time and battery) is unchanged.
+
 Android takes run a separate debug build, com.tacmap.film (-PtacmapFilmCapture),
 so the owner's com.tacmap is never installed over, uninstalled or run.
 --backup, --fresh-install and --restore look after the existing app data.
@@ -47,6 +53,7 @@ IOS_DERIVED = "ios/build/simulator"  # same as ios/scripts/install_simulator.sh
 IOS_APP = f"{IOS_DERIVED}/Build/Products/Debug-iphonesimulator/TacticalMaps.app"
 # names the container it sits in: restoring the old one over a fresh install would point at the old UUID
 IOS_CONTAINER_METADATA = ".com.apple.mobile_container_manager.metadata.plist"
+FILM_SIM_NAME = "TacMap Film"  # the only simulator takes run on; it is erased every session
 ANDROID_PACKAGE = "com.tacmap"  # the owner's app: only --backup and --restore touch it
 # The takes' app: android/app/build.gradle.kts gives the debug build this id when built with the property.
 # Uninstalling it (and its Keystore key) leaves com.tacmap's data alone.
@@ -104,6 +111,41 @@ def ios_status_bar_cmd(udid):
 
 def ios_status_bar_clear_cmd(udid):
     return ["xcrun", "simctl", "status_bar", udid, "clear"]
+
+
+def film_simulator_cmds(device_type, runtime):
+    return [["xcrun", "simctl", "create", FILM_SIM_NAME, device_type, runtime]]
+
+
+def film_prepare_cmds(udid):
+    """Shut down, erase, boot: every session starts from a fresh device. Only ever for the film simulator."""
+    return [["xcrun", "simctl", "shutdown", udid], ["xcrun", "simctl", "erase", udid],
+            ["xcrun", "simctl", "boot", udid], ["xcrun", "simctl", "bootstatus", udid, "-b"]]
+
+
+def ios_install_cmd(udid):
+    return ["xcrun", "simctl", "install", udid, IOS_APP]
+
+
+def _sim_entries(devices_json):
+    for devs in (devices_json.get("devices") or {}).values():
+        for d in devs:
+            yield d
+
+
+def find_film_simulator(devices_json):
+    """UDID of the simulator named exactly "TacMap Film" in `simctl list devices --json`, else None."""
+    for d in _sim_entries(devices_json):
+        if d.get("name") == FILM_SIM_NAME and d.get("isAvailable", True):
+            return d.get("udid")
+    return None
+
+
+def simulator_name(devices_json, udid):
+    for d in _sim_entries(devices_json):
+        if d.get("udid") == udid:
+            return d.get("name")
+    return None
 
 
 def ios_container_cmd(udid):
@@ -658,6 +700,44 @@ def restore(runner, args):
                 android_src.rename(android_src.with_name(f"{android_src.name}.restored-{stamp}"))
 
 
+def devices_json(runner, args):
+    """Parsed `simctl list devices --json`, or None for a dry run with nothing to read."""
+    if args.simctl_devices_json:
+        return json.loads(args.simctl_devices_json.read_text())
+    cmd = ["xcrun", "simctl", "list", "devices", "--json"]
+    out = runner.capture(cmd, "")
+    if not out:
+        if runner.dry:
+            return None
+        sys.exit("could not list simulators: `xcrun simctl list devices --json` failed")
+    return json.loads(out)
+
+
+def require_film_simulator(runner, args):
+    """Exit unless --ios-udid is the simulator named "TacMap Film": nothing else is ever erased."""
+    devs = devices_json(runner, args)
+    if devs is None:
+        runner.note(f'dry run: --ios-udid must be the simulator named "{FILM_SIM_NAME}" (checked when run)')
+        return
+    name = simulator_name(devs, args.ios_udid)
+    if name != FILM_SIM_NAME:
+        sys.exit(f'refusing iOS takes: {args.ios_udid} is {name!r}, not "{FILM_SIM_NAME}". Takes erase the '
+                 f"simulator, so they only run on the dedicated one (create it with --setup-film-simulator).")
+
+
+def setup_film_simulator(runner, args):
+    devs = devices_json(runner, args)
+    udid = find_film_simulator(devs) if devs else None
+    if udid:
+        runner.note(f'"{FILM_SIM_NAME}" already exists')
+    else:
+        for cmd in film_simulator_cmds(args.device_type, args.runtime):
+            udid = runner.capture(cmd, "<new udid>")
+        if not udid:
+            sys.exit(f'could not create "{FILM_SIM_NAME}" (check the device type and runtime ids)')
+    print(udid)
+
+
 def selection(ap, args, shots):
     recs = shots["recordings"]
     if args.only:
@@ -700,13 +780,20 @@ def preflight(args, shots, groups):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("--ios-udid", help="the existing, pinned iPhone simulator")
+    ap.add_argument("--ios-udid", help=f'UDID of the "{FILM_SIM_NAME}" simulator (--setup-film-simulator); '
+                                          "iOS takes refuse any other simulator")
+    ap.add_argument("--setup-film-simulator", action="store_true",
+                    help=f'create the simulator "{FILM_SIM_NAME}" if missing, print its UDID and stop')
+    ap.add_argument("--device-type", help="with --setup-film-simulator: simctl device type id")
+    ap.add_argument("--runtime", help="with --setup-film-simulator: simctl runtime id")
+    ap.add_argument("--simctl-devices-json", type=Path,
+                    help="read this `simctl list devices --json` file instead of asking simctl (offline dry runs)")
     ap.add_argument("--android-serial", help="the existing emulator, e.g. emulator-5560")
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
     ap.add_argument("--fresh-install", action="store_true",
-                    help="back up the iOS data (once), uninstall and install before recording "
-                         "(Android: only the separate com.tacmap.film)")
+                    help="Android: reinstall the separate com.tacmap.film first (iOS takes always start "
+                         "from an erased film simulator)")
     ap.add_argument("--backup", action="store_true", help="back up the app data and stop")
     ap.add_argument("--restore", action="store_true", help="put the backed-up app data back and stop")
     ap.add_argument("--new-room", action="store_true", help="write a fresh room code to --room")
@@ -729,6 +816,11 @@ def main(argv=None):
             args.room.chmod(0o600)
         if not (args.ios_udid or args.android_serial):
             return 0
+    if args.setup_film_simulator:
+        if not (args.device_type and args.runtime):
+            ap.error("--setup-film-simulator needs --device-type and --runtime")
+        setup_film_simulator(runner, args)
+        return 0
     if not (args.ios_udid or args.android_serial):
         ap.error("give --ios-udid and/or --android-serial")
     if args.restore:
@@ -754,15 +846,15 @@ def main(argv=None):
         args.raw.mkdir(parents=True, exist_ok=True)
 
     if ios:
+        require_film_simulator(runner, args)  # before anything is built, erased or recorded
         runner.run(["xcodegen", "generate", "--quiet"], cwd=ROOT / "ios")
         runner.run(xcodebuild_build_cmd(args.ios_udid))
     if android:
         runner.run(android_build_cmd(), cwd=ROOT / "android")
-    if args.fresh_install:
-        backup(runner, args, include_android=False)
-    if ios and args.fresh_install:
-        for cmd in ios_fresh_install_cmds(args.ios_udid):
-            runner.run(cmd)
+    if ios:
+        for cmd in film_prepare_cmds(args.ios_udid):
+            runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
+        runner.run(ios_install_cmd(args.ios_udid))  # the erase removed the app: a genuine new trial
     if android:
         for cmd in android_install_cmds(args.android_serial, fresh=args.fresh_install):
             runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
