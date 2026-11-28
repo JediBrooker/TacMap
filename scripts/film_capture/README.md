@@ -232,6 +232,18 @@ host-clock taps. Android taps are logged on the device clock and moved to the
 host clock with the delta from `adb shell date +%s%N` (kept in `rec.json` as
 `clockDelta`). Use `tapOffset` in `shots.json` for any remaining lag.
 
+`screenrecord` only starts writing frames a moment after it's launched, so an
+Android video's t=0 is later than its `startWall`. `startLag` in `shots.json`
+(seconds, default 0) says how much later; `trim.py` adds it to `startWall` for
+the taps and for `alignWith`, so `team-android` lines up with `team-ios`. The
+2026-11-28 takes use 0.6: in `android-team` every tap's first on-screen
+reaction shows 0.36-0.58 s *before* its logged host time, which can only
+happen if the video started at least that much after `startWall`.
+
+`trim.py` reads raw takes with `-fflags +igndts`. `simctl` writes junk dts,
+and a single duplicate pts is enough for ffmpeg to time a whole take by those
+dts instead (the 2026-11-28 `ios-team` came out up to 16 s off its taps).
+
 `ios-team` and `android-team` record at the same time. The Android test starts
 first, 20 s ahead of the iOS test: it imports the GeoPDF, joins as BRAVO and
 closes the sheet, then waits up to 90 s for the iPhone's symbol to appear

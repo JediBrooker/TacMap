@@ -5,7 +5,9 @@
 
 Inputs per recording in --raw: <rec>.mp4, <rec>.rec.json, <rec>.taps.json.
 Cuts come from shots.json. A clip with alignWith names its own "recording" and
-takes the other clip's segments, shifted by the recordings' startWall difference. Output: <out>/<clipId>.mp4 and <out>/manifest.json.
+takes the other clip's segments, shifted by the recordings' start difference. Output: <out>/<clipId>.mp4 and <out>/manifest.json.
+A recording's start is its startWall plus shots.json "startLag" (default 0): how long after startWall the
+recorder's first frame really was. Taps and alignWith both use that start.
 """
 import argparse
 from datetime import datetime, timezone
@@ -50,6 +52,11 @@ def clip_taps(taps, start_wall, tap_offset, recording, segments):
     return out
 
 
+def video_start(meta, recording_cfg):
+    """Host time of the video's t=0: startWall plus the recording's startLag."""
+    return meta["startWall"] + recording_cfg.get("startLag", 0.0)
+
+
 def aligned_segments(segments, primary_start_wall, secondary_start_wall, secondary_recording):
     shift = primary_start_wall - secondary_start_wall
     return [{"recording": secondary_recording, "from": s["from"] + shift, "to": s["to"] + shift,
@@ -82,6 +89,9 @@ def validate_shots(shots, storyboard_clip_ids):
     for rec, r in recs.items():
         if r.get("device") not in ("ios", "android"):
             raise ValueError(f"recording {rec}: device must be ios or android")
+        lag = r.get("startLag", 0.0)
+        if isinstance(lag, bool) or not isinstance(lag, (int, float)) or not 0 <= lag < 5:
+            raise ValueError(f"recording {rec}: startLag must be a number of seconds in [0, 5)")
     for cid, c in clips.items():
         if cid not in storyboard_clip_ids:
             raise ValueError(f"clip {cid} is not in the storyboard")
@@ -184,7 +194,8 @@ def main(argv=None):
         if c.get("alignWith"):
             prim = resolved[c["alignWith"]]
             sec = c["recording"]
-            segs = aligned_segments(prim["segments"], load(prim["rec"])["startWall"], load(sec)["startWall"], sec)
+            segs = aligned_segments(prim["segments"], video_start(load(prim["rec"]), recs[prim["rec"]]),
+                                    video_start(load(sec), recs[sec]), sec)
         else:
             segs = c["segments"]
         rec = segs[0]["recording"]
@@ -219,7 +230,7 @@ def main(argv=None):
         if abs(probed - expected) >= 1 / FPS:
             sys.exit(f"clip {cid}: encoded duration {probed:.3f}s differs from expected {expected:.3f}s")
         rec = r["rec"]
-        taps = clip_taps(taps_by_rec[rec], meta[rec]["startWall"], recs[rec].get("tapOffset", 0.0), rec, segs)
+        taps = clip_taps(taps_by_rec[rec], video_start(meta[rec], recs[rec]), recs[rec].get("tapOffset", 0.0), rec, segs)
         manifest["clips"][cid] = {
             "file": f"clips/{cid}.mp4", "device": recs[rec]["device"], "size": _probe_size(dest),
             "duration": round(output_duration(segs), 3), "placeholder": False,

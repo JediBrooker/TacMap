@@ -18,7 +18,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
-                  input_args, output_duration, to_output_time, validate_shots)
+                  input_args, output_duration, to_output_time, validate_shots, video_start)
 from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
                     android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
                     android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
@@ -63,6 +63,28 @@ class MathTests(unittest.TestCase):
             self.assertLess(chain.index("fps=30"), chain.index("trim="))
         self.assertIn("concat=n=2", f)
         self.assertIn("scale=1080:-2", f)
+
+    def test_video_start_adds_lag(self):
+        self.assertEqual(video_start({"startWall": 1000.0}, {}), 1000.0)
+        self.assertEqual(video_start({"startWall": 1000.0}, {"startLag": 0.6}), 1000.6)
+
+    def test_alignment_with_start_lag(self):
+        # android's first frame lands 0.6 s after its startWall, so the same host moment is 0.6 s earlier in its video
+        ios = video_start({"startWall": 1050.893}, {"startLag": 0.0})
+        android = video_start({"startWall": 1050.454}, {"startLag": 0.6})
+        segs = aligned_segments([{"recording": "a", "from": 80.3, "to": 86.1, "speed": 2}], ios, android, "b")
+        self.assertAlmostEqual(segs[0]["from"], 80.3 + 0.439 - 0.6)
+        self.assertAlmostEqual(segs[0]["to"], 86.1 + 0.439 - 0.6)
+
+    def test_taps_use_start_lag(self):
+        taps = [{"wall": 1000 + 12.5, "x": .5, "y": .5}]
+        start = video_start({"startWall": 1000.0}, {"startLag": 0.5})
+        self.assertEqual(clip_taps(taps, start, 0, "r", SEG), [{"t": 2.0, "x": .5, "y": .5}])
+
+    def test_bad_start_lag_rejected(self):
+        for lag in (-1, "0.5", True, 9):
+            with self.assertRaises(ValueError):
+                validate_shots({"recordings": {"r": {"device": "ios", "startLag": lag}}, "clips": {}}, set())
 
     def test_inputs_ignore_dts(self):
         # the ios-team take timed frames by dts without this and came out ~16 s off its taps
@@ -178,6 +200,84 @@ class CliTests(unittest.TestCase):
                                 "stream=index", "-of", "csv", str(out / "team-ios.mp4")],
                                capture_output=True, text=True, check=True)
             self.assertEqual(n.stdout.strip(), "")
+
+
+def _first_rgb(path):
+    px = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", "1", "-f", "rawvideo",
+                         "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    return tuple(px[:3])
+
+
+def _last_rgb(path):
+    px = subprocess.run(["ffmpeg", "-v", "error", "-sseof", "-0.1", "-i", str(path), "-f", "rawvideo",
+                         "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    return tuple(px[-3:])
+
+
+def _red_then_blue(path, extra_bsf=None):
+    """10 s clip, red for 5 s then blue. extra_bsf rewrites its timestamps on a copy pass."""
+    clean = path.with_name(path.stem + ".clean.mp4") if extra_bsf else path
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:size=64x128:rate=30:duration=5",
+                    "-f", "lavfi", "-i", "color=c=blue:size=64x128:rate=30:duration=5", "-filter_complex",
+                    "[0][1]concat=n=2:v=1", "-c:v", "libx264", "-bf", "0", "-pix_fmt", "yuv420p", str(clean)],
+                   check=True)
+    if extra_bsf:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(clean), "-c", "copy", "-bsf:v", extra_bsf, str(path)],
+                       check=True)
+        clean.unlink()
+
+
+def _is_red(rgb): return rgb[0] > 200 and rgb[2] < 60
+def _is_blue(rgb): return rgb[2] > 200 and rgb[0] < 60
+
+
+def _run_trim(d, recs, clips, clip_ids):
+    (d / "sb.json").write_text(json.dumps({"shots": [{"clips": clip_ids}]}))
+    (d / "shots.json").write_text(json.dumps({"recordings": recs, "clips": clips}))
+    subprocess.run([sys.executable, str(HERE / "trim.py"), "--raw", str(d), "--out", str(d / "o"),
+                    "--shots", str(d / "shots.json"), "--storyboard", str(d / "sb.json"), "--app-version", "1"],
+                   check=True)
+    return d / "o"
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
+class CliTimestampTests(unittest.TestCase):
+    def test_duplicate_pts_with_junk_dts_is_cut_on_pts(self):
+        # Like ios-team: dts 5 s behind pts and one duplicate pts (frame 10). Without +igndts ffmpeg switches to
+        # dts after the dup, so 3-4 s comes out blue (really 8-9 s). It has to be red.
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            _red_then_blue(d / "r.mp4", "setts=pts=if(eq(N\\,10)\\,PREV_INPTS\\,PTS):dts=DTS-5/TB")
+            (d / "r.rec.json").write_text(json.dumps({"startWall": 1.0, "device": "ios", "size": [64, 128]}))
+            (d / "r.taps.json").write_text(json.dumps({"taps": []}))
+            out = _run_trim(d, {"r": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0}},
+                            {"signal": {"segments": [{"recording": "r", "from": 3, "to": 4, "speed": 1}],
+                                        "alignWith": None}}, ["signal"])
+            self.assertTrue(_is_red(_first_rgb(out / "signal.mp4")))
+            self.assertTrue(_is_red(_last_rgb(out / "signal.mp4")))
+
+    def test_start_lag_shifts_aligned_clip(self):
+        # Both start at host 1000, android's first frame really 1 s later. team-ios 4.5-5.5 ends blue; the same
+        # host moments are 3.5-4.5 in the android video, so team-android stays red.
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for rec, dev in (("i", "ios"), ("a", "android")):
+                _red_then_blue(d / f"{rec}.mp4")
+                (d / f"{rec}.rec.json").write_text(json.dumps({"startWall": 1000.0, "device": dev, "size": [64, 128]}))
+                (d / f"{rec}.taps.json").write_text(json.dumps({"taps": [{"wall": 1005.2, "x": .5, "y": .5}]}))
+            out = _run_trim(d, {"i": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0},
+                                "a": {"device": "android", "test": "t", "airplaneAt": 0, "tapOffset": 0,
+                                      "startLag": 1.0}},
+                            {"team-ios": {"segments": [{"recording": "i", "from": 4.5, "to": 5.5, "speed": 1}],
+                                          "alignWith": None},
+                             "team-android": {"segments": [], "recording": "a", "alignWith": "team-ios"}},
+                            ["team-ios", "team-android"])
+            self.assertTrue(_is_blue(_last_rgb(out / "team-ios.mp4")))
+            self.assertTrue(_is_red(_last_rgb(out / "team-android.mp4")))
+            m = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(m["clips"]["team-ios"]["taps"], [{"t": 0.7, "x": .5, "y": .5}])
+            # the same tap is 5.2 s into the ios video but 4.2 s into the android one
+            self.assertEqual(m["clips"]["team-android"]["taps"], [{"t": 0.7, "x": .5, "y": .5}])
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")

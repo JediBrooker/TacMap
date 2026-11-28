@@ -16,7 +16,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:43:21Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "offline": {
@@ -33,7 +33,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:32:59Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "paper": {
@@ -43,25 +43,20 @@
         1080,
         2346
       ],
-      "duration": 6.6,
+      "duration": 6.567,
       "placeholder": false,
       "cuts": [
-        2.1,
-        3.7
+        1.767,
+        3.367
       ],
       "taps": [
         {
-          "t": 0.053,
-          "x": 0.5,
-          "y": 0.1372036262203626
-        },
-        {
-          "t": 0.781,
+          "t": 0.447,
           "x": 0.15151515440507368,
           "y": 0.23291492861185115
         },
         {
-          "t": 1.685,
+          "t": 1.351,
           "x": 0.7272727272727273,
           "y": 0.2792887029288703
         }
@@ -69,7 +64,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:33:27Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "symbols": {
@@ -124,7 +119,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:35:15Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "night": {
@@ -147,7 +142,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:36:14Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "team-ios": {
@@ -177,7 +172,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:50:50Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "account": {
@@ -194,7 +189,7 @@
       "source": {
         "recordedAt": "2026-11-28T11:11:22Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "sight": {
@@ -234,7 +229,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:40:11Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     },
     "team-android": {
@@ -253,7 +248,7 @@
       "source": {
         "recordedAt": "2026-11-28T10:50:50Z",
         "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "29b70556e88b101ba1fe39ea7d92dfed3ce2db3a"
+        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
       }
     }
   }

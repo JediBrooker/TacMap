@@ -4,6 +4,7 @@
       "device": "android",
       "test": "filmSignal",
       "airplaneAt": 20.0,
+      "startLag": 0.6,
       "tapOffset": 0.0
     },
     "ios-offline": {
@@ -40,6 +41,7 @@
       "device": "android",
       "test": "filmTeamAndroid",
       "airplaneAt": 0.0,
+      "startLag": 0.6,
       "tapOffset": 0.0
     },
     "ios-account": {
@@ -82,7 +84,7 @@
       "segments": [
         {
           "recording": "ios-paper",
-          "from": 75.1,
+          "from": 76.1,
           "to": 81.4,
           "speed": 3.0
         },
@@ -95,7 +97,7 @@
         {
           "recording": "ios-paper",
           "from": 98.1,
-          "to": 101.0,
+          "to": 101.3,
           "speed": 1.0
         }
       ],
