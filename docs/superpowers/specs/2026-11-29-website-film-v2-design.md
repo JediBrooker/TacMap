@@ -130,25 +130,24 @@ reword). Times are targets.
 
 | # | Chapter | On the phone | Net | Caption |
 |---|---|---|---|---|
-| 1 | Symbols | Map already carrying a small plan: a few APP-6 units and a Search & Rescue marker; a new unit is added at the crosshair | offline | Your plan, on the map. |
+| 1 | Symbols | Map already carrying a small plan: a few APP-6 units and a Search & Rescue marker; a new unit is added at the crosshair | online | Your plan, on the map. |
 | 2 | Create a room | Unit Sync: create a room, name it, the room is live ("Connected") | online | Start a team room in seconds. |
 | 3a | Team, live | iPhone and Android side by side on the same map; each phone's location marker shows on the other and moves | online | See your team, live. |
 | 3b | Live updates | A symbol added on one phone appears on the other; then one added on the other phone appears on the first | online | Add it once. Everyone sees it. |
 | 3c | Encryption | Push-in on the app's own text in the Unit Sync sheet, the whole statement: "Mission payload content is end-to-end encrypted. The relay still sees connection, routing, session, timing, size, and traffic metadata." | online | End-to-end encrypted. |
-| 4a | Top panel | The readout tracks the crosshair as the map moves; tap the format chip: MGRS → Lat/Long → UTM | offline | Grid, lat/long or UTM. Your call. |
-| 4b | Track recording | Start a track; the simulated position walks a short route and the track draws behind it | offline | Record where you've been. |
+| 4a | Top panel | The readout tracks the crosshair as the map moves; tap the format chip: MGRS → Lat/Long → UTM | online | MGRS, lat/long or UTM. |
+| 4b | Track recording | Start a track; the simulated position walks a short route and the track draws behind it | online | Record where you've been. |
 | 4c | Terrain heat map | Turn on the heat map; terrain shades by height over a hilly area | online | Read the terrain at a glance. |
 | 4d | Elevation and sight | Measure across a ridge; elevation profile; line of sight blocked (red) | online | See what you can see. |
-| 4e | Range rings | Range rings from a point at set distances | offline | Range rings in a tap. |
-| 5 | Drawings | Draw a phase line, an area and a freehand route | offline | Draw the plan. |
+| 4e | Range rings | Range rings from a point at set distances | online | Range rings in a tap. |
+| 5 | Drawings | Draw a phase line, an area and a freehand route | online | Draw the plan. |
 | 6a | Paper map | Import a plain PDF; place control points on printed grid crossings; move one to fine-tune; calibrate (fit reads a few metres) | offline | Any paper map. Calibrated in a minute. |
 | 6b | GeoPDF | Import a GeoPDF: it lands georeferenced straight away, readout live | offline | GeoPDFs just work. |
 | End | End card | TacMap logo, tagline, App Store and Google Play badges | — | Offline field maps. Pay once. |
 
 Order follows the owner's list. The offline opener of v1 (airplane mode) is
-dropped from the full demo; chapter 1 starts on a map that is plainly offline-
-ready (imported GeoPDF), and the offline/online state is honest per chapter as
-above.
+dropped from the full demo. Chapters 1-5 run on the online satellite basemap
+(owner's decision, see below); 6a and 6b show imported maps, offline.
 
 ### Teaser storyboard (about 35-40 s, autoplay muted loop)
 
@@ -230,6 +229,13 @@ encoding settings that meet the size limits, and component structure.
 - **Join code: never on screen.** Chapter 2 creates the room on camera and cuts
   from "Create" straight to the live room ("Connected"), so the code never
   appears in any frame of either cut.
+- **Basemap: online default satellite view everywhere except the import
+  chapters.** Every take that isn't about an imported map (chapters 1-5) runs on
+  the app's online default satellite basemap, so the top readout shows live
+  elevation and distance from the user's position as the map scrolls. Each take
+  sets a simulated user location (`simctl location set` / `adb emu geo fix`) near
+  the camera so "from me" distance reads. Only 6a (paper map) and 6b (GeoPDF)
+  show imported maps. These chapters therefore show the phone online.
 - Format: both a teaser (autoplay, muted) and the full walkthrough (click to
   play), 2 to 2½ minutes.
 - Order and content: the owner's list above, with the terrain heat map in the
