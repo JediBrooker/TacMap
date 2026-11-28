@@ -7,14 +7,13 @@ import {useFontReady} from './useFontReady';
 
 /** One caption line: letters ripple in from `inFrame` and out from `outFrame` (frames of the current sequence). */
 export const Caption: React.FC<{
-  text: string; box: CaptionBox; inFrame: number; outFrame: number; mirrored?: boolean; canvasWidth: number;
-}> = ({text, box, inFrame, outFrame, mirrored = false, canvasWidth}) => {
+  text: string; box: CaptionBox; inFrame: number; outFrame: number;
+}> = ({text, box, inFrame, outFrame}) => {
   useFontReady('600 64px Inter');
   const frame = useCurrentFrame();
-  const left = mirrored ? canvasWidth - box.x - box.width : box.x;
-  return (
+    return (
     <div style={{
-      position: 'absolute', left, top: box.y, width: box.width, transform: 'translateY(-50%)',
+      position: 'absolute', left: box.x, top: box.y, width: box.width, transform: 'translateY(-50%)',
       textAlign: box.align, whiteSpace: 'nowrap', fontFamily: 'Inter, sans-serif', fontWeight: 600,
       fontSize: box.fontSize, lineHeight: 1.2, color: '#E7EDEC',
     }}>

@@ -41,7 +41,7 @@ export const TeamShot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({sh
       {phones.map(({clip, pose}) => (
         <Phone key={clip.file} clip={clip} height={T.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps} />
       ))}
-      <Caption text={shot.caption} box={T.caption} canvasWidth={L.width} {...captionFrames(shot.durationInFrames)} />
+      <Caption text={shot.caption} box={T.caption} {...captionFrames(shot.durationInFrames)} />
     </AbsoluteFill>
   );
 };

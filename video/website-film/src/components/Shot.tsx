@@ -26,7 +26,7 @@ export const Shot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, 
       <Glow clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} />
       <Phone clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps} pushIns={shot.pushIns} />
       <Caption
-        text={shot.caption} box={L.caption} canvasWidth={L.width}
+        text={shot.caption} box={L.caption}
         {...captionFrames(shot.durationInFrames)}
       />
     </AbsoluteFill>

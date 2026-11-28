@@ -18,6 +18,6 @@ seconds 0 to 54 of the original, re-encoded as AAC at 192 kbit/s with metadata s
 ffmpeg -ss 0 -t 54 -i Loyalty_Freak_Music_-_02_-_One_Cool_Minute.mp3 -vn -map_metadata -1 -c:a aac -b:a 192k one-cool-minute-excerpt.m4a
 ```
 
-The excerpt starts at the original's 0:00, so `music.offsetSeconds` in `storyboard.json`
+The excerpt starts at the original's 0:00, so `music.offsetSeconds` in the storyboards (`storyboard-full.json`, `storyboard-teaser.json`)
 (0, the kick lands right on the first frame) is also the position in the original. The track is
 120 bpm exactly, and its 16 second phrases start at 0, 16, 32 and 48 s.

@@ -153,9 +153,15 @@ def _probe_duration(path, stream=None):
     return float(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.split()[0])
 
 
-def _storyboard_ids(path):
-    sb = json.loads(Path(path).read_text())
-    return {c for s in sb["shots"] for c in s["clips"]}
+def _storyboard_ids(paths):
+    """Union of the clip ids used by every storyboard given (the teaser reuses the full cut's clips)."""
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    ids = set()
+    for path in paths:
+        sb = json.loads(Path(path).read_text())
+        ids |= {c for s in sb["shots"] for c in s["clips"]}
+    return ids
 
 
 def _git_commit():
@@ -179,7 +185,10 @@ def main(argv=None):
     ap.add_argument("--raw", default=str(ROOT / "ios/build/film-captures/raw"))
     ap.add_argument("--out", default=str(ROOT / "video/website-film/public/clips"))
     ap.add_argument("--shots", default=str(HERE / "shots.json"))
-    ap.add_argument("--storyboard", default=str(ROOT / "video/website-film/src/data/storyboard.json"))
+    ap.add_argument("--storyboard", nargs="+", default=[
+        str(ROOT / "video/website-film/src/data/storyboard-full.json"),
+        str(ROOT / "video/website-film/src/data/storyboard-teaser.json")],
+                    help="storyboard files; clip ids are the union of all of them")
     ap.add_argument("--app-version", required=True, help='e.g. "3.1 (42)", recorded in the manifest')
     ap.add_argument("--only", nargs="+", metavar="CLIP",
                     help="cut just these clips; keep the other entries of the existing manifest.json")

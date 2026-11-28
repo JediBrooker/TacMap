@@ -49,7 +49,7 @@ export const EndCard: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({sho
         fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: E.name.fontSize, lineHeight: 1.2, color: INK,
         letterSpacing: '-0.01em',
       }}>TacMap</div>
-      <Caption text={shot.caption} box={E.tagline} canvasWidth={L.width} inFrame={TAGLINE_IN} outFrame={shot.durationInFrames} />
+      <Caption text={shot.caption} box={E.tagline} inFrame={TAGLINE_IN} outFrame={shot.durationInFrames} />
       <div style={{
         position: 'absolute', left: 0, width: L.width, top: E.badges.y, display: 'flex', justifyContent: 'center',
         alignItems: 'center', gap: E.badges.gap, opacity: badges,
