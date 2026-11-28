@@ -3,6 +3,8 @@ import {AbsoluteFill, interpolate, useCurrentFrame} from 'remotion';
 import {layoutFor, type LayoutKind} from '../lib/layout';
 import {phonePose} from '../lib/motion';
 import type {TimelineShot} from '../lib/types';
+import {CAPTION_IN, CAPTION_OUT_BEFORE_END} from '../lib/caption';
+import {Caption} from './Caption';
 import {Glow} from './Glow';
 import {Phone} from './Phone';
 
@@ -25,6 +27,11 @@ export const Shot: React.FC<{shot: TimelineShot; layout: LayoutKind}> = ({shot, 
     <AbsoluteFill>
       <Glow clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} />
       <Phone clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} />
+      <Caption
+        text={shot.caption} box={L.caption} canvasWidth={L.width}
+        inFrame={CAPTION_IN} outFrame={shot.durationInFrames - CAPTION_OUT_BEFORE_END}
+        mirrored={layout === 'wide' && shot.side === 'right'}
+      />
     </AbsoluteFill>
   );
 };
