@@ -27,7 +27,8 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started,
                     xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
                     ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, IOS_GEOPDF_TAKES,
-                    IOSRecorder, AndroidRecorder, files_storage_dir, ios_files_dir_cmd, IOS_FILES_TAKES)
+                    IOSRecorder, AndroidRecorder, files_storage_dir, ios_files_dir_cmd, IOS_FILES_TAKES,
+                    ios_keyboard_tip_cmds)
 from unittest import mock  # noqa: E402
 import record  # noqa: E402
 try:
@@ -853,6 +854,15 @@ class FilesSeedTests(unittest.TestCase):
             self.assertEqual(shots["recordings"][rec]["device"], "ios")
             self.assertNotIn("location", shots["recordings"][rec])
 
+    def test_keyboard_tip_is_marked_seen(self):
+        # iOS shows "Speed up your typing by sliding your finger..." over the first keyboard on a fresh
+        # sim. marking it seen is setup, like the status bar: nothing on screen is faked
+        for cmd in ios_keyboard_tip_cmds("FILM-UDID"):
+            self.assertEqual(cmd[:4], ["xcrun", "simctl", "spawn", "FILM-UDID"])
+            self.assertEqual(cmd[4:6], ["defaults", "write"])
+            self.assertEqual(cmd[-3:], ["DidShowContinuousPathIntroduction", "-bool", "true"])
+        self.assertTrue(ios_keyboard_tip_cmds("U"))
+
     def test_v2_paper_gets_the_points(self):
         shots = {"fixtures": {"paperPoints": POINTS}}
         env = ios_extra_env("ios-v2-paper", shots, Path("/fx"), Path("/fc/room.private"))
@@ -1160,6 +1170,9 @@ class DryRunTests(unittest.TestCase):
                            f"+ cp {self.d}/fx/USGS_SF_North_paper.pdf ", storage + "/USGS_SF_North_paper.pdf",
                            "recordVideo", "/testFilmV2Paper", "recordVideo", "/testFilmV2GeoPdf")
         self.assertEqual(out.count("get_app_container"), 1)  # once per session, before the first take
+        self.assertInOrder(out, "+ xcrun simctl install FILM-UDID",
+                           "+ xcrun simctl spawn FILM-UDID defaults write ", "DidShowContinuousPathIntroduction",
+                           "recordVideo")
         self.assertEqual(out.count("+ cp "), 2)
         self.assertNotIn("OWNER-UDID", out)
         self.assertNotIn("OTHER", out)

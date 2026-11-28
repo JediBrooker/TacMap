@@ -201,6 +201,15 @@ def files_storage_dir(text, udid):
     raise ValueError(f"no {FILES_LOCAL_GROUP} container on simulator {udid} (is it booted?)")
 
 
+def ios_keyboard_tip_cmds(udid):
+    """Marks the keyboard's "Speed up your typing by sliding your finger" first-run tip as seen, so it
+    never covers the bottom of a take that types. Setup, like the status bar override. iOS has kept
+    the flag under both domains over the years, so both get it."""
+    return [["xcrun", "simctl", "spawn", udid, "defaults", "write", domain,
+             "DidShowContinuousPathIntroduction", "-bool", "true"]
+            for domain in ("com.apple.keyboard.preferences", "com.apple.Preferences")]
+
+
 def ios_fresh_install_cmds(udid, app):
     return [["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], ios_install_cmd(udid, app)]
 
@@ -942,6 +951,8 @@ def main(argv=None):
         for cmd in film_prepare_cmds(args.ios_udid):
             runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
         runner.run(ios_install_cmd(args.ios_udid, ios_app))  # the erase removed the app: a genuine new trial
+        for cmd in ios_keyboard_tip_cmds(args.ios_udid):
+            runner.run(cmd, check=False)  # only cosmetic: a take with the tip on screen gets trimmed
         if any(r in IOS_FILES_TAKES for r, _ in takes):
             seed_files(runner, args)
     fixes = [("-122.445", "37.774"), ("-122.443", "37.775"), ("-122.447", "37.773")]

@@ -531,6 +531,11 @@ final class FilmCaptureTests: XCTestCase {
             let field = app.textFields["calibration.entry.field"]
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             filmTap(field)
+            if index == 0 {
+                // record.py marks the keyboard's first-run tip as seen; say so in the log if it still shows
+                let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Speed up your typing")).firstMatch
+                print("film: keyboard tip \(tip.waitForExistence(timeout: 2) ? "ON SCREEN" : "not shown")")
+            }
             field.typeText(point.mgrs)
             if button("Hide keyboard").exists { tap("Hide keyboard", hold: 1) } else { field.typeText("\n"); hold(1) }
             tap("calibration.entry.save")
@@ -605,7 +610,7 @@ final class FilmCaptureTests: XCTestCase {
     /// Point 4 (10SEG 48000 84000, top left) is the one that gets fine-tuned.
     private let finePoint = 3
     private let placeCamera = "37.786,-122.438,16" // lat/lon unused: the calibration point wins
-    private let moveCamera = "37.80,-122.438,18"   // close in, so the nudge reads. lat feeds nudge()
+    private let moveCamera = "37.80,-122.438,17"   // close in, so the nudge reads (18 was soft). lat feeds nudge()
 
     /// About 30 m right of and below the crossing (3 and 2.2 PDF points at 1:24,000).
     private func nudged(_ page: String) -> String {
@@ -618,17 +623,22 @@ final class FilmCaptureTests: XCTestCase {
         URL(fileURLWithPath: try setting(key, default: relative)).deletingPathExtension().lastPathComponent
     }
 
-    /// Menu > Add a map, then the system Files picker, in On My iPhone, then `name`. It opens straight
-    /// in On My iPhone on a fresh sim (no iCloud), but if it ever comes up on Recent or some other
-    /// folder, go Browse > On My iPhone by hand.
+    /// Menu > Add a map, then the system Files picker, in On My iPhone, then `name`. The first time
+    /// on a fresh sim it opens on an empty Recent tab, so it goes Browse (> On My iPhone if Browse
+    /// isn't already showing it); later opens remember On My iPhone.
     private func importFromFiles(_ name: String) {
         menu("menu.addMap")
         let local = app.otherElements.matching(NSPredicate(
             format: "identifier BEGINSWITH %@", "DOC.browsingRoot Source: com.apple.FileProvider.LocalStorage")).firstMatch
         let tabs = app.tabBars["DOC.browsingModeTabBar"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 20), "No Files picker: \(app.debugDescription)")
-        // its folder view loads a moment after the tab bar, the first time especially
-        if !local.waitForExistence(timeout: 8) {
+        // its folder view loads a moment after the tab bar. on a fresh sim it opens on an empty
+        // Recent tab instead, so go to Browse as soon as another tab shows as selected
+        let elsewhere = NSPredicate { _, _ in
+            local.exists || tabs.buttons["Recent"].isSelected || tabs.buttons["Shared"].isSelected
+        }
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: elsewhere, object: nil)], timeout: 8)
+        if !local.exists {
             filmTap(tabs.buttons["Browse"])
             hold(1.5)
             if !local.exists {
@@ -680,37 +690,35 @@ final class FilmCaptureTests: XCTestCase {
         return (e * scale, n * scale)
     }
 
-    /// Drags the map (the crosshair stays put) until the header reads `target`, give or take
-    /// a metre and a half. Drags under the pan threshold go out and back so they still register.
+    /// One slow drag of the map (the crosshair stays put) so the header reads `target`, then one
+    /// small straight touch-up only if that landed more than 1.5 m off. No out-and-back moves.
     private func nudge(to target: (e: Double, n: Double)) {
         let parts = moveCamera.split(separator: ",").compactMap { Double($0) }
         let mpp = 156_543.033_92 * cos(parts[0] * .pi / 180) / pow(2, parts[2]) // metres per screen point
+        // the pan recogniser eats about this much before the map starts to follow. measured on the
+        // first ios-v2-paper take: a 67 pt drag at zoom 18 moved the map 55 pt
+        let slop = 12.0
         let a = app.frame
-        let centre = CGPoint(x: a.midX - a.minX, y: (a.height) * 0.42)
-        func drag(_ dx: Double, _ dy: Double) {
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-            origin.withOffset(CGVector(dx: centre.x - dx / 2, dy: centre.y - dy / 2))
-                .press(forDuration: 0.3, thenDragTo: origin.withOffset(CGVector(dx: centre.x + dx / 2, dy: centre.y + dy / 2)),
-                       withVelocity: .slow, thenHoldForDuration: 0.4)
-            hold(1)
-        }
-        for attempt in 0..<4 {
+        let centre = CGPoint(x: a.midX - a.minX, y: a.height * 0.42)
+        for attempt in 0..<2 {
             guard let now = headerGrid() else { XCTFail("No MGRS readout while moving: \(app.debugDescription)"); return }
             let dE = target.e - now.e, dN = target.n - now.n
             print("film: nudge \(attempt): \(dE) m E, \(dN) m N to go")
             if hypot(dE, dN) <= 1.5 { return }
             // the map follows the finger: drag left to bring the crosshair east, down to go north
             let dx = -dE / mpp, dy = dN / mpp
-            if hypot(dx, dy) < 25 {
-                drag(dx, dy + 60)
-                drag(0, -60)
-            } else {
-                drag(dx, dy)
-            }
+            let k = (hypot(dx, dy) + slop) / hypot(dx, dy)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: centre.x - dx * k / 2, dy: centre.y - dy * k / 2))
+                .press(forDuration: 0.3,
+                       thenDragTo: origin.withOffset(CGVector(dx: centre.x + dx * k / 2, dy: centre.y + dy * k / 2)),
+                       withVelocity: .slow, thenHoldForDuration: 0.4)
+            hold(1)
         }
-        if let now = headerGrid() {
-            XCTAssertLessThanOrEqual(hypot(target.e - now.e, target.n - now.n), 3, "Couldn't get the crosshair onto the crossing")
-        }
+        let now = headerGrid()
+        let off = now.map { hypot(target.e - $0.e, target.n - $0.n) } ?? .infinity
+        print("film: nudge done, \(off) m off")
+        XCTAssertLessThanOrEqual(off, 3, "Couldn't get the crosshair onto the crossing")
     }
 
     // MARK: - Shared steps

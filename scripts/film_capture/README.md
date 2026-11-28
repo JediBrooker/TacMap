@@ -335,9 +335,14 @@ asks `simctl get_app_container $UDID com.apple.DocumentsApp groups` for Files'
 `group.com.apple.FileProvider.LocalStorage` folder and copies both fixtures into
 its `File Provider Storage`, which Files shows as On My iPhone. It refuses a
 folder that isn't under the film simulator's own `Devices/<UDID>/`, and only
-does this when one of these two takes is in the run. On a fresh simulator the
-picker opens straight in On My iPhone (no iCloud); the test goes Browse > On My
-iPhone by hand if it ever doesn't, so Recent never gets used. Marks:
+does this when one of these two takes is in the run. The first time on a fresh
+simulator the picker opens on an empty Recent tab ("No Recent"); the test taps
+Browse straight away (and On My iPhone if Browse isn't already showing it), so
+Recent never has anything in it on camera. Later opens remember On My iPhone.
+`record.py` also marks the keyboard's first-run tip ("Speed up your typing by
+sliding your finger...") as seen with `simctl spawn defaults write`, right after
+install in every iOS session, so it doesn't cover the paper take's first entry.
+Marks:
 `picker-open` (On My iPhone with the two fixtures), then `imported`,
 `move-start`, `point-moved`, `calibrated` for the paper take and `geopdf-ready`,
 `geopdf-panned` for the GeoPDF. The menu's top row is the trial notice: cut
@@ -349,11 +354,15 @@ relaunch each (cut them). A relaunch before the first point loses the
 calibration (there's no draft until a point is in), so the first relaunch also
 hands the same file to the debug import hook: it's a duplicate, so the app just
 reopens the entry the picker made and the datum gets picked then. Point 4 goes
-in about 30 m off its crossing (3 and 2.2 PDF points), so the fit reads poor.
-Then a relaunch centres on the real crossing at zoom 18 and the test reads its
-MGRS off the header, selects point 4 in Points (the map flies to it), taps Move,
-drags the map until the header reads the crossing again (within 1.5 m) and taps
-Set here (the 2026-11-29 rehearsal went from RMS 7.9 m to 0.3 m). It fails
+in about 30 m off its crossing (3 and 2.2 PDF points), so the fit reads
+RMS 7.9 m. Then a relaunch centres on the real crossing at zoom 17 (18 is soft:
+the sheet's raster is upscaled) and the test reads its MGRS off the header,
+selects point 4 in Points (the map flies to it), taps Move, makes one slow drag
+of the map onto the crossing and taps Set here. The drag is 12 pt longer than
+the distance, which is what the pan recogniser eats before the map moves
+(measured on the first take: 67 pt moved it 55 pt). Only if it still lands more
+than 1.5 m off does one small straight touch-up follow, never an out-and-back
+pair. The fit then reads a few tenths of a metre (RMS 0.3 m on 2026-11-29). It fails
 unless the fit then reads RMS 8 m or better. Finish asks about the points'
 spread (four points 4 km apart on a bigger sheet, as in `ios-paper`) and gets
 "Finish anyway"; a poor-fit warning there fails the take.
