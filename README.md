@@ -255,6 +255,9 @@ version ships. The full store notes for the release being prepared live in
 `docs/store/localizations/*.json`, and shipped ones, English and German, in
 [`docs/store/RELEASE_NOTES.md`](docs/store/RELEASE_NOTES.md).
 
+### 3.1.4 (build 85), November 2026
+- A Compass units setting in Settings, Privacy & OPSEC shows bearings in mils (6400, the default) or degrees (360°). One setting drives the compass chip, the measure tool bearing and the grid-magnetic angle; tapping the angle in the header flips it, and an earlier degrees choice on that angle carries over.
+
 ### 3.1.3 (build 84, Android only), November 2026
 - The first-run tour waits until the location prompt has been answered and closes on a tap outside its card, after a Galaxy S24 report of unresponsive Next and Skip buttons that no emulator (including Android 17) reproduces.
 
