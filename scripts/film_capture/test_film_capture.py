@@ -615,6 +615,27 @@ class FinishTests(unittest.TestCase):
         rec.start_wall = 1000.0
         self.assertTrue(self.finish(rec)[0])
 
+    def test_ios_taps_move_to_the_touch_marks_stay(self):
+        # FilmCaptureTests logs a tap just before XCUITest synthesises it; the touch lands ~0.2 s later
+        log = {"taps": [{"wall": 1010.0, "x": 0.5, "y": 0.5}], "marks": [{"name": "done", "wall": 1012.0}]}
+        (self.raw / "ios-night.taps.json").write_text(json.dumps(log))
+        rec = IOSRecorder(FakeRunner(), "U", "ios-night", self.raw)
+        rec.start_wall = 1000.0
+        with mock.patch.object(record, "write_rec_json") as meta:
+            self.assertTrue(rec.finish())
+        out = json.loads((self.raw / "ios-night.taps.json").read_text())
+        self.assertEqual(out["taps"], [{"wall": 1010.0 + record.IOS_TAP_LATENCY, "x": 0.5, "y": 0.5}])
+        self.assertEqual(out["marks"], log["marks"])
+        self.assertEqual(meta.call_args.kwargs["tapLatency"], record.IOS_TAP_LATENCY)
+
+    def test_shift_taps(self):
+        log = {"taps": [{"wall": 5.0, "x": 1, "y": 2}], "marks": [{"name": "m", "wall": 5.0}]}
+        self.assertEqual(record.shift_taps(log, 0.2),
+                         {"taps": [{"wall": 5.2, "x": 1, "y": 2}], "marks": [{"name": "m", "wall": 5.0}]})
+        self.assertEqual(log["taps"][0]["wall"], 5.0)  # input left alone
+        self.assertEqual(record.shift_taps({}, 0.2), {})
+        self.assertTrue(0.1 <= record.IOS_TAP_LATENCY <= 0.3)  # the measured median was 0.22 s
+
     def test_android_without_taps_fails(self):
         class NoTaps(FakeRunner):
             def capture(self, cmd, placeholder):

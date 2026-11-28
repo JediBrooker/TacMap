@@ -76,6 +76,10 @@ IOS_GEOPDF_TAKES = {"ios-offline"}
 ROOM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # SyncCrypto.generateJoinCode
 ROOM_PLACEHOLDER = "<room code>"
 STARTED = re.compile(r"recording started", re.I)
+# FilmCaptureTests logs a tap right before XCUITest synthesises it, and the touch reaches the screen
+# about this much later. Measured 2026-11-29 on the 7 ios-v2 takes: first visible reaction 0.13-0.41 s
+# after the logged time, median 0.22 s, over 83 taps (README, Timing). The video clock itself is fine.
+IOS_TAP_LATENCY = 0.2
 
 
 # ---- command builders --------------------------------------------------------
@@ -341,6 +345,14 @@ def parse_device_taps(text):
     return log if isinstance(log, dict) and isinstance(log.get("taps"), list) else None
 
 
+def shift_taps(log, seconds):
+    """The tap log with every tap `seconds` later. Marks stay put: the harness logs them once the
+    result is already on screen."""
+    if not isinstance(log, dict) or not isinstance(log.get("taps"), list):
+        return log
+    return {**log, "taps": [{**t, "wall": round(t["wall"] + seconds, 6)} for t in log["taps"]]}
+
+
 def instrument_passed(text):
     return "OK (" in text and "FAILURES!!!" not in text and "INSTRUMENTATION_FAILED" not in text
 
@@ -430,13 +442,17 @@ class IOSRecorder:
 
     def finish(self):
         """False if the take has no taps.json: a skipped or crashed harness is a failed take, not a pass."""
-        self.runner.note(f"write {self.raw / self.rec}.rec.json (startWall, device, size)")
+        self.runner.note(f"write {self.raw / self.rec}.rec.json (startWall, device, size, tapLatency)")
+        self.runner.note(f"move the taps in {self.rec}.taps.json {IOS_TAP_LATENCY:g} s later, to the touch")
         if self.runner.dry:
             return True
-        write_rec_json(self.raw, self.rec, self.start_wall, "ios")
-        if not (self.raw / f"{self.rec}.taps.json").exists():
+        write_rec_json(self.raw, self.rec, self.start_wall, "ios", tapLatency=IOS_TAP_LATENCY)
+        taps = self.raw / f"{self.rec}.taps.json"
+        if not taps.exists():
             print(f"FAILED: {self.rec}: the harness wrote no {self.rec}.taps.json", file=sys.stderr)
             return False
+        # a fresh file every take (record_group deletes the old one first), so this never applies twice
+        taps.write_text(json.dumps(shift_taps(json.loads(taps.read_text()), IOS_TAP_LATENCY), indent=2) + "\n")
         return True
 
 

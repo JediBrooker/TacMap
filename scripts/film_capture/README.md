@@ -216,6 +216,22 @@ host-clock taps. Android taps are logged on the device clock and moved to the
 host clock with the delta from `adb shell date +%s%N` (kept in `rec.json` as
 `clockDelta`). Use `tapOffset` in `shots.json` for any remaining lag.
 
+iOS taps are logged just before XCUITest synthesises them, and the touch lands
+later, so `record.py` moves every iOS tap `IOS_TAP_LATENCY` (0.2 s) later when
+the take finishes and notes it in `rec.json` as `tapLatency`. Marks aren't
+moved: the harness logs them once the result is already on screen. How it was
+measured (2026-11-29, the seven `ios-v2-*` takes): decode each raw take at
+30 fps (`fps=30` *before* any seek or select), and for each tap made on a still
+screen find the first frame that changes. 83 taps, reaction 0.13-0.41 s after the
+logged time, median 0.22 s, the same in every take. After the shift the
+median is 0.09 s, which is the app's own one or two frames. The video clock itself is right:
+every take's last mark is followed by the test's final hold, then the home
+screen, at the expected time. A "3-4 s offset" seen while checking those takes
+was a contact-sheet bug, not the recording: `simctl` writes sparse VFR (no frames during a
+still hold, e.g. a 7 s gap), and `-ss` after `-i` or `select` on raw
+timestamps returns the *next* written frame, which can be seconds later.
+Normalise to CFR first (`-vf fps=30,select=...`), as `trim.py` does.
+
 `screenrecord` only starts writing frames a moment after it's launched, so an
 Android video's t=0 is later than its `startWall`. `startLag` in `shots.json`
 (seconds, default 0) says how much later; `trim.py` adds it to `startWall` for
@@ -287,14 +303,23 @@ start only means a longer wait that gets trimmed. Each take marks its result
 before the first mark is setup.
 
 What a session leaves behind carries into the next take (symbols, drawings,
-rings, the heat map switch), so order matters. This order keeps each shot clean:
+rings, the heat map switch), so order matters. Each run erases the simulator, so
+rings go first in a fresh session, before any drawings or symbols exist. The
+1.5 km ring also reaches the symbols/drawings camera, so those two get their own
+session:
 
 ```sh
-python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-track ios-v2-symbols ios-v2-drawings
-python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-readout ios-v2-rings
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-rings ios-v2-readout ios-v2-track
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-symbols ios-v2-drawings
 # live Open-Meteo results, own run; a take fails if its result isn't there in 40 s, retake once
 python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-heatmap ios-v2-sight
 ```
+
+Rings retake (pending, with the track retake): the 2026-11-29 take at zoom 13.5
+has thin, pale dashed rings that are hard to read on satellite, with earlier
+drawings at the top of the frame. Retake in a fresh session as above, zoomed in
+further (about 14, so the 1.5 km ring fills the width), and check that the rings
+read clearly on the contact sheet before keeping it.
 
 The iOS app doesn't draw a recorded track on the map (it keeps it for GPX
 export), so `ios-v2-track` shows the user dot walking and the REC pill counting
