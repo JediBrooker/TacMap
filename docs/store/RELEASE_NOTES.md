@@ -9,6 +9,46 @@ version ships. Counts are Unicode characters (App Store limit 4,000, Google Play
 both take the `en-US` text. Releases before 3.0.1 are in
 [`../STORE_LISTING.md`](../STORE_LISTING.md).
 
+## 3.1.4 (build 85)
+
+Text on `release/3-1-4` (`docs/store/localizations/*.json`). Adds the Compass units setting (mils or degrees for the compass, the measure bearing and the grid-magnetic angle), requested by a user. Both platforms; the App Store text follows on from iOS 3.1.2, since 3.1.3 was Android only.
+
+### 3.1.4: App Store, English (597 / 4,000)
+
+```
+TacMap 3.1.4
+
+• New Compass units setting: show bearings in mils (6400) or degrees (360°). Find it in Settings, Privacy & OPSEC, just below Coordinate display. It changes the compass, the measure tool bearing and the grid-magnetic angle together. Mils stays the default.
+• Tapping the grid-magnetic angle in the header now switches the same setting, so the three readouts always agree. If you had set that angle to degrees, the whole app now starts in degrees.
+• From 3.1: opening maps and seeing your position is free with no time limit; the tools are a one-time unlock after the three-day trial.
+```
+
+### 3.1.4: Google Play, English (378 / 500)
+
+```
+TacMap 3.1.4
+• New Compass units setting in Settings, Privacy & OPSEC: mils (6400) or degrees (360°) for the compass, the measure bearing and the grid-magnetic angle. Mils stays the default; if you had set the grid-magnetic angle to degrees, the whole app now starts in degrees.
+• From 3.1.3: the welcome tour waits for the location prompt, and a tap outside its card closes it.
+```
+
+### 3.1.4: App Store, German (680 / 4,000)
+
+```
+TacMap 3.1.4
+
+• Neue Einstellung „Kompasseinheiten“: Peilungen in Strich (6400) oder Grad (360°). Du findest sie unter „Einstellungen, Datenschutz und OPSEC“ direkt unter „Koordinatenanzeige“. Sie gilt gemeinsam für Kompass, Peilung im Messwerkzeug und Gitter-magnetischen Winkel. Standard bleibt Strich.
+• Ein Tipp auf den Gitter-magnetischen Winkel in der Kopfzeile schaltet jetzt dieselbe Einstellung um, sodass alle drei Anzeigen übereinstimmen. Hattest du diesen Winkel auf Grad gestellt, zeigt die ganze App jetzt Grad.
+• Seit 3.1: Karten öffnen und deine Position sehen ist ohne Zeitlimit kostenlos; die Werkzeuge sind nach dem dreitägigen Testzeitraum ein einmaliger Kauf.
+```
+
+### 3.1.4: Google Play, German (406 / 500)
+
+```
+TacMap 3.1.4
+• Neue Einstellung „Kompasseinheiten“ unter „Einstellungen, Datenschutz und OPSEC“: Strich (6400) oder Grad (360°) für Kompass, Peilung im Messwerkzeug und Gitter-magnetischen Winkel. Standard bleibt Strich; hattest du den Winkel auf Grad gestellt, zeigt die ganze App jetzt Grad.
+• Seit 3.1.3: Die Willkommenstour wartet auf die Standortabfrage, und ein Tipp außerhalb der Karte schließt sie.
+```
+
 ## 3.1.3 (build 84, Android only)
 
 Text on `fix/tour-safeguards` (`docs/store/localizations/*.json`), published 18 November 2026. Safeguards for the first-run tour after a Galaxy S24 / One UI 9 report of dead Next and Skip buttons that no emulator reproduces: the tour waits for the location prompt, and a tap outside the card closes it. iOS 3.1.2 (83) is unaffected; its App Store text is unchanged.
