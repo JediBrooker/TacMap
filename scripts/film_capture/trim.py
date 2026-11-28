@@ -63,7 +63,7 @@ def _num(x):
 def ffmpeg_filter(segments, input_index, width=1080):
     chains = [
         f"[{input_index[s['recording']]}:v]fps={FPS},trim=start={_num(s['from'])}:end={_num(s['to'])},"
-        f"setpts=(PTS-STARTPTS)/{_num(s['speed'])},scale={width}:-2,setsar=1[v{i}]"
+        f"setpts=(PTS-STARTPTS)/{_num(s['speed'])},fps={FPS},scale={width}:-2,setsar=1[v{i}]"
         for i, s in enumerate(segments)]
     joined = "".join(f"[v{i}]" for i in range(len(segments)))
     chains.append(f"{joined}concat=n={len(segments)}:v=1:a=0[out]")
@@ -96,6 +96,25 @@ def validate_shots(shots, storyboard_clip_ids):
                 raise ValueError(f"{where}: speed must be > 0")
         if not align and not c.get("segments"):
             raise ValueError(f"clip {cid}: no segments and no alignWith")
+
+
+def check_bounds(segments, durations, clip="?"):
+    """Messages for segments reaching outside [0, recording length]."""
+    errs = []
+    for i, s in enumerate(segments):
+        rec = s["recording"]
+        if s["from"] < 0:
+            errs.append(f"clip {clip} segment {i}: recording {rec} from={s['from']:g} is before the start")
+        if s["to"] > durations[rec] + 1e-6:
+            errs.append(f"clip {clip} segment {i}: recording {rec} to={s['to']:g} is past its "
+                        f"length {durations[rec]:.3f}")
+    return errs
+
+
+def _probe_duration(path, stream=None):
+    cmd = ["ffprobe", "-v", "error"] + (["-select_streams", stream] if stream else []) + [
+        "-show_entries", "stream=duration" if stream else "format=duration", "-of", "csv=p=0", str(path)]
+    return float(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.split()[0])
 
 
 def _storyboard_ids(path):
@@ -164,6 +183,16 @@ def main(argv=None):
         rec = segs[0]["recording"]
         resolved[cid] = {"segments": segs, "rec": rec}
 
+    durations = {}
+    for r in resolved.values():
+        for sg in r["segments"]:
+            if sg["recording"] not in durations:
+                load(sg["recording"])
+                durations[sg["recording"]] = _probe_duration(raw / f"{sg['recording']}.mp4")
+    errs = [e for cid, r in resolved.items() for e in check_bounds(r["segments"], durations, cid)]
+    if errs:
+        sys.exit("segments out of bounds:\n  " + "\n  ".join(errs))
+
     manifest = {"version": 1, "fps": FPS, "clips": {}}
     for cid, r in resolved.items():
         segs = r["segments"]
@@ -179,6 +208,9 @@ def main(argv=None):
                 "-fps_mode", "cfr", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart", str(dest)]
         subprocess.run(cmd, check=True)
+        expected, probed = output_duration(segs), _probe_duration(dest, "v:0")
+        if abs(probed - expected) >= 1 / FPS:
+            sys.exit(f"clip {cid}: encoded duration {probed:.3f}s differs from expected {expected:.3f}s")
         rec = r["rec"]
         taps = clip_taps(taps_by_rec[rec], meta[rec]["startWall"], recs[rec].get("tapOffset", 0.0), rec, segs)
         manifest["clips"][cid] = {

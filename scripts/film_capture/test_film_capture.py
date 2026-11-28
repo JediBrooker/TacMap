@@ -12,7 +12,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from trim import (aligned_segments, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
+from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
                   output_duration, to_output_time, validate_shots)
 
 SEG = [{"recording": "r", "from": 10, "to": 14, "speed": 1}, {"recording": "r", "from": 20, "to": 28, "speed": 2}]
@@ -44,6 +44,20 @@ class MathTests(unittest.TestCase):
             self.assertLess(chain.index("fps=30"), chain.index("trim="))
         self.assertIn("concat=n=2", f)
         self.assertIn("scale=1080:-2", f)
+
+
+class BoundsTests(unittest.TestCase):
+    def test_valid(self):
+        self.assertEqual(check_bounds(SEG, {"r": 28.0}, "c"), [])
+    def test_overshoot(self):
+        errs = check_bounds(SEG, {"r": 25.0}, "c")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("clip c", errs[0]); self.assertIn("recording r", errs[0]); self.assertIn("to=28", errs[0])
+    def test_negative_aligned_from(self):
+        segs = aligned_segments([{"recording": "a", "from": 1, "to": 5, "speed": 1}], 1000.0, 1003.0, "b")
+        errs = check_bounds(segs, {"b": 10.0}, "team-android")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("from=-2", errs[0])
 
 
 class ValidationTests(unittest.TestCase):
@@ -119,6 +133,10 @@ class CliTests(unittest.TestCase):
             self.assertEqual(e["file"], "clips/team-ios.mp4")
             self.assertEqual(e["size"], [1080, 2160])
             self.assertEqual(e["duration"], 2.0)
+            for cid in ("team-ios", "team-android"):
+                pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                     "csv=p=0", str(out / f"{cid}.mp4")], capture_output=True, text=True, check=True)
+                self.assertLess(abs(float(pr.stdout) - m["clips"][cid]["duration"]), 1 / 30)
             self.assertEqual(e["cuts"], [1.0])
             self.assertFalse(e["placeholder"])
             self.assertEqual(e["taps"], [{"t": 0.5, "x": .5, "y": .25}])
@@ -137,6 +155,27 @@ class CliTests(unittest.TestCase):
                                 "stream=index", "-of", "csv", str(out / "team-ios.mp4")],
                                capture_output=True, text=True, check=True)
             self.assertEqual(n.stdout.strip(), "")
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
+class CliBoundsTest(unittest.TestCase):
+    def test_overshoot_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x640:rate=30:duration=3",
+                            "-pix_fmt", "yuv420p", str(d / "r.mp4")], check=True)
+            (d / "r.rec.json").write_text(json.dumps({"startWall": 1.0, "device": "ios", "size": [320, 640]}))
+            (d / "r.taps.json").write_text(json.dumps({"taps": []}))
+            (d / "sb.json").write_text(json.dumps({"shots": [{"clips": ["signal"]}]}))
+            (d / "shots.json").write_text(json.dumps({
+                "recordings": {"r": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0}},
+                "clips": {"signal": {"segments": [{"recording": "r", "from": 1, "to": 9, "speed": 1}], "alignWith": None}}}))
+            p = subprocess.run([sys.executable, str(HERE / "trim.py"), "--raw", str(d), "--out", str(d / "o"),
+                                "--shots", str(d / "shots.json"), "--storyboard", str(d / "sb.json"),
+                                "--app-version", "1"], capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("clip signal", p.stderr)
+            self.assertFalse((d / "o" / "signal.mp4").exists())
 
 
 if __name__ == "__main__":
