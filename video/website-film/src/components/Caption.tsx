@@ -27,8 +27,8 @@ export const Caption: React.FC<{
       textAlign: box.align, whiteSpace: 'nowrap', fontFamily: 'Inter, sans-serif', fontWeight: 600,
       fontSize: box.fontSize, lineHeight: 1.2, color: '#E7EDEC',
     }}>
-      {Array.from(text).map((ch, i) => {
-        const s = letterStyle(i, frame, inFrame, outFrame);
+      {Array.from(text).map((ch, i, all) => {
+        const s = letterStyle(i, all.length, frame, inFrame, outFrame);
         return (
           <span key={i} style={{
             display: 'inline-block', whiteSpace: 'pre', opacity: s.opacity,
