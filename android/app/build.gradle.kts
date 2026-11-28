@@ -36,6 +36,12 @@ val esriApiKey: String = localProperties.getProperty("ESRI_API_KEY")
 val injectedVersionCode: Int? = providers.gradleProperty("VERSION_CODE").orNull
     ?.trim()?.takeIf { it.isNotEmpty() }?.toInt()
 
+// Website-film captures (scripts/film_capture/record.py passes -PtacmapFilmCapture=true)
+// install the debug build as com.tacmap.film, next to the owner's com.tacmap. A
+// capture's uninstall then can't take com.tacmap's data with it (Android deletes the
+// app's Keystore key on uninstall). Opt-in only: default and CI builds are unchanged.
+val filmCaptureBuild: Boolean = providers.gradleProperty("tacmapFilmCapture").orNull == "true"
+
 val releaseStoreFilePath = providers.gradleProperty("TACTICALMAPS_RELEASE_STORE_FILE")
     .orElse(providers.environmentVariable("TACTICALMAPS_RELEASE_STORE_FILE"))
 val releaseStorePassword = providers.gradleProperty("TACTICALMAPS_RELEASE_STORE_PASSWORD")
@@ -298,6 +304,9 @@ android {
     bundle { language { enableSplit = false } }
 
     buildTypes {
+        getByName("debug") {
+            if (filmCaptureBuild) applicationIdSuffix = ".film"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

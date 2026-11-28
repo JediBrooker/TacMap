@@ -11,18 +11,20 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
                   output_duration, to_output_time, validate_shots)
-from record import (adb_instrument_cmd, android_backup_cmd, android_install_cmds,  # noqa: E402
-                    android_record_cmd, android_restore_cmds, backup, clock_delta, convert_taps,
-                    instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env, ios_fresh_install_cmds,
-                    ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked, new_room_code,
-                    paper_points_env, parse_device_time, plan_groups, recording_started, restore,
-                    tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, Runner)
+from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
+                    android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
+                    android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, clock_delta,
+                    convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
+                    ios_fresh_install_cmds, ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked,
+                    new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
+                    tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner)
 try:
     from pypdf import PdfReader
     from strip_georef import strip
@@ -219,9 +221,10 @@ class RecordCommandTests(unittest.TestCase):
         self.assertEqual(xcodebuild_build_cmd("UDID"), ["xcodebuild", "build-for-testing"] + XCODE_COMMON)
 
     def test_android_record(self):
+        # screenrecord stops by itself at 180 s (the most older devices accept): explicit, and longer than any take
         self.assertEqual(android_record_cmd("emulator-5560", "/data/local/tmp/film-android-team.mp4"),
                          ["adb", "-s", "emulator-5560", "shell", "screenrecord", "--bit-rate", "12000000",
-                          "/data/local/tmp/film-android-team.mp4"])
+                          "--time-limit", "180", "/data/local/tmp/film-android-team.mp4"])
 
     def test_adb_instrument(self):
         self.assertEqual(
@@ -230,7 +233,24 @@ class RecordCommandTests(unittest.TestCase):
             ["adb", "-s", "emulator-5560", "shell", "am", "instrument", "-w",
              "-e", "class", "com.tacmap.film.FilmCaptureTest#filmTeamAndroid",
              "-e", "filmOutput", "files/film-capture", "-e", "teamCode", "3:ABCDEFGHJKMNPQRS",
-             "com.tacmap.test/androidx.test.runner.AndroidJUnitRunner"])
+             "com.tacmap.film.test/androidx.test.runner.AndroidJUnitRunner"])
+
+    def test_airplane_mode(self):
+        self.assertEqual(airplane_cmd("emulator-5560", True),
+                         ["adb", "-s", "emulator-5560", "shell", "cmd", "connectivity", "airplane-mode", "enable"])
+        self.assertEqual(airplane_cmd("emulator-5560", False),
+                         ["adb", "-s", "emulator-5560", "shell", "cmd", "connectivity", "airplane-mode", "disable"])
+
+    def test_android_build_is_the_film_app(self):
+        self.assertEqual(android_build_cmd(),
+                         ["./gradlew", ":app:assembleDebug", ":app:assembleDebugAndroidTest",
+                          "-PtacmapFilmCapture=true"])
+
+    def test_android_fixture_and_relay(self):
+        self.assertEqual(android_push_fixture_cmd("S"),
+                         ["adb", "-s", "S", "shell", "-T", "run-as", "com.tacmap.film", "sh", "-c",
+                          "'mkdir -p files/film-fixtures && cat > files/film-fixtures/USGS_SF_North.pdf'"])
+        self.assertEqual(android_reverse_cmd("S"), ["adb", "-s", "S", "reverse", "tcp:8794", "tcp:8794"])
 
     def test_adb_instrument_quotes_values_for_the_device_shell(self):
         self.assertIn("'a b'", adb_instrument_cmd("s", "t", {"k": "a b"}))
@@ -252,6 +272,7 @@ class RecordCommandTests(unittest.TestCase):
                            "ios/build/simulator/Build/Products/Debug-iphonesimulator/TacticalMaps.app"]])
 
     def test_android_backup_restore_install(self):
+        # backup and restore are the owner's com.tacmap; the takes install, uninstall and run com.tacmap.film
         self.assertEqual(android_backup_cmd("S"),
                          ["adb", "-s", "S", "shell", "-T", "run-as", "com.tacmap", "sh", "-c",
                           "'tar -cf - $(ls -d files shared_prefs databases no_backup 2>/dev/null)'"])
@@ -264,7 +285,57 @@ class RecordCommandTests(unittest.TestCase):
         test_apk = "android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
         self.assertEqual(android_install_cmds("S", fresh=False),
                          [["adb", "-s", "S", "install", "-r", apk], ["adb", "-s", "S", "install", "-r", test_apk]])
-        self.assertEqual(android_install_cmds("S", fresh=True)[0], ["adb", "-s", "S", "uninstall", "com.tacmap"])
+        self.assertEqual(android_install_cmds("S", fresh=True)[0], ["adb", "-s", "S", "uninstall", "com.tacmap.film"])
+        self.assertEqual(android_install_cmds("S", fresh=True)[1:], android_install_cmds("S", fresh=False))
+
+
+class AirplaneTests(unittest.TestCase):
+    MARKS = [{"name": "map-ready", "wall": 1020.0}, {"name": "hold-end", "wall": 1032.0}]
+
+    def test_delay_counts_from_start_wall(self):
+        self.assertEqual(airplane_delay(1000.0, 20.0, 1003.5), 16.5)
+        self.assertEqual(airplane_delay(1000.0, 20.0, 1025.0), 0.0)
+
+    def test_check_quiet_when_the_map_is_up_either_side(self):
+        self.assertIsNone(airplane_check(1000.0, 1024.0, self.MARKS))
+
+    def test_check_warns_with_a_better_airplane_at(self):
+        for wall in (1021.0, 1030.0):  # too close to the map appearing, or to the end of the hold
+            warning = airplane_check(1000.0, wall, self.MARKS)
+            self.assertIn("airplaneAt", warning)
+            self.assertIn("24.0", warning)  # map-ready 20 s after startWall, plus 4 s
+
+    def test_check_warns_without_marks_or_switch(self):
+        self.assertIn("by eye", airplane_check(1000.0, 1024.0, []))
+        self.assertIn("never came on", airplane_check(1000.0, None, self.MARKS))
+
+    def test_cue_switches_on_at_its_time_then_off(self):
+        runner = FakeRunner()
+        cue = AirplaneCue(runner, "S", 0.05)
+        start = time.time()
+        cue.start(start)
+        time.sleep(0.4)
+        cue.cancel()
+        cue.off()
+        self.assertEqual(runner.cmds, [airplane_cmd("S", True), airplane_cmd("S", False)])
+        self.assertGreaterEqual(cue.wall, start + 0.05)
+
+    def test_cue_past_the_end_of_the_take_only_switches_off(self):
+        runner = FakeRunner()
+        cue = AirplaneCue(runner, "S", 30)
+        cue.start(time.time())
+        cue.cancel()
+        cue.off()
+        self.assertEqual(runner.cmds, [airplane_cmd("S", False)])
+        self.assertIsNone(cue.wall)
+
+    def test_cue_that_failed_reports_no_switch(self):
+        runner = FakeRunner(effect=lambda cmd, out: 1)
+        cue = AirplaneCue(runner, "S", 0)
+        cue.start(time.time())
+        time.sleep(0.3)
+        cue.cancel()
+        self.assertIsNone(cue.wall)
 
 
 class RecordHelperTests(unittest.TestCase):
@@ -294,11 +365,33 @@ class RecordHelperTests(unittest.TestCase):
         self.assertEqual(paper["FILM_PAPER_POINTS"], paper_points_env(POINTS))
 
     def test_groups(self):
+        # the Android team take starts first, so it is waiting in the room before the iPhone places its symbol
         self.assertEqual(plan_groups(["ios-night", "android-team", "ios-team", "ios-account"], android=True),
-                         [[("ios-night", True)], [("ios-team", True), ("android-team", True)],
+                         [[("ios-night", True)], [("android-team", True), ("ios-team", True)],
                           [("ios-account", True), ("android-team", False)]])
         self.assertEqual(plan_groups(["ios-team", "ios-account"], android=False),
                          [[("ios-team", True)], [("ios-account", True)]])
+
+    def test_android_args(self):
+        # both takes import the GeoPDF: with it active, a GPS fix off the sheet can't move the team camera
+        self.assertEqual(android_args("android-signal", "3:X"),
+                         {"filmOutput": "files/film-capture", "filmRecording": "android-signal",
+                          "filmGeoPdf": "files/film-fixtures/USGS_SF_North.pdf"})
+        self.assertEqual(android_args("android-team", "3:X"),
+                         {"filmOutput": "files/film-capture", "filmRecording": "android-team",
+                          "filmGeoPdf": "files/film-fixtures/USGS_SF_North.pdf", "teamCode": "3:X"})
+        self.assertEqual(android_args("android-team", "3:X", companion=True)["filmCompanion"], "true")
+
+    def test_shots_name_real_harness_tests(self):
+        root = HERE.parents[1]
+        harness = {"ios": (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text(),
+                   "android": (root / "android/app/src/androidTest/java/com/tacmap/film"
+                               / "FilmCaptureTest.kt").read_text()}
+        shots = json.loads((HERE / "shots.json").read_text())
+        for rec, r in shots["recordings"].items():
+            decl = ("func " if r["device"] == "ios" else "fun ") + r["test"] + "()"
+            self.assertIn(decl, harness[r["device"]], f"{rec}: no {decl} in the {r['device']} harness")
+        self.assertGreater(shots["recordings"]["android-signal"]["airplaneAt"], 0)
 
     def test_clock(self):
         self.assertEqual(parse_device_time("1700000003500000000\n"), 1700000003.5)
@@ -430,6 +523,17 @@ class BackupValidationTests(unittest.TestCase):
         self.assertTrue(ios_backup_valid(self.d / "backup/ios-data"))
         self.assertFalse((self.d / "backup/ios-data.partial").exists())
 
+    def test_backup_for_a_fresh_install_leaves_android_alone(self):
+        # the takes run the separate com.tacmap.film app, so the owner's com.tacmap needs no backup for them
+        def rsync(cmd, out):
+            Path(cmd[-1], "Library").mkdir(parents=True)
+            return 0
+        runner = FakeRunner(rsync)
+        backup(runner, self.args(ios="UDID", android="S"), include_android=False)
+        self.assertEqual(runner.cmds, [["xcrun", "simctl", "get_app_container", "UDID", "com.tacticalmaps.app", "data"],
+                                       ios_backup_cmd("/container", self.d / "backup/ios-data.partial")])
+        self.assertFalse((self.d / "backup/android-data.tar").exists())
+
     def test_restore_refuses_invalid_backup_before_wiping(self):
         (self.d / "backup").mkdir()
         (self.d / "backup/android-data.tar").write_bytes(b"error: closed\n")
@@ -528,11 +632,41 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("kept", out)
         self.assertIn("+ xcrun simctl uninstall UDID com.tacticalmaps.app", out)
 
-    def test_android_fresh_install_needs_consent(self):
-        p = self.dry("--ios-udid", "UDID", "--android-serial", "S", "--fresh-install", check=False)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("Keystore", p.stderr)
-        self.assertEqual(p.stdout, "")
+    def test_android_fresh_install_only_touches_the_film_app(self):
+        out = self.dry("--ios-udid", "UDID", "--android-serial", "S", "--fresh-install",
+                       "--only", "ios-night", "android-signal").stdout
+        self.assertInOrder(out, "+ cd android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest "
+                                "-PtacmapFilmCapture=true",
+                           "ios-data.partial",  # the iPhone's data is still backed up first
+                           "+ adb -s S uninstall com.tacmap.film\n",
+                           "+ adb -s S install -r android/app/build/outputs/apk/debug/app-debug.apk")
+        for owner in ("uninstall com.tacmap\n", "run-as com.tacmap ", "android-data.tar", "force-stop com.tacmap"):
+            self.assertNotIn(owner, out)
+
+    def test_android_signal(self):
+        out = self.dry("--android-serial", "S", "--only", "android-signal").stdout
+        self.assertInOrder(out,
+                           "+ cd android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest "
+                           "-PtacmapFilmCapture=true",
+                           "+ adb -s S install -r android/app/build/outputs/apk/androidTest/debug/",
+                           "+ adb -s S shell -T run-as com.tacmap.film sh -c ",
+                           f"cat > files/film-fixtures/USGS_SF_North.pdf'\"'\"'' < {self.d}/fx/USGS_SF_North.pdf",
+                           "+ adb -s S shell run-as com.tacmap.film rm -f files/film-capture/android-signal.taps.json",
+                           "+ adb -s S shell date +%s%N",
+                           "screenrecord --bit-rate 12000000 --time-limit 180 "
+                           "/data/local/tmp/film-android-signal.mp4 &",
+                           "startWall + 20 s",
+                           "+ adb -s S shell cmd connectivity airplane-mode enable",
+                           "-e class 'com.tacmap.film.FilmCaptureTest#filmSignal' "
+                           "-e filmGeoPdf files/film-fixtures/USGS_SF_North.pdf -e filmOutput files/film-capture "
+                           "-e filmRecording android-signal "
+                           "com.tacmap.film.test/androidx.test.runner.AndroidJUnitRunner",
+                           "+ adb -s S shell pkill -INT screenrecord",
+                           "+ adb -s S shell cmd connectivity airplane-mode disable",
+                           "+ adb -s S pull /data/local/tmp/film-android-signal.mp4",
+                           "+ adb -s S exec-out run-as com.tacmap.film cat files/film-capture/android-signal.taps.json")
+        self.assertNotIn("reverse", out)
+        self.assertNotIn("uninstall", out)
 
     def test_restore(self):
         (self.d / "backup/ios-data/Library").mkdir(parents=True)
@@ -583,14 +717,31 @@ class DryRunTests(unittest.TestCase):
         out = self.dry("--ios-udid", "UDID", "--android-serial", "S",
                        "--only", "ios-team", "android-team", "ios-account").stdout
         team, account = out.split("# ios-account\n")
-        self.assertIn("recordVideo", team)
-        self.assertIn("screenrecord", team)
         self.assertIn("+ adb -s S shell date +%s%N", team)
         self.assertIn("teamCode '<room code>'", team)
+        # Android first: recorder, then its test, so it waits in the room before the iPhone adds the symbol
+        self.assertInOrder(team, "screenrecord", "recordVideo", "#filmTeamAndroid", "20 s head start",
+                           "testFilmTeamIOS")
+        self.assertNotIn("head start", account)
+        self.assertNotIn("airplane-mode", out)
+        self.assertNotIn("filmCompanion", team)
         self.assertIn("recordVideo", account)
         self.assertNotIn("screenrecord", account)
-        self.assertIn("am instrument", account)
-        self.assertInOrder(out, "./gradlew :app:assembleDebug", "+ adb -s S install -r")
+        self.assertInOrder(account, "am instrument", "-e filmCompanion true")
+        self.assertInOrder(out, "./gradlew :app:assembleDebug", "+ adb -s S install -r",
+                           f"< {self.d}/fx/USGS_SF_North.pdf", "+ adb -s S reverse tcp:8794 tcp:8794",
+                           "# android-team")
+
+    def test_android_takes_need_the_geopdf(self):
+        # not a dry run: the missing fixture stops it before any command
+        for rec in ("android-signal", "android-team"):
+            p = subprocess.run([sys.executable, str(HERE / "record.py"), "--android-serial", "S", "--only", rec,
+                                "--raw", str(self.d / "raw"), "--fixtures", str(self.d / "fx"),
+                                "--room", str(self.d / "room.private"), "--shots", str(self.d / "shots.json")],
+                               capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(f"{self.d}/fx/USGS_SF_North.pdf", p.stderr)
+            self.assertEqual(p.stdout, "")
 
     def test_unknown_recording(self):
         p = self.dry("--ios-udid", "UDID", "--only", "ios-nope", check=False)

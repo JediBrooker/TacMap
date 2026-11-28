@@ -2,8 +2,8 @@
   "recordings": {
     "android-signal": {
       "device": "android",
-      "test": "testFilmSignal",
-      "airplaneAt": 0.0,
+      "test": "filmSignal",
+      "airplaneAt": 20.0,
       "tapOffset": 0.0
     },
     "ios-offline": {
@@ -38,7 +38,7 @@
     },
     "android-team": {
       "device": "android",
-      "test": "testFilmTeam",
+      "test": "filmTeamAndroid",
       "airplaneAt": 0.0,
       "tapOffset": 0.0
     },

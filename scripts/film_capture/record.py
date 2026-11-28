@@ -7,12 +7,16 @@
 
 Per take: start the screen recorder, run the harness test, stop the recorder
 with SIGINT, then write <raw>/<rec>.mp4, <rec>.rec.json and <rec>.taps.json in
-the shape trim.py reads. ios-team and android-team are recorded together; for
-ios-account the Android team test runs unrecorded so the room has a member.
-startWall is host time: iOS when simctl says recording started, Android when
-screenrecord is launched. Android taps are moved from the device clock to the
-host clock with the delta measured by `adb shell date +%s%N`.
+the shape trim.py reads. ios-team and android-team are recorded together, the
+Android take started first; for ios-account the Android team test runs
+unrecorded so the room has a member. During android-signal the emulator goes
+into airplane mode at airplaneAt s after startWall, and comes out of it after
+the take. startWall is host time: iOS when simctl says recording started,
+Android when screenrecord is launched. Android taps are moved from the device
+clock to the host clock with the delta measured by `adb shell date +%s%N`.
 
+Android takes run a separate debug build, com.tacmap.film (-PtacmapFilmCapture),
+so the owner's com.tacmap is never installed over, uninstalled or run.
 --backup, --fresh-install and --restore look after the existing app data.
 --dry-run prints the command sequence and touches nothing.
 """
@@ -43,25 +47,32 @@ IOS_DERIVED = "ios/build/simulator"  # same as ios/scripts/install_simulator.sh
 IOS_APP = f"{IOS_DERIVED}/Build/Products/Debug-iphonesimulator/TacticalMaps.app"
 # names the container it sits in: restoring the old one over a fresh install would point at the old UUID
 IOS_CONTAINER_METADATA = ".com.apple.mobile_container_manager.metadata.plist"
-ANDROID_PACKAGE = "com.tacmap"
+ANDROID_PACKAGE = "com.tacmap"  # the owner's app: only --backup and --restore touch it
+# The takes' app: android/app/build.gradle.kts gives the debug build this id when built with the property.
+# Uninstalling it (and its Keystore key) leaves com.tacmap's data alone.
+ANDROID_FILM_PACKAGE = "com.tacmap.film"
+ANDROID_FILM_PROPERTY = "-PtacmapFilmCapture=true"
 ANDROID_TEST_CLASS = "com.tacmap.film.FilmCaptureTest"
-ANDROID_RUNNER = "com.tacmap.test/androidx.test.runner.AndroidJUnitRunner"
+ANDROID_RUNNER = f"{ANDROID_FILM_PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"
 ANDROID_APK = "android/app/build/outputs/apk/debug/app-debug.apk"
 ANDROID_TEST_APK = "android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 ANDROID_DATA = "files shared_prefs databases no_backup"
 ANDROID_TAPS_DIR = "files/film-capture"
+ANDROID_FIXTURES_DIR = "files/film-fixtures"
+SCREENRECORD_LIMIT = 180  # seconds; the most older Android versions accept. FilmCaptureTest keeps takes shorter.
+RELAY_PORT = 8794  # the pinned local relay (README.md, Relay and room)
 GEOPDF = "USGS_SF_North.pdf"
 PAPER_PDF = "USGS_SF_North_paper.pdf"
-TOGETHER = [("ios-team", "android-team")]
+# Android first, with a head start (it imports the GeoPDF and joins): its test is then waiting in the room
+# before the iPhone places the symbol, about 45-55 s after the iOS test starts.
+TOGETHER = [("android-team", "ios-team")]
+HEAD_START = 20  # seconds
 COMPANION = {"ios-account": "android-team"}  # unrecorded second member, so the room lists someone
 ROOM_TAKES = {"ios-team", "ios-account", "android-team"}
+AIRPLANE_TAKES = {"android-signal"}
 ROOM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # SyncCrypto.generateJoinCode
 ROOM_PLACEHOLDER = "<room code>"
 STARTED = re.compile(r"recording started", re.I)
-ANDROID_KEY_WARNING = (
-    "--fresh-install would uninstall com.tacmap on the Android emulator. Android deletes the app's "
-    "Keystore key on uninstall, so the tar backup cannot bring its encrypted mission data back. "
-    "Ask the owner first; re-run with --android-uninstall-ok only if they agree.")
 
 
 # ---- command builders --------------------------------------------------------
@@ -113,7 +124,8 @@ def ios_fresh_install_cmds(udid):
 
 
 def android_record_cmd(serial, remote):
-    return ["adb", "-s", serial, "shell", "screenrecord", "--bit-rate", "12000000", remote]
+    return ["adb", "-s", serial, "shell", "screenrecord", "--bit-rate", "12000000",
+            "--time-limit", str(SCREENRECORD_LIMIT), remote]
 
 
 def adb_instrument_cmd(serial, test, args):
@@ -131,14 +143,31 @@ def android_clock_cmd(serial):
     return ["adb", "-s", serial, "shell", "date", "+%s%N"]
 
 
+def airplane_cmd(serial, on):
+    """A real radio change: the emulator's own status bar shows the airplane icon (no demo mode)."""
+    return ["adb", "-s", serial, "shell", "cmd", "connectivity", "airplane-mode", "enable" if on else "disable"]
+
+
 def android_build_cmd():
-    return ["./gradlew", ":app:assembleDebug", ":app:assembleDebugAndroidTest"]
+    return ["./gradlew", ":app:assembleDebug", ":app:assembleDebugAndroidTest", ANDROID_FILM_PROPERTY]
 
 
 def android_install_cmds(serial, fresh):
-    first = [["adb", "-s", serial, "uninstall", ANDROID_PACKAGE]] if fresh else []
+    first = [["adb", "-s", serial, "uninstall", ANDROID_FILM_PACKAGE]] if fresh else []
     return first + [["adb", "-s", serial, "install", "-r", ANDROID_APK],
                     ["adb", "-s", serial, "install", "-r", ANDROID_TEST_APK]]
+
+
+def android_push_fixture_cmd(serial):
+    """Reads the GeoPDF on stdin into the film app's own files: the app can't read /data/local/tmp
+    (docs/DEBUG_HOOKS.md)."""
+    return ["adb", "-s", serial, "shell", "-T", "run-as", ANDROID_FILM_PACKAGE, "sh", "-c",
+            f"'mkdir -p {ANDROID_FIXTURES_DIR} && cat > {ANDROID_FIXTURES_DIR}/{GEOPDF}'"]
+
+
+def android_reverse_cmd(serial):
+    """The emulator's 127.0.0.1:8794 reaches the relay on the Mac."""
+    return ["adb", "-s", serial, "reverse", f"tcp:{RELAY_PORT}", f"tcp:{RELAY_PORT}"]
 
 
 def android_backup_cmd(serial):
@@ -176,10 +205,14 @@ def ios_extra_env(rec, shots, fixtures, room_file):
     return env
 
 
-def android_args(rec, team_code):
-    args = {"filmOutput": ANDROID_TAPS_DIR, "filmRecording": rec}
+def android_args(rec, team_code, companion=False):
+    """Instrumentation arguments; paths are relative to the film app's data directory. Every Android take
+    imports the GeoPDF: in the team take, with it active, a GPS fix off the sheet leaves the camera alone."""
+    args = {"filmOutput": ANDROID_TAPS_DIR, "filmRecording": rec, "filmGeoPdf": f"{ANDROID_FIXTURES_DIR}/{GEOPDF}"}
     if rec in ROOM_TAKES:
         args["teamCode"] = team_code
+    if companion:
+        args["filmCompanion"] = "true"  # stays in the room for a while instead of waiting for a symbol
     return args
 
 
@@ -217,7 +250,28 @@ def clock_delta(host_before, device_seconds, host_after):
 
 
 def convert_taps(taps, delta):
+    """Taps or marks, from the device clock to the host clock."""
     return [{**t, "wall": round(t["wall"] - delta, 6)} for t in taps]
+
+
+def airplane_delay(start_wall, airplane_at, now):
+    """Seconds from now until airplane_at s after start_wall; 0 once that moment has passed."""
+    return max(0.0, start_wall + airplane_at - now)
+
+
+def airplane_check(start_wall, airplane_wall, marks):
+    """A warning unless airplane mode came on with the map up for 2 s before and 4 s after (host-clock
+    marks map-ready and hold-end from FilmCaptureTest.filmSignal); None when the take is fine."""
+    if airplane_wall is None:
+        return "airplane mode never came on: airplaneAt is past the end of the take, or the adb command failed"
+    at = {m["name"]: m["wall"] for m in marks}
+    if "map-ready" not in at or "hold-end" not in at:
+        return "no map-ready/hold-end marks in the tap log: check the airplane icon in the recording by eye"
+    if at["map-ready"] + 2 <= airplane_wall <= at["hold-end"] - 4:
+        return None
+    return (f"airplane mode came on {airplane_wall - at['map-ready']:+.1f} s from map-ready (want +2 to "
+            f"+{at['hold-end'] - at['map-ready'] - 4:.0f}): set shots.json airplaneAt to about "
+            f"{at['map-ready'] - start_wall + 4:.1f} and retake")
 
 
 def recording_started(line):
@@ -348,13 +402,47 @@ class IOSRecorder:
                 print(f"warning: the harness wrote no {self.rec}.taps.json", file=sys.stderr)
 
 
+class AirplaneCue:
+    """Airplane mode on at `at` s after startWall, from a timer while the test runs; off after the take."""
+
+    def __init__(self, runner, serial, at):
+        self.runner, self.serial, self.at = runner, serial, at
+        self.wall, self.timer = None, None  # wall: host time the enable command went out, if it worked
+
+    def start(self, start_wall):
+        self.runner.note(f"at startWall + {self.at:g} s, while the test runs:")
+        if self.runner.dry:
+            self.runner.show(airplane_cmd(self.serial, True))
+            return
+        self.timer = threading.Timer(airplane_delay(start_wall, self.at, time.time()), self._on)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def _on(self):
+        wall = time.time()
+        if self.runner.run(airplane_cmd(self.serial, True), check=False).returncode == 0:
+            self.wall = wall
+        else:
+            print("warning: airplane mode did not come on (see the adb output above)", file=sys.stderr)
+
+    def cancel(self):
+        """Before the recorder stops: a cue that hasn't fired by the end of the test no longer fires."""
+        if self.timer:
+            self.timer.cancel()
+            self.timer.join()
+
+    def off(self):
+        self.runner.run(airplane_cmd(self.serial, False), check=False)
+
+
 class AndroidRecorder:
-    def __init__(self, runner, serial, rec, raw):
+    def __init__(self, runner, serial, rec, raw, airplane_at=None):
         self.runner, self.serial, self.rec, self.raw = runner, serial, rec, raw
         self.remote = f"/data/local/tmp/film-{rec}.mp4"
+        self.cue = AirplaneCue(runner, serial, airplane_at) if airplane_at is not None else None
 
     def start(self):
-        self.runner.run(["adb", "-s", self.serial, "shell", "run-as", ANDROID_PACKAGE, "rm", "-f",
+        self.runner.run(["adb", "-s", self.serial, "shell", "run-as", ANDROID_FILM_PACKAGE, "rm", "-f",
                          f"{ANDROID_TAPS_DIR}/{self.rec}.taps.json"], check=False)
         clock = android_clock_cmd(self.serial)
         self.runner.show(clock)
@@ -369,30 +457,46 @@ class AndroidRecorder:
         if not self.runner.dry:
             self.start_wall = time.time()
             self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.cue:
+            self.cue.start(0.0 if self.runner.dry else self.start_wall)
 
     def stop(self):
-        self.runner.run(android_stop_cmd(self.serial), check=False)
-        self.runner.note(f"{self.rec}: wait for screenrecord to exit before pulling")
-        if not self.runner.dry:
-            self.proc.wait(timeout=60)
+        if self.cue:
+            self.cue.cancel()
+        try:
+            self.runner.run(android_stop_cmd(self.serial), check=False)
+            self.runner.note(f"{self.rec}: wait for screenrecord to exit before pulling")
+            if not self.runner.dry:
+                self.proc.wait(timeout=60)
+        finally:
+            if self.cue:
+                self.cue.off()  # after the recorder stops, so the clip never shows the radio coming back
 
     def finish(self):
         local = self.raw / f"{self.rec}.mp4"
         self.runner.run(["adb", "-s", self.serial, "pull", self.remote, str(local)])
         self.runner.run(["adb", "-s", self.serial, "shell", "rm", "-f", self.remote], check=False)
-        taps_cmd = ["adb", "-s", self.serial, "exec-out", "run-as", ANDROID_PACKAGE, "cat",
+        taps_cmd = ["adb", "-s", self.serial, "exec-out", "run-as", ANDROID_FILM_PACKAGE, "cat",
                     f"{ANDROID_TAPS_DIR}/{self.rec}.taps.json"]
         text = self.runner.capture(taps_cmd, "")
         self.runner.note(f"write {self.raw / self.rec}.taps.json (device clock -> host clock) and .rec.json")
         if self.runner.dry:
             return
+        marks = []
         if text:
-            taps = json.loads(text)["taps"]
+            log = json.loads(text)
+            marks = convert_taps(log.get("marks", []), self.delta)
             (self.raw / f"{self.rec}.taps.json").write_text(
-                json.dumps({"taps": convert_taps(taps, self.delta)}, indent=2) + "\n")
+                json.dumps({"taps": convert_taps(log["taps"], self.delta), "marks": marks}, indent=2) + "\n")
         else:
             print(f"warning: no {ANDROID_TAPS_DIR}/{self.rec}.taps.json on the device", file=sys.stderr)
-        write_rec_json(self.raw, self.rec, self.start_wall, "android", clockDelta=round(self.delta, 3))
+        extra = {"clockDelta": round(self.delta, 3)}
+        if self.cue:
+            extra["airplaneWall"] = round(self.cue.wall, 3) if self.cue.wall else None
+            warning = airplane_check(self.start_wall, self.cue.wall, marks)
+            if warning:
+                print(f"warning: {self.rec}: {warning}", file=sys.stderr)
+        write_rec_json(self.raw, self.rec, self.start_wall, "android", **extra)
 
 
 def start_test(runner, args, shots, rec, recorded, team_code):
@@ -402,7 +506,7 @@ def start_test(runner, args, shots, rec, recorded, team_code):
         cmd = xcodebuild_cmd(r["test"], args.ios_udid, args.raw, rec, env)
         log = args.raw / f"{rec}.xcodebuild.log"
     else:
-        cmd = adb_instrument_cmd(args.android_serial, r["test"], android_args(rec, team_code))
+        cmd = adb_instrument_cmd(args.android_serial, r["test"], android_args(rec, team_code, companion=not recorded))
         log = args.raw / f"{rec}{'' if recorded else '.companion'}.instrument.log"
     runner.show(cmd, suffix=f" > {log}")
     if runner.dry:
@@ -417,9 +521,10 @@ def record_group(runner, args, shots, group, team_code):
     for rec, recorded in group:
         runner.note(rec if recorded else f"{rec}: runs unrecorded, as the second member of the room")
         if recorded:
-            device = shots["recordings"][rec]["device"]
-            recorder = (IOSRecorder(runner, args.ios_udid, rec, args.raw) if device == "ios"
-                        else AndroidRecorder(runner, args.android_serial, rec, args.raw))
+            r = shots["recordings"][rec]
+            recorder = (IOSRecorder(runner, args.ios_udid, rec, args.raw) if r["device"] == "ios"
+                        else AndroidRecorder(runner, args.android_serial, rec, args.raw,
+                                             airplane_at=r["airplaneAt"] if rec in AIRPLANE_TAKES else None))
             if not runner.dry:
                 for stale in (f"{rec}.rec.json", f"{rec}.taps.json"):
                     (args.raw / stale).unlink(missing_ok=True)
@@ -429,7 +534,15 @@ def record_group(runner, args, shots, group, team_code):
     try:
         if len(group) > 1:
             runner.note("these tests run at the same time:")
-        running = [start_test(runner, args, shots, rec, recorded, team_code) for rec, recorded in group]
+        paired = any({r for r, _ in group} == set(p) for p in TOGETHER)
+        running = []
+        for i, (rec, recorded) in enumerate(group):
+            if i == 1 and paired:
+                runner.note(f"give {group[0][0]} a {HEAD_START} s head start, so it is in the room when {rec} "
+                            "adds the symbol")
+                if not runner.dry:
+                    time.sleep(HEAD_START)
+            running.append(start_test(runner, args, shots, rec, recorded, team_code))
         for item in running:
             if item is None:
                 continue
@@ -460,9 +573,11 @@ def _clear_partial(runner, tmp):
             tmp.unlink()
 
 
-def backup(runner, args):
+def backup(runner, args, include_android=True):
     """Copies the existing app data once. It goes to a .partial name and is renamed into place only after it
-    validates. A valid backup is kept and never overwritten; an invalid one stops the run before anything changes."""
+    validates. A valid backup is kept and never overwritten; an invalid one stops the run before anything changes.
+    Android is the owner's com.tacmap, which the takes never touch (they run com.tacmap.film), so a fresh install
+    leaves it out; --backup still takes it."""
     if args.ios_udid:
         dest = args.backup_dir / "ios-data"
         if dest.exists():
@@ -486,7 +601,7 @@ def backup(runner, args):
                         sys.exit(f"iOS backup failed (rsync exit {result.returncode}, or nothing copied). "
                                  f"Nothing was changed; {tmp} is left for a look.")
                     tmp.rename(dest)
-    if args.android_serial:
+    if args.android_serial and include_android:
         dest = args.backup_dir / "android-data.tar"
         if dest.exists():
             if not tar_entries(dest):
@@ -571,7 +686,8 @@ def preflight(args, shots, groups):
     if args.dry_run:
         return
     need = []
-    if takes & {"ios-offline", "ios-symbols", "ios-night"}:
+    android = any(shots["recordings"][r]["device"] == "android" for r in takes)
+    if takes & {"ios-offline", "ios-symbols", "ios-night"} or android:
         need.append(args.fixtures / GEOPDF)
     if "ios-paper" in takes:
         need.append(args.fixtures / PAPER_PDF)
@@ -589,8 +705,8 @@ def main(argv=None):
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
     ap.add_argument("--fresh-install", action="store_true",
-                    help="back up (once), uninstall and install before recording")
-    ap.add_argument("--android-uninstall-ok", action="store_true", help="the owner agreed to uninstall the Android app")
+                    help="back up the iOS data (once), uninstall and install before recording "
+                         "(Android: only the separate com.tacmap.film)")
     ap.add_argument("--backup", action="store_true", help="back up the app data and stop")
     ap.add_argument("--restore", action="store_true", help="put the backed-up app data back and stop")
     ap.add_argument("--new-room", action="store_true", help="write a fresh room code to --room")
@@ -621,9 +737,6 @@ def main(argv=None):
     if args.backup:
         backup(runner, args)
         return 0
-    if args.fresh_install and args.android_serial and not args.android_uninstall_ok:
-        sys.exit(ANDROID_KEY_WARNING)
-
     shots = json.loads(args.shots.read_text())
     chosen = selection(ap, args, shots)
     groups = plan_groups(chosen, android=bool(args.android_serial))
@@ -646,13 +759,16 @@ def main(argv=None):
     if android:
         runner.run(android_build_cmd(), cwd=ROOT / "android")
     if args.fresh_install:
-        backup(runner, args)
+        backup(runner, args, include_android=False)
     if ios and args.fresh_install:
         for cmd in ios_fresh_install_cmds(args.ios_udid):
             runner.run(cmd)
     if android:
         for cmd in android_install_cmds(args.android_serial, fresh=args.fresh_install):
-            runner.run(cmd)
+            runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
+        runner.run(android_push_fixture_cmd(args.android_serial), stdin_path=args.fixtures / GEOPDF)
+        if any(r in ROOM_TAKES and shots["recordings"][r]["device"] == "android" for r, _ in takes):
+            runner.run(android_reverse_cmd(args.android_serial))
 
     failed = []
     try:
