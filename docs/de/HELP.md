@@ -2,6 +2,10 @@
 
 [English](/support) · [Datenschutz](/de/privacy) · [TacMap](/de)
 
+## Neu in 3.1.4
+
+**Kompasseinheiten.** Öffne das Kartenmenü und **Einstellungen, Datenschutz und OPSEC**. Unter **Kompasseinheiten** wählst du **Strich (6400)** oder **Grad (360°)**. Die eine Einstellung gilt gemeinsam für Kompass, Peilung im Messwerkzeug und den Gitter-magnetischen Winkel (G-M), sodass alle drei übereinstimmen. Standard ist Strich. Ein Tipp auf den G-M-Winkel in der Kopfzeile schaltet dieselbe Einstellung um. Hattest du den G-M-Winkel in einer früheren Version auf Grad gestellt, zeigt die ganze App jetzt Grad. Erfordert 3.1.4 oder neuer.
+
 ## Sprache ändern
 
 Öffne das Kartenmenü und **Einstellungen, Datenschutz und OPSEC**. Unter **Sprache** stehen **Deutsch**, **English** und **Gerätesprache** zur Auswahl. Die Wahl bleibt nach einem Neustart erhalten. Nicht unterstützte Gerätesprachen verwenden Englisch. Eigene Namen, Notizen, Nachrichten sowie Ortsnamen und Kartenbeschriftungen externer Anbieter werden nicht übersetzt.
