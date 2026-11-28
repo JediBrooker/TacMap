@@ -1,5 +1,5 @@
 import type {StageLayout} from './layout';
-import type {Side} from './types';
+import type {PushIn, Side} from './types';
 
 export interface Pose {
   /** Phone centre in frame px. */
@@ -90,4 +90,43 @@ export function phonePose(
     if (frame > start) pose = mix(pose, edgeOn(side, toSide, layout, 90), easeInBack(Math.min(1, (frame - start) / TURN_FRAMES)));
   }
   return pose;
+}
+
+/** Frames each way of a push-in's ease. */
+export const PUSH_FRAMES = 18;
+const MAX_PUSH_SCALE = 2.4;
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+
+/**
+ * Zoom of the screen video toward a rect (0..1 of the screen), about the rect's centre. Eases in over
+ * PUSH_FRAMES from `at` seconds, holds `hold` seconds, eases back. The phone frame is not affected.
+ */
+export function pushIn(frame: number, fps: number, pushIns: PushIn[]): {scale: number; originX: number; originY: number} {
+  for (const p of pushIns) {
+    const start = p.at * fps;
+    const holdEnd = start + PUSH_FRAMES + p.hold * fps;
+    const end = holdEnd + PUSH_FRAMES;
+    if (frame < start || frame > end) continue;
+    const [x, y, w, h] = p.rect;
+    const target = Math.min(MAX_PUSH_SCALE, 0.8 / Math.max(w, h));
+    const t = frame < start + PUSH_FRAMES ? (frame - start) / PUSH_FRAMES
+      : frame <= holdEnd ? 1 : 1 - (frame - holdEnd) / PUSH_FRAMES;
+    const e = easeInOutCubic(t);
+    return {scale: (1 - e) + e * target, originX: x + w / 2, originY: y + h / 2};
+  }
+  return {scale: 1, originX: 0.5, originY: 0.5};
+}
+
+/** Frames either side of a cut over which the phone kicks. */
+export const KICK_FRAMES = 4;
+
+/** A quick rotateY flick and dip in scale around each cut, so a cut inside a clip reads as a phone move. */
+export function cutKick(frame: number, fps: number, cuts: number[]): {rotateY: number; scale: number} {
+  for (const c of cuts) {
+    const d = frame - c * fps;
+    if (Math.abs(d) >= KICK_FRAMES) continue;
+    const w = (1 + Math.cos((Math.PI * d) / KICK_FRAMES)) / 2;
+    return {rotateY: -6 * Math.sin((Math.PI * d) / KICK_FRAMES), scale: 1 - 0.03 * w};
+  }
+  return {rotateY: 0, scale: 1};
 }

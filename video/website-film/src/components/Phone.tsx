@@ -2,7 +2,9 @@ import React from 'react';
 import {AbsoluteFill, OffthreadVideo, staticFile} from 'remotion';
 import {screenRectFor} from '../lib/layout';
 import type {Pose} from '../lib/motion';
-import type {ClipEntry} from '../lib/types';
+import {pushIn} from '../lib/motion';
+import type {ClipEntry, PushIn} from '../lib/types';
+import {TapCircles} from './TapCircles';
 
 /** Camera distance for the 3D turn and tilt; the camera looks at the centre of the frame. */
 const PERSPECTIVE_PX = 2200;
@@ -17,9 +19,12 @@ const SIDES_FULL_DEG = 30;
  * highlight sweeps with rotateY, a soft drop shadow and a little thickness that shows when it turns
  * edge-on. The screen plays `clip` at the clip's own aspect. `height` is the phone's outer height.
  */
-export const Phone: React.FC<{clip: ClipEntry; height: number; pose: Pose; opacity?: number}> = ({
-  clip, height, pose, opacity = 1,
+export const Phone: React.FC<{
+  clip: ClipEntry; height: number; pose: Pose; opacity?: number; frame?: number; fps?: number; pushIns?: PushIn[];
+}> = ({
+  clip, height, pose, opacity = 1, frame = 0, fps = 30, pushIns = [],
 }) => {
+  const push = pushIn(frame, fps, pushIns);
   const r = screenRectFor(clip.size, height);
   const outerW = r.width + 2 * r.bezel;
   const outerH = r.height + 2 * r.bezel;
@@ -68,11 +73,18 @@ export const Phone: React.FC<{clip: ClipEntry; height: number; pose: Pose; opaci
             borderRadius: outerR - rim, background: BEZEL,
           }}>
             <div style={{width: r.width, height: r.height, borderRadius: r.radius, overflow: 'hidden', position: 'relative'}}>
-              <OffthreadVideo
-                src={staticFile(clip.file)}
-                muted
-                style={{display: 'block', width: '100%', height: '100%', objectFit: 'cover'}}
-              />
+              {/* Zoom layer: the push-in scales video and tap rings together; the phone frame stays put. */}
+              <div style={{
+                position: 'absolute', inset: 0, transformOrigin: `${push.originX * 100}% ${push.originY * 100}%`,
+                transform: `scale(${push.scale})`,
+              }}>
+                <OffthreadVideo
+                  src={staticFile(clip.file)}
+                  muted
+                  style={{display: 'block', width: '100%', height: '100%', objectFit: 'cover'}}
+                />
+                <TapCircles taps={clip.taps} frame={frame} fps={fps} diameter={r.width * 0.16} counterScale={push.scale} />
+              </div>
             </div>
           </div>
         </div>

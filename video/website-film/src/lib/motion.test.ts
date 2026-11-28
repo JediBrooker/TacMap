@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {layoutFor} from './layout';
-import {phonePose} from './motion';
+import {cutKick, phonePose, pushIn} from './motion';
 
 const L = layoutFor('wide');
 
@@ -25,4 +25,16 @@ test('outgoing and incoming phones meet at the same place', () => {
   expect(out.x).toBeCloseTo(inc.x, 0);
   expect(out.y).toBeCloseTo(inc.y, 0);
   expect(out.scale).toBeCloseTo(inc.scale, 2);
+});
+
+test('push-in reaches target and returns', () => {
+  const p = [{at: 1, hold: 1, rect: [0.35, 0.05, 0.3, 0.1] as [number, number, number, number]}];
+  expect(pushIn(29, 30, p).scale).toBe(1);
+  expect(pushIn(30 + 18, 30, p)).toMatchObject({scale: 2.4, originX: 0.5, originY: 0.1});
+  expect(pushIn(30 + 18 + 30 + 18, 30, p).scale).toBe(1);
+});
+
+test('kick only around cuts', () => {
+  expect(cutKick(60, 30, [2])).not.toEqual({rotateY: 0, scale: 1});
+  expect(cutKick(50, 30, [2])).toEqual({rotateY: 0, scale: 1});
 });
