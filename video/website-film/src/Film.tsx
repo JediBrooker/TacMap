@@ -34,7 +34,7 @@ const LoopSeam: React.FC = () => {
 
 /**
  * The soundtrack. The film still reads fine muted, this just sits under it. The offset is into the
- * committed excerpt, picked so the track's phrase starts (16 s, 32 s...) land on the shot cuts.
+ * committed excerpt, picked so the 16 s phrase start lands on a shot cut. The other phrase starts don't line up with cuts.
  */
 const Soundtrack: React.FC = () => {
   const {fps, durationInFrames} = useVideoConfig();

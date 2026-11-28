@@ -26,6 +26,11 @@ final class FilmCaptureTests: XCTestCase {
         guard let out = env["FILM_OUTPUT"], !out.isEmpty else {
             throw XCTSkip("Film capture only: record.py sets FILM_OUTPUT and FILM_RECORDING (scripts/film_capture/README.md)")
         }
+        // backstop for record.py's own check: a film take must never run on anything but the film sim
+        let simName = env["SIMULATOR_DEVICE_NAME"]
+        guard simName == "TacMap Film" else {
+            throw FilmError("Film takes run only on the simulator named \"TacMap Film\", not \(simName ?? "an unknown device")")
+        }
         output = URL(fileURLWithPath: out)
         recording = try XCTUnwrap(env["FILM_RECORDING"], "FILM_RECORDING names the take, e.g. ios-night")
         continueAfterFailure = false

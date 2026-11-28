@@ -33,6 +33,10 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
       if (clipEntries.length !== 2 || ios !== 1 || android !== 1) {
         throw new TimelineError(`shot "${spec.id}" needs one ios and one android clip`);
       }
+      // TeamShot never reads pushIns, so one here would silently do nothing
+      if (spec.pushIns.length > 0) {
+        throw new TimelineError(`shot "${spec.id}" is a team shot, which ignores pushIns`);
+      }
     }
 
     const shotSeconds = spec.beats * secondsPerBeat;

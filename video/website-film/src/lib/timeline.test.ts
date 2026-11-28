@@ -59,6 +59,10 @@ describe('buildTimeline', () => {
     .toThrow('film is 60.0 s; must be 45–55 s'));
   test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'night')))
     .toThrow('no caption for shot "night"'));
+  test('team shot refuses pushIns, it would ignore them', () => {
+    const bad: Storyboard = {...sb, shots: sb.shots.map(s => (s.id === 'team' ? {...s, pushIns: [{at: 1, hold: 1, rect: [0, 0, 1, 1] as [number, number, number, number]}]} : s))};
+    expect(() => buildTimeline(bad, manifest10s, en)).toThrow('shot "team" is a team shot, which ignores pushIns');
+  });
   test('team shot needs one ios and one android clip', () => expect(() =>
     buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team" needs one ios and one android clip'));
 });
