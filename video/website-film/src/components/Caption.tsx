@@ -1,24 +1,15 @@
-import React, {useEffect, useState} from 'react';
-import {cancelRender, continueRender, delayRender, useCurrentFrame} from 'remotion';
+import React from 'react';
+import {useCurrentFrame} from 'remotion';
 import '@fontsource/inter/600.css';
 import {letterStyle} from '../lib/caption';
 import type {CaptionBox} from '../lib/layout';
-
-const FONT = '600 64px Inter';
-
-/** Holds rendering until Inter 600 is loaded, so no frame is drawn in a fallback font. */
-function useInterReady() {
-  const [handle] = useState(() => delayRender('Loading Inter 600'));
-  useEffect(() => {
-    document.fonts.load(FONT).then(() => document.fonts.ready).then(() => continueRender(handle), cancelRender);
-  }, [handle]);
-}
+import {useFontReady} from './useFontReady';
 
 /** One caption line: letters ripple in from `inFrame` and out from `outFrame` (frames of the current sequence). */
 export const Caption: React.FC<{
   text: string; box: CaptionBox; inFrame: number; outFrame: number; mirrored?: boolean; canvasWidth: number;
 }> = ({text, box, inFrame, outFrame, mirrored = false, canvasWidth}) => {
-  useInterReady();
+  useFontReady('600 64px Inter');
   const frame = useCurrentFrame();
   const left = mirrored ? canvasWidth - box.x - box.width : box.x;
   return (

@@ -1,8 +1,11 @@
 import React from 'react';
-import {AbsoluteFill, Sequence} from 'remotion';
+import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig} from 'remotion';
+import {EndCard} from './components/EndCard';
 import {Shot} from './components/Shot';
-import {Stage} from './components/Stage';
+import {Stage, VOID} from './components/Stage';
+import {TeamShot} from './components/TeamShot';
 import type {LayoutKind} from './lib/layout';
+import {loopSeamOpacity} from './lib/motion';
 import type {TimelineShot, Timeline} from './lib/types';
 
 export type Layout = LayoutKind;
@@ -12,25 +15,29 @@ export type FilmProps = {
   timeline?: Timeline;
 };
 
-// Stand-in for the team shot and end card until they are built (Task 6).
-const LabelledBox: React.FC<{shot: TimelineShot}> = ({shot}) => (
-  <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center'}}>
-    <div style={{
-      border: '2px solid #E7EDEC', color: '#E7EDEC', padding: '32px 48px', textAlign: 'center',
-      fontFamily: 'sans-serif', fontSize: 48,
-    }}>
-      <div style={{opacity: 0.6, fontSize: 32}}>{shot.id}</div>
-      <div>{shot.caption}</div>
-    </div>
-  </AbsoluteFill>
-);
+const ShotByKind: React.FC<{shot: TimelineShot; layout: Layout}> = ({shot, layout}) => {
+  switch (shot.kind) {
+    case 'phone': return <Shot shot={shot} layout={layout} />;
+    case 'team': return <TeamShot shot={shot} layout={layout} />;
+    case 'end': return <EndCard shot={shot} layout={layout} />;
+  }
+};
+
+/** The film fades in from --void and back out to it, so its first and last frames match for a seamless loop. */
+const LoopSeam: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {durationInFrames} = useVideoConfig();
+  const opacity = loopSeamOpacity(frame, durationInFrames);
+  return opacity > 0 ? <AbsoluteFill style={{backgroundColor: VOID, opacity}} /> : null;
+};
 
 export const Film: React.FC<{timeline?: Timeline; layout: Layout}> = ({timeline, layout}) => (
   <Stage>
     {timeline?.shots.map(shot => (
       <Sequence key={shot.id} from={shot.from} durationInFrames={shot.durationInFrames} name={shot.id}>
-        {shot.kind === 'phone' ? <Shot shot={shot} layout={layout} /> : <LabelledBox shot={shot} />}
+        <ShotByKind shot={shot} layout={layout} />
       </Sequence>
     ))}
+    <LoopSeam />
   </Stage>
 );

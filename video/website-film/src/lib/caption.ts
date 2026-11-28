@@ -6,6 +6,13 @@ export const CAPTION_IN = 10;
 export const CAPTION_OUT_BEFORE_END = 16;
 /** The exit stagger is compressed so the whole line has left within this many frames of outFrame. */
 const EXIT_SPREAD = 4;
+/** The end card's tagline enters at this frame of the end card and stays until the film's final fade. */
+export const TAGLINE_IN = 24;
+
+/** In and out frames of a shot's caption (phone and team shots). */
+export function captionFrames(durationInFrames: number): {inFrame: number; outFrame: number} {
+  return {inFrame: CAPTION_IN, outFrame: durationInFrames - CAPTION_OUT_BEFORE_END};
+}
 
 export interface LetterStyle { opacity: number; blurPx: number; translateY: number }
 

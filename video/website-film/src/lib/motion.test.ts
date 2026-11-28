@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
-import {layoutFor} from './layout';
-import {cutKick, phonePose, pushIn} from './motion';
+import {layoutFor, teamLayoutFor} from './layout';
+import {cutKick, edgeFade, kicked, loopSeamOpacity, pairPoses, phonePose, pushIn} from './motion';
 
 const L = layoutFor('wide');
 
@@ -37,4 +37,67 @@ test('push-in reaches target and returns', () => {
 test('kick only around cuts', () => {
   expect(cutKick(60, 30, [2])).not.toEqual({rotateY: 0, scale: 1});
   expect(cutKick(50, 30, [2])).toEqual({rotateY: 0, scale: 1});
+});
+
+test('team phones sit together while edge-on and spread apart as they face the viewer', () => {
+  for (const k of ['wide', 'tall'] as const) {
+    const S = layoutFor(k);
+    const T = teamLayoutFor(k);
+    const edge = phonePose(0, 180, 'left', 'center', 'right', S);
+    const [a, b] = pairPoses(edge, T, S);
+    expect(a).toEqual({...edge, x: a.x, y: a.y});
+    expect(a.x).toBeCloseTo(edge.x, 6); expect(a.y).toBeCloseTo(edge.y, 6);
+    expect(b.x).toBeCloseTo(edge.x, 6); expect(b.y).toBeCloseTo(edge.y, 6);
+
+    const facing = {...phonePose(90, 180, 'left', 'center', 'right', S), rotateY: 0};
+    const [l, r] = pairPoses(facing, T, S);
+    expect(l.x).toBeCloseTo(facing.x - T.offsetX, 6);
+    expect(r.x).toBeCloseTo(facing.x + T.offsetX, 6);
+    expect(l.y).toBeCloseTo(facing.y + T.phoneY - S.phoneY, 6);
+    expect(r.y).toBeCloseTo(l.y, 6);
+    expect(l.rotateY).toBe(0); expect(r.scale).toBe(facing.scale);
+  }
+});
+
+test('team phones meet the neighbouring single phones edge-on', () => {
+  const T = teamLayoutFor('wide');
+  const before = phonePose(119, 120, 'right', 'left', 'center', L);
+  const after = phonePose(0, 120, 'center', 'right', 'left', L);
+  for (const p of pairPoses(phonePose(0, 180, 'left', 'center', 'right', L), T, L)) {
+    expect(p.x).toBeCloseTo(before.x, 0); expect(p.y).toBeCloseTo(before.y, 0);
+  }
+  for (const p of pairPoses(phonePose(179, 180, 'left', 'center', 'right', L), T, L)) {
+    expect(p.x).toBeCloseTo(after.x, 0); expect(p.y).toBeCloseTo(after.y, 0);
+  }
+});
+
+test('kicked adds the cut kick to a pose', () => {
+  const p = phonePose(60, 150, 'left', 'right', 'left', L);
+  const k = cutKick(61, 30, [2]);
+  expect(kicked(p, 61, 30, [2])).toEqual({...p, rotateY: p.rotateY + k.rotateY, scale: p.scale * k.scale});
+  expect(kicked(p, 30, 30, [2])).toEqual(p);
+});
+
+test('a shot fades only on a side with no neighbour', () => {
+  expect(edgeFade(0, 150, 'left', 'right')).toBe(1);
+  expect(edgeFade(149, 150, 'left', 'right')).toBe(1);
+  expect(edgeFade(0, 150, null, 'right')).toBe(0);
+  expect(edgeFade(15, 150, null, 'right')).toBe(1);
+  expect(edgeFade(149, 150, 'left', null)).toBe(0);
+  expect(edgeFade(134, 150, 'left', null)).toBe(1);
+  expect(edgeFade(141, 150, 'left', null)).toBeCloseTo(8 / 15);
+});
+
+test('the film starts and ends on solid void for a seamless loop', () => {
+  const total = 1440;
+  expect(loopSeamOpacity(0, total)).toBe(1);
+  expect(loopSeamOpacity(total - 1, total)).toBe(1);
+  for (let f = 1; f < 12; f++) {
+    expect(loopSeamOpacity(f, total)).toBeLessThan(loopSeamOpacity(f - 1, total));
+    expect(loopSeamOpacity(f, total)).toBeGreaterThan(0);
+  }
+  for (const f of [12, 100, 700, total - 21]) expect(loopSeamOpacity(f, total)).toBe(0);
+  for (let f = total - 20; f < total; f++) {
+    expect(loopSeamOpacity(f, total)).toBeGreaterThan(loopSeamOpacity(f - 1, total));
+  }
 });

@@ -1,4 +1,4 @@
-import type {StageLayout} from './layout';
+import type {StageLayout, TeamLayout} from './layout';
 import type {PushIn, Side} from './types';
 
 export interface Pose {
@@ -129,4 +129,47 @@ export function cutKick(frame: number, fps: number, cuts: number[]): {rotateY: n
     return {rotateY: -6 * Math.sin((Math.PI * d) / KICK_FRAMES), scale: 1 - 0.03 * w};
   }
   return {rotateY: 0, scale: 1};
+}
+
+/** `pose` with the cut kick for `cuts` (clip seconds) at shot-local `frame`, so a cut reads as a phone move. */
+export function kicked(pose: Pose, frame: number, fps: number, cuts: number[]): Pose {
+  const k = cutKick(frame, fps, cuts);
+  return {...pose, rotateY: pose.rotateY + k.rotateY, scale: pose.scale * k.scale};
+}
+
+/** Frames of the fade of a shot with no neighbour on a side (it rises in or falls away instead of turning). */
+export const FADE_FRAMES = 15;
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** Opacity of a shot's phone: 1, except fading in with no previous shot and out with no next shot. */
+export function edgeFade(frame: number, durationInFrames: number, fromSide: Side | null, toSide: Side | null): number {
+  const last = durationInFrames - 1;
+  const fadeIn = fromSide === null ? clamp01(frame / FADE_FRAMES) : 1;
+  const fadeOut = toSide === null ? clamp01((last - frame) / FADE_FRAMES) : 1;
+  return Math.min(fadeIn, fadeOut);
+}
+
+/**
+ * The team shot's two phones (iOS left, Android right) from the group pose (phonePose of the team shot).
+ * They spread with the cosine of the turn: edge-on (±90°) both sit exactly where the neighbouring single
+ * phone meets them; facing the viewer they rest `offsetX` either side of the group, at the team's height.
+ */
+export function pairPoses(group: Pose, team: TeamLayout, stage: StageLayout): [Pose, Pose] {
+  const spread = Math.max(0, Math.cos((group.rotateY * Math.PI) / 180));
+  const y = group.y + spread * (team.phoneY - stage.phoneY);
+  return [
+    {...group, x: group.x - spread * team.offsetX, y},
+    {...group, x: group.x + spread * team.offsetX, y},
+  ];
+}
+
+/** The film fades in from the page's colour over its first frames and out to it over its last. */
+export const SEAM_IN_FRAMES = 12;
+export const SEAM_OUT_FRAMES = 20;
+
+/** Opacity of a solid --void overlay: 1 on the first and last frame, 0 between the two fades. */
+export function loopSeamOpacity(frame: number, totalFrames: number): number {
+  const fadeIn = clamp01(1 - frame / SEAM_IN_FRAMES);
+  const fadeOut = clamp01((frame - (totalFrames - 1 - SEAM_OUT_FRAMES)) / SEAM_OUT_FRAMES);
+  return Math.max(fadeIn, fadeOut);
 }
