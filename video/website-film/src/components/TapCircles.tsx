@@ -4,16 +4,13 @@ import type {Tap} from '../lib/types';
 
 const ACCENT = '#FF5A24';
 
-/**
- * Tap rings at the real tap positions. Fills its (screen-sized) parent, so it lives inside the zoomed
- * screen layer and follows push-ins. `counterScale` keeps the ring's size constant while zoomed.
- */
-export const TapCircles: React.FC<{taps: Tap[]; frame: number; fps: number; diameter: number; counterScale?: number}> = ({
-  taps, frame, fps, diameter, counterScale = 1,
+/** Tap rings at the real tap positions. Fills its (screen-sized) parent, so it lives inside the screen layer. */
+export const TapCircles: React.FC<{taps: Tap[]; frame: number; fps: number; diameter: number}> = ({
+  taps, frame, fps, diameter,
 }) => (
   <>
     {tapStyles(frame, fps, taps).map((s, i) => {
-      const d = diameter / counterScale;
+      const d = diameter;  // short name, it's used a lot below
       return (
         <div key={i} style={{
           position: 'absolute', left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: d, height: d,

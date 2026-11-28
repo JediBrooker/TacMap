@@ -83,6 +83,29 @@ export function teamLayoutFor(kind: LayoutKind): TeamLayout {
   return {phoneHeight: 945, offsetX: 248, phoneY: 814, slideX: 40, caption: {x: 60, y: 130, width: 960, align: 'center', fontSize: 48}};
 }
 
+/** A plain rect in frame px, top-left corner plus size. */
+export interface Box { x: number; y: number; width: number; height: number }
+
+/**
+ * Where a phone sits once it's at rest: its outer frame and its screen, in frame px. Lone phone (team false)
+ * is the one place from layoutFor; in a team shot it's the pair spot from teamLayoutFor (iPhone left, Android
+ * right), i.e. teamPoses at blend 1. Callout cards use this to stay off the phone and find the crop.
+ */
+export function phoneBoxFor(
+  kind: LayoutKind, clipSize: readonly [number, number], team: boolean, device: 'ios' | 'android' = 'ios',
+): {phone: Box; screen: Box} {
+  const L = layoutFor(kind);
+  const T = teamLayoutFor(kind);
+  const height = team ? T.phoneHeight : L.phoneHeight;
+  const cx = team ? L.width / 2 + (device === 'ios' ? -T.offsetX : T.offsetX) : L.phoneX;
+  const cy = team ? T.phoneY : L.phoneY;
+  const r = screenRectFor(clipSize, height);
+  const outerW = r.width + 2 * r.bezel;
+  const outerH = r.height + 2 * r.bezel;
+  const phone = {x: cx - outerW / 2, y: cy - outerH / 2, width: outerW, height: outerH};
+  return {phone, screen: {x: phone.x + r.bezel, y: phone.y + r.bezel, width: r.width, height: r.height}};
+}
+
 export interface EndCardLayout {
   /** Side and vertical centre of the app icon. */
   icon: {size: number; y: number};

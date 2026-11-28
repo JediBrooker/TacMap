@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest';
-import {endCardLayoutFor, layoutFor, screenRectFor, teamLayoutFor} from './layout';
+import {endCardLayoutFor, layoutFor, phoneBoxFor, screenRectFor, teamLayoutFor} from './layout';
 
 test('screen keeps clip aspect', () => {
   for (const size of [[1320, 2868], [1080, 2400], [1080, 2340]] as const) {
@@ -105,5 +105,26 @@ test('end card stacks icon, name, tagline and badges, centred in the frame', () 
     expect(badgesWidth, k).toBeLessThan(0.8 * L.width);
     // Apple's minimum clear space is a quarter of the badge height.
     expect(E.badges.gap, k).toBeGreaterThanOrEqual(E.badges.height / 4);
+  }
+});
+
+test('phoneBoxFor: the phone and its screen where Phone draws them, lone or in the pair', () => {
+  for (const k of ['wide', 'tall'] as const) {
+    const L = layoutFor(k);
+    const T = teamLayoutFor(k);
+    const lone = phoneBoxFor(k, IOS, false, 'ios');
+    const r = screenRectFor(IOS, L.phoneHeight);
+    expect(lone.phone.x + lone.phone.width / 2).toBeCloseTo(L.phoneX, 9);
+    expect(lone.phone.y + lone.phone.height / 2).toBeCloseTo(L.phoneY, 9);
+    expect(lone.phone.height).toBeCloseTo(L.phoneHeight, 9);
+    expect(lone.screen).toEqual({x: lone.phone.x + r.bezel, y: lone.phone.y + r.bezel, width: r.width, height: r.height});
+    // the pair matches teamPoses at blend 1: iPhone left of centre, Android right
+    for (const [device, size, sign] of [['ios', IOS, -1], ['android', ANDROID, 1]] as const) {
+      const b = phoneBoxFor(k, size, true, device);
+      expect(b.phone.x + b.phone.width / 2).toBeCloseTo(L.width / 2 + sign * T.offsetX, 9);
+      expect(b.phone.y + b.phone.height / 2).toBeCloseTo(T.phoneY, 9);
+      expect(b.phone.height).toBeCloseTo(T.phoneHeight, 9);
+      expect(b.screen.width / b.screen.height).toBeCloseTo(size[0] / size[1], 9);
+    }
   }
 });

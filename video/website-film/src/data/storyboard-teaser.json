@@ -20,7 +20,7 @@
       "clips": [
         "symbols"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "t-team",
@@ -30,7 +30,7 @@
         "team-ios",
         "team-android"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "t-encryption",
@@ -39,7 +39,7 @@
       "clips": [
         "room"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "t-heatmap",
@@ -48,7 +48,7 @@
       "clips": [
         "heatmap"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "t-sight",
@@ -57,7 +57,7 @@
       "clips": [
         "sight"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "t-paper",
@@ -66,14 +66,14 @@
       "clips": [
         "paper"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "end",
       "kind": "end",
       "beats": 10,
       "clips": [],
-      "pushIns": []
+      "callouts": []
     }
   ]
 }

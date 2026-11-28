@@ -1,5 +1,5 @@
 import type {StageLayout, TeamLayout} from './layout';
-import type {ClipEntry, Device, PushIn, TimelineShot} from './types';
+import type {ClipEntry, Device, TimelineShot} from './types';
 
 export interface Pose {
   /** Phone centre in frame px. */
@@ -62,7 +62,7 @@ export function screenCrossfade(frame: number, _durationInFrames: number): numbe
 }
 
 /** A still frame of the previous shot's clip, shown under the incoming screen while it crossfades. */
-export interface HeldFrame { clip: ClipEntry; frame: number; pushIns: PushIn[] }
+export interface HeldFrame { clip: ClipEntry; frame: number }
 
 /**
  * The previous shot's last frame on `device`, or null if there's nothing to crossfade from (first shot,
@@ -72,7 +72,7 @@ export function heldFrame(prev: TimelineShot | null, device: Device): HeldFrame 
   if (!prev || prev.kind === 'end') return null;
   const clip = prev.clipEntries.find(c => c.device === device);
   if (!clip) return null;
-  return {clip, frame: prev.durationInFrames - 1, pushIns: prev.kind === 'phone' ? prev.pushIns : []};
+  return {clip, frame: prev.durationInFrames - 1};
 }
 
 /** Frames the phone takes to fade away before the end card, so it isn't a hard cut to an empty frame. */
@@ -81,54 +81,6 @@ export const EXIT_FRAMES = 12;
 /** Opacity of a shot's phone when the next shot is the end card: 1, then down to 0 on the last frame. */
 export function exitFade(frame: number, durationInFrames: number): number {
   return clamp01((durationInFrames - 1 - frame) / EXIT_FRAMES);
-}
-
-/** Frames each way of a push-in's ease. */
-export const PUSH_FRAMES = 20;
-const MAX_PUSH_SCALE = 2.4;
-/** At full push the rect fills this much of the screen (on its longer side), so there's a bit of air round it. */
-const PUSH_FILL = 0.9;
-
-/**
- * Where to put the transform origin on one axis so a rect [start, start + size] sits in the middle of the
- * zoomed view at `scale`, pushed back in if that would run off the screen.
- * With origin o and scale s the view shows o * (1 - 1/s) .. that + 1/s, so any o in 0..1 keeps the zoomed
- * video covering the whole screen. Clamping o (not the rect) is what stops edge rects getting chopped.
- */
-function pushOrigin(start: number, size: number, scale: number): number {
-  if (scale <= 1) return start + size / 2;
-  const view = 1 / scale;
-  const from = Math.min(Math.max(start + size / 2 - view / 2, 0), 1 - view);
-  return from / (1 - view);
-}
-
-/**
- * Zoom of the screen video toward a rect (0..1 of the screen). Eases in over PUSH_FRAMES from `at` seconds,
- * holds `hold` seconds, eases back. The target scale fits the rect's longer side to PUSH_FILL of the screen
- * (never below 1, never past MAX_PUSH_SCALE). The origin is fixed per push-in and clamped so the zoomed
- * screen never leaves the phone screen and the whole rect stays in view at every step of the ease.
- * The phone frame is not affected.
- */
-export function pushIn(frame: number, fps: number, pushIns: PushIn[]): {scale: number; originX: number; originY: number} {
-  for (const p of pushIns) {
-    const start = p.at * fps;
-    const holdEnd = start + PUSH_FRAMES + p.hold * fps;
-    const end = holdEnd + PUSH_FRAMES;
-    if (frame < start || frame > end) continue;
-    const [x, y, w, h] = p.rect;
-    const target = Math.max(1, Math.min(MAX_PUSH_SCALE, PUSH_FILL / Math.max(w, h)));
-    const t = frame < start + PUSH_FRAMES ? (frame - start) / PUSH_FRAMES
-      : frame <= holdEnd ? 1 : 1 - (frame - holdEnd) / PUSH_FRAMES;
-    const e = easeInOutCubic(t);
-    return {scale: (1 - e) + e * target, originX: pushOrigin(x, w, target), originY: pushOrigin(y, h, target)};
-  }
-  return {scale: 1, originX: 0.5, originY: 0.5};
-}
-
-/** The part of the screen (0..1, as [x, y, w, h]) that's visible inside the phone for a pushIn() result. */
-export function pushView(push: {scale: number; originX: number; originY: number}): [number, number, number, number] {
-  const view = 1 / push.scale;
-  return [push.originX * (1 - view), push.originY * (1 - view), view, view];
 }
 
 /** The film fades in from the page's colour over its first frames and out to it over its last. */

@@ -1,6 +1,5 @@
 import {describe, expect, test} from 'vitest';
 import {buildTimeline} from './timeline';
-import {CROSSFADE_FRAMES, PUSH_FRAMES, pushIn} from './motion';
 import type {Captions, ClipEntry, ClipManifest, Storyboard} from './types';
 import fullJson from '../data/storyboard-full.json';
 import teaserJson from '../data/storyboard-teaser.json';
@@ -66,34 +65,11 @@ describe('buildTimeline', () => {
     .toThrow('film "full" is 155.0 s; must be 120–150 s'));
   test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'track')))
     .toThrow('no caption for shot "track"'));
-  test('team shot refuses pushIns, it would ignore them', () => {
-    const bad: Storyboard = {...sb, shots: sb.shots.map(s => (s.id === 'team-live' ? {...s, pushIns: [{at: 1, hold: 1, rect: [0, 0, 1, 1] as [number, number, number, number]}]} : s))};
-    expect(() => buildTimeline(bad, manifest10s, en)).toThrow('shot "team-live" is a team shot, which ignores pushIns');
+  test('team shots take callouts now, one per device', () => {
+    const ok: Storyboard = {...sb, shots: sb.shots.map(s => (s.id === 'team-live'
+      ? {...s, callouts: [{at: 2, hold: 1, rect: [0.05, 0.3, 0.5, 0.2] as [number, number, number, number], device: 'android' as const}]} : s))};
+    expect(buildTimeline(ok, manifest10s, en).shots[2].callouts).toHaveLength(1);
   });
   test('team shot needs one ios and one android clip', () => expect(() =>
     buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team-live" needs one ios and one android clip'));
-});
-
-describe('storyboard push-ins', () => {
-  const secondsPerBeat = 60 / sb.bpm;
-  test('team shots carry none, and each rect (once there are any) is on screen', () => {
-    for (const board of [sb, teaser])
-      for (const s of board.shots) {
-        if (s.kind === 'team') expect(s.pushIns).toEqual([]);
-        for (const p of s.pushIns) {
-          const [x, y, w, h] = p.rect;
-          expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
-          expect(w).toBeGreaterThan(0); expect(h).toBeGreaterThan(0);
-          expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
-          expect(p.at * sb.fps).toBeGreaterThanOrEqual(CROSSFADE_FRAMES);
-          expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
-          expect(p.hold).toBeGreaterThan(0);
-        }
-      }
-  });
-  test('pushIn is back to 1x after a push finishes', () => {
-    const pushes = [{at: 2, hold: 1, rect: [0.1, 0.1, 0.5, 0.2] as [number, number, number, number]}];
-    const end = 2 * sb.fps + PUSH_FRAMES + sb.fps + PUSH_FRAMES;
-    expect(pushIn(Math.round(end) + 1, sb.fps, pushes).scale).toBe(1);
-  });
 });

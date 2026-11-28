@@ -1,0 +1,213 @@
+import {describe, expect, test} from 'vitest';
+import {CALLOUT_FRAMES, MAX_CALLOUT_SCALE, MIN_CALLOUT_SCALE, calloutBox, calloutStyle} from './callout';
+import {layoutFor, phoneBoxFor, teamLayoutFor, type Box, type LayoutKind} from './layout';
+import {CROSSFADE_FRAMES, TEAM_EASE_FRAMES} from './motion';
+import type {Callout, Device, Storyboard} from './types';
+import fullJson from '../data/storyboard-full.json';
+import teaserJson from '../data/storyboard-teaser.json';
+
+type Rect = [number, number, number, number];
+const IOS: [number, number] = [1080, 2340];
+const ANDROID: [number, number] = [1080, 2400];
+const sizeOf = (d: Device) => (d === 'ios' ? IOS : ANDROID);
+const KINDS: LayoutKind[] = ['wide', 'tall'];
+/** Room for the card's ring and drop shadow, in frame px. */
+const SLACK = 24;
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const grow = (b: Box, by: number): Box => ({x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by});
+/** Where the crop sits on the phone, in frame px. */
+const cropOnFrame = (kind: LayoutKind, rect: Rect, device: Device, team: boolean): Box => {
+  const {screen} = phoneBoxFor(kind, sizeOf(device), team, device);
+  return {x: screen.x + rect[0] * screen.width, y: screen.y + rect[1] * screen.height,
+    width: rect[2] * screen.width, height: rect[3] * screen.height};
+};
+
+// The sort of things that get called out: the top readout, the format chip, the encryption line,
+// a couple of member rows, a calibration fit down the bottom, a ring label off to one side.
+const RECTS: Rect[] = [
+  [0.03, 0.06, 0.94, 0.1],
+  [0.6, 0.06, 0.3, 0.05],
+  [0.08, 0.55, 0.84, 0.08],
+  [0.05, 0.3, 0.5, 0.2],
+  [0.1, 0.82, 0.8, 0.1],
+  [0.7, 0.45, 0.25, 0.06],
+  [0, 0, 0.2, 0.05],
+  [0.4, 0.95, 0.6, 0.05],
+];
+const CASES = KINDS.flatMap(kind => RECTS.flatMap(rect => [
+  {kind, rect, team: false, device: 'ios' as Device},
+  {kind, rect, team: true, device: 'ios' as Device},
+  {kind, rect, team: true, device: 'android' as Device},
+]));
+const label = (c: typeof CASES[number]) => `${c.kind} ${c.team ? `team ${c.device}` : 'phone'} [${c.rect.join(', ')}]`;
+
+describe('calloutStyle', () => {
+  const c: Callout = {at: 2, hold: 1.5, rect: [0.1, 0.1, 0.5, 0.1]};
+  test('fades in over 12 frames from `at`, holds, and is gone 12 frames after at + hold', () => {
+    expect(CALLOUT_FRAMES).toBe(12);
+    expect(calloutStyle(0, 30, [c])).toBeNull();
+    expect(calloutStyle(59, 30, [c])).toBeNull();
+    const rising = calloutStyle(66, 30, [c]);
+    expect(rising?.visible).toBe(c);
+    expect(rising!.opacity).toBeGreaterThan(0);
+    expect(rising!.opacity).toBeLessThan(1);
+    expect(rising!.translateY).toBeGreaterThan(0);
+    expect(calloutStyle(72, 30, [c])).toEqual({visible: c, opacity: 1, translateY: 0});
+    expect(calloutStyle(105, 30, [c])).toEqual({visible: c, opacity: 1, translateY: 0});
+    const leaving = calloutStyle(111, 30, [c]);
+    expect(leaving!.opacity).toBeGreaterThan(0);
+    expect(leaving!.opacity).toBeLessThan(1);
+    expect(calloutStyle(117, 30, [c])).toBeNull();
+    expect(calloutStyle(200, 30, [c])).toBeNull();
+  });
+  test('never jumps: opacity climbs every frame of the fade in', () => {
+    const ramp = Array.from({length: 13}, (_, i) => calloutStyle(60 + i, 30, [c])?.opacity ?? 0);
+    ramp.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(ramp[i]));
+  });
+  test('picks whichever callout is up', () => {
+    const d: Callout = {at: 5, hold: 1, rect: [0.2, 0.5, 0.6, 0.1]};
+    expect(calloutStyle(72, 30, [c, d])?.visible).toBe(c);
+    expect(calloutStyle(170, 30, [c, d])?.visible).toBe(d);
+    expect(calloutStyle(130, 30, [c, d])).toBeNull();
+    expect(calloutStyle(72, 30, [])).toBeNull();
+  });
+});
+
+describe('calloutBox', () => {
+  test.each(CASES.map(c => [label(c), c] as const))('%s: keeps the crop aspect', (_, {kind, rect, team, device}) => {
+    const b = calloutBox(kind, rect, sizeOf(device), team, device);
+    const [w, h] = sizeOf(device);
+    expect(b.width / b.height).toBeCloseTo((rect[2] * w) / (rect[3] * h), 6);
+  });
+
+  test.each(CASES.map(c => [label(c), c] as const))('%s: stays inside the frame', (_, {kind, rect, team, device}) => {
+    const b = calloutBox(kind, rect, sizeOf(device), team, device);
+    const {width, height} = layoutFor(kind);
+    expect(b.x).toBeGreaterThanOrEqual(SLACK);
+    expect(b.y).toBeGreaterThanOrEqual(SLACK);
+    expect(b.x + b.width).toBeLessThanOrEqual(width - SLACK);
+    expect(b.y + b.height).toBeLessThanOrEqual(height - SLACK);
+  });
+
+  test.each(CASES.map(c => [label(c), c] as const))('%s: magnifies, but never past 2.5x', (_, {kind, rect, team, device}) => {
+    expect(MAX_CALLOUT_SCALE).toBe(2.5);
+    expect(MIN_CALLOUT_SCALE).toBe(1.1);
+    const b = calloutBox(kind, rect, sizeOf(device), team, device);
+    const crop = cropOnFrame(kind, rect, device, team);
+    // scale really is card size over the crop's size on the phone
+    expect(b.width / crop.width).toBeCloseTo(b.scale, 6);
+    expect(b.scale).toBeGreaterThanOrEqual(1.1);
+    expect(b.scale).toBeLessThanOrEqual(2.5 + 1e-9);
+  });
+
+  test.each(CASES.map(c => [label(c), c] as const))('%s: never covers the cropped bit on the phone', (_, {kind, rect, team, device}) => {
+    const b = calloutBox(kind, rect, sizeOf(device), team, device);
+    expect(overlaps(b, cropOnFrame(kind, rect, device, team))).toBe(false);
+  });
+
+  test.each(CASES.filter(c => c.kind === 'wide').map(c => [label(c), c] as const))(
+    '%s: wide never overlaps a phone', (_, {rect, team, device}) => {
+      const b = calloutBox('wide', rect, sizeOf(device), team, device);
+      const phones = team ? (['ios', 'android'] as const).map(d => phoneBoxFor('wide', sizeOf(d), true, d).phone)
+        : [phoneBoxFor('wide', IOS, false, 'ios').phone];
+      for (const p of phones) expect(overlaps(grow(b, SLACK), p)).toBe(false);
+    });
+
+  test.each(CASES.map(c => [label(c), c] as const))('%s: stays clear of the caption', (_, {kind, rect, team, device}) => {
+    const b = calloutBox(kind, rect, sizeOf(device), team, device);
+    const c = team ? teamLayoutFor(kind).caption : layoutFor(kind).caption;
+    const cap: Box = {x: c.x, y: c.y - 0.6 * c.fontSize, width: c.width, height: 1.2 * c.fontSize};
+    expect(overlaps(b, cap)).toBe(false);
+  });
+
+  test('wide single phone: the card sits in the caption column, under the caption, at most 900 px wide', () => {
+    const L = layoutFor('wide');
+    for (const rect of RECTS) {
+      const b = calloutBox('wide', rect, IOS, false);
+      expect(b.x).toBe(L.caption.x);
+      expect(b.width).toBeLessThanOrEqual(900);
+      expect(b.x + b.width).toBeLessThanOrEqual(L.caption.x + L.caption.width);
+      expect(b.y).toBeGreaterThan(L.caption.y + 0.6 * L.caption.fontSize);
+    }
+  });
+
+  test('wide team: the card sits on the outside of its own phone', () => {
+    const W = layoutFor('wide').width;
+    for (const rect of RECTS) {
+      expect(calloutBox('wide', rect, IOS, true, 'ios').x + 1).toBeLessThan(W / 2);
+      expect(calloutBox('wide', rect, ANDROID, true, 'android').x).toBeGreaterThan(W / 2);
+    }
+  });
+
+  test('tall: centred under a lone phone, over its own phone in a team shot, at most the caption width', () => {
+    const t = layoutFor('tall');
+    for (const rect of RECTS) {
+      const b = calloutBox('tall', rect, IOS, false);
+      expect(b.x + b.width / 2).toBeCloseTo(t.width / 2, 6);
+      expect(b.width).toBeLessThanOrEqual(t.caption.width);
+      for (const device of ['ios', 'android'] as const) {
+        const tb = calloutBox('tall', rect, sizeOf(device), true, device);
+        const own = phoneBoxFor('tall', sizeOf(device), true, device).phone;
+        expect(tb.width).toBeLessThanOrEqual(t.caption.width);
+        expect(tb.x).toBeGreaterThanOrEqual(t.caption.x);
+        expect(tb.x + tb.width).toBeLessThanOrEqual(t.caption.x + t.caption.width + 1e-9);
+        // leans toward its own phone, and sits right over it when it's narrow enough to
+        if (device === 'ios') expect(tb.x + tb.width / 2).toBeLessThanOrEqual(t.width / 2 + 1e-9);
+        else expect(tb.x + tb.width / 2).toBeGreaterThanOrEqual(t.width / 2 - 1e-9);
+        if (tb.width <= own.width) expect(tb.x + tb.width / 2).toBeCloseTo(own.x + own.width / 2, 6);
+      }
+    }
+  });
+
+  test('the top readout comes out big enough to read in a single-phone shot', () => {
+    for (const kind of KINDS) expect(calloutBox(kind, [0.03, 0.06, 0.94, 0.1], IOS, false).scale).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a rect too big to magnify is refused', () => {
+    for (const kind of KINDS)
+      for (const team of [false, true])
+        expect(() => calloutBox(kind, [0, 0, 1, 1], IOS, team)).toThrow('too big for a callout');
+  });
+
+  test('team defaults to the iPhone', () => {
+    expect(calloutBox('wide', RECTS[3], IOS, true)).toEqual(calloutBox('wide', RECTS[3], IOS, true, 'ios'));
+  });
+});
+
+describe('storyboard callouts', () => {
+  const boards = [fullJson, teaserJson] as unknown as Storyboard[];
+  test('every callout lies inside its shot, one at a time, on screen, with room for its card', () => {
+    for (const sb of boards) {
+      const secondsPerBeat = 60 / sb.bpm;
+      for (const s of sb.shots) {
+        expect(Array.isArray(s.callouts), `${sb.id}/${s.id}`).toBe(true);
+        expect(Object.keys(s), `${sb.id}/${s.id}`).not.toContain('pushIns');
+        if (s.kind === 'end') expect(s.callouts).toEqual([]);
+        const frames = Math.round(s.beats * secondsPerBeat * sb.fps);
+        // team shots may open or close the chapter, so stay off the phones' ease too
+        const lead = s.kind === 'team' ? Math.max(CROSSFADE_FRAMES, TEAM_EASE_FRAMES) : CROSSFADE_FRAMES;
+        const tail = s.kind === 'team' ? TEAM_EASE_FRAMES : 0;
+        const sorted = [...s.callouts].sort((a, b) => a.at - b.at);
+        sorted.forEach((c, i) => {
+          const where = `${sb.id}/${s.id} callout at ${c.at}`;
+          const [x, y, w, h] = c.rect;
+          expect(Math.min(x, y), where).toBeGreaterThanOrEqual(0);
+          expect(w, where).toBeGreaterThan(0);
+          expect(h, where).toBeGreaterThan(0);
+          expect(x + w, where).toBeLessThanOrEqual(1);
+          expect(y + h, where).toBeLessThanOrEqual(1);
+          expect(c.hold, where).toBeGreaterThan(0);
+          expect(c.at * sb.fps, where).toBeGreaterThanOrEqual(lead);
+          expect((c.at + c.hold) * sb.fps + CALLOUT_FRAMES, where).toBeLessThanOrEqual(frames - tail);
+          if (s.kind === 'phone') expect(c.device, where).toBeUndefined();
+          const next = sorted[i + 1];
+          if (next) expect((c.at + c.hold) * sb.fps + CALLOUT_FRAMES, `${where} overlaps the next`).toBeLessThanOrEqual(next.at * sb.fps);
+          const device = c.device ?? 'ios';
+          for (const kind of KINDS) expect(() => calloutBox(kind, c.rect, sizeOf(device), s.kind === 'team', device), where).not.toThrow();
+        });
+      }
+    }
+  });
+});

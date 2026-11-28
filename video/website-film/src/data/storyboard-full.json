@@ -20,7 +20,7 @@
       "clips": [
         "symbols"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "room",
@@ -29,7 +29,7 @@
       "clips": [
         "room"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "team-live",
@@ -39,7 +39,7 @@
         "team-ios",
         "team-android"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "team-updates",
@@ -49,7 +49,7 @@
         "team-ios",
         "team-android"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "encryption",
@@ -59,7 +59,7 @@
         "team-ios",
         "team-android"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "readout",
@@ -68,7 +68,7 @@
       "clips": [
         "readout"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "track",
@@ -77,7 +77,7 @@
       "clips": [
         "track"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "heatmap",
@@ -86,7 +86,7 @@
       "clips": [
         "heatmap"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "sight",
@@ -95,7 +95,7 @@
       "clips": [
         "sight"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "rings",
@@ -104,7 +104,7 @@
       "clips": [
         "rings"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "drawings",
@@ -113,7 +113,7 @@
       "clips": [
         "drawings"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "paper",
@@ -122,7 +122,7 @@
       "clips": [
         "paper"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "geopdf",
@@ -131,14 +131,14 @@
       "clips": [
         "geopdf"
       ],
-      "pushIns": []
+      "callouts": []
     },
     {
       "id": "end",
       "kind": "end",
       "beats": 14,
       "clips": [],
-      "pushIns": []
+      "callouts": []
     }
   ]
 }
