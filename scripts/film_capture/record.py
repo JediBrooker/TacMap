@@ -625,7 +625,7 @@ def capture_arrivals(runner, args, shots):
         host = start_test(runner, stage, shots, "ios-room-arrivals", True, code)
         guests = []
         try:
-            for name, serial in [("BRAVO", args.android_serial), ("CHARLIE", args.room_guest_serial)]:
+            for name, serial in zip(("BRAVO", "CHARLIE", "DELTA"), [args.android_serial, *args.extra_serials]):
                 cue = stage.room.parent / ("admit-" + name)
                 runner.note(f"wait for ALPHA's roster cue before {name} joins")
                 if not runner.dry:
@@ -818,7 +818,8 @@ def main(argv=None):
                     help="read this `simctl list devices --json` file instead of asking simctl "
                          "(offline --dry-run only; refused on real runs)")
     ap.add_argument("--android-serial", help="the existing emulator, e.g. emulator-5560")
-    ap.add_argument("--room-guest-serial", help="second dedicated film emulator for --only ios-room-arrivals")
+    ap.add_argument("--extra-serials", "--room-guest-serial", nargs=2, metavar=("CHARLIE", "DELTA"),
+                    help="two dedicated film emulators that join after BRAVO in ios-room-arrivals")
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
     ap.add_argument("--fresh-install", action="store_true",
@@ -855,10 +856,11 @@ def main(argv=None):
     shots = json.loads(args.shots.read_text())
     chosen = selection(ap, args, shots)
     arrivals = "ios-room-arrivals" in chosen
-    if arrivals and (not args.android_serial or not args.room_guest_serial or args.android_serial == args.room_guest_serial):
-        ap.error("ios-room-arrivals needs two distinct film emulator serials: --android-serial and --room-guest-serial")
-    if args.room_guest_serial and not arrivals:
-        ap.error("--room-guest-serial requires --only ios-room-arrivals")
+    if arrivals and (not args.android_serial or not args.extra_serials
+                     or len({args.android_serial, *args.extra_serials}) != 3):
+        ap.error("ios-room-arrivals needs three distinct film emulator serials via --android-serial and --extra-serials")
+    if args.extra_serials and not arrivals:
+        ap.error("--extra-serials requires the ios-room-arrivals take")
     groups = plan_groups(chosen, android=bool(args.android_serial))
     preflight(args, shots, groups)
     takes = [(rec, recorded) for g in groups for rec, recorded in g]
@@ -885,19 +887,21 @@ def main(argv=None):
             sys.exit("xcodebuild -showBuildSettings failed: can't find the built app")
         else:
             ios_app = app_path_from_build_settings(settings)
-    android_serials = [args.android_serial, args.room_guest_serial] if arrivals else ([args.android_serial] if android else [])
-    for serial in android_serials:
+    android_serials = [args.android_serial, *args.extra_serials] if arrivals else ([args.android_serial] if android else [])
+    film_avds = ("TacMap_Film_API_36", "TacMap_Film_API_36_B", "TacMap_Film_API_36_C")
+    for serial, expected in zip(android_serials, film_avds):
         if arrivals or "android" in located_devices:
-            avd = runner.capture(["adb", "-s", serial, "emu", "avd", "name"], "TacMap_Film_API_36")
-            if not avd or avd.splitlines()[0].strip() != "TacMap_Film_API_36":
-                sys.exit("The satellite team take requires the TacMap_Film_API_36 capture emulator")
+            avd = runner.capture(["adb", "-s", serial, "emu", "avd", "name"], expected)
+            if not avd or avd.splitlines()[0].strip() != expected:
+                sys.exit(f"The team take requires {expected} on {serial}")
     if android_serials:
         runner.run(android_build_cmd(), cwd=ROOT / "android")
     if ios:
         for cmd in film_prepare_cmds(args.ios_udid):
             runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
         runner.run(ios_install_cmd(args.ios_udid, ios_app))  # the erase removed the app: a genuine new trial
-    for serial in android_serials:
+    fixes = [("-122.445", "37.774"), ("-122.443", "37.775"), ("-122.447", "37.773")]
+    for serial, (lon, lat) in zip(android_serials, fixes):
         for cmd in android_install_cmds(serial, fresh=args.fresh_install):
             runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
         if serial == args.android_serial and "android-signal" in chosen:
@@ -905,7 +909,7 @@ def main(argv=None):
         if arrivals or any(r in ROOM_TAKES and shots["recordings"][r]["device"] == "android" for r, _ in takes):
             runner.run(android_reverse_cmd(serial))
         if arrivals:
-            runner.run(["adb", "-s", serial, "emu", "geo", "fix", "-122.445", "37.774"])
+            runner.run(["adb", "-s", serial, "emu", "geo", "fix", lon, lat])
 
     failed = []
     try:

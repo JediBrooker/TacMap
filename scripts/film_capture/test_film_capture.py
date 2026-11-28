@@ -927,13 +927,14 @@ class DryRunTests(unittest.TestCase):
 
     def test_room_arrivals_gate_distinct_guests_on_the_ios_roster(self):
         out = self.dry("--ios-udid", "I", "--android-serial", "emulator-5560",
-                       "--room-guest-serial", "emulator-5562", "--only", "ios-room-arrivals").stdout
+                       "--extra-serials", "emulator-5562", "emulator-5564", "--only", "ios-room-arrivals").stdout
         self.assertInOrder(out, "emulator-5560 emu avd name", "emulator-5562 emu avd name",
                            "testFilmRoomArrivals", "before BRAVO joins",
                            "emulator-5560 shell am instrument", "filmCallsign BRAVO",
-                           "before CHARLIE joins", "emulator-5562 shell am instrument", "filmCallsign CHARLIE")
-        self.assertEqual(out.count("teamCode '<room code>'"), 2)
-        same = self.dry("--ios-udid", "I", "--android-serial", "S", "--room-guest-serial", "S",
+                           "before CHARLIE joins", "emulator-5562 shell am instrument", "filmCallsign CHARLIE",
+                           "before DELTA joins", "emulator-5564 shell am instrument", "filmCallsign DELTA")
+        self.assertEqual(out.count("teamCode '<room code>'"), 3)
+        same = self.dry("--ios-udid", "I", "--android-serial", "S", "--extra-serials", "S", "T",
                         "--only", "ios-room-arrivals", check=False)
         self.assertNotEqual(same.returncode, 0)
         self.assertIn("distinct film emulator serials", same.stderr)

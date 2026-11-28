@@ -355,18 +355,16 @@ adb -s $SERIAL uninstall com.tacmap.film
 adb -s $SERIAL reverse --remove tcp:8794
 ```
 
-### Film two teammates joining
+### Film three teammates joining
 
-The opt-in `ios-room-arrivals` take uses ALPHA’s iPhone and two running instances
-of the dedicated `TacMap_Film_API_36` emulator, each with its own film-app
-identity. Use distinct emulator serials and the local relay described above.
+ALPHA opens a fresh room on the film iPhone. Run the normal film app on three
+dedicated AVDs, `TacMap_Film_API_36` (BRAVO), `TacMap_Film_API_36_B` (CHARLIE)
+and `TacMap_Film_API_36_C` (DELTA), with the local relay running.
 
 ```sh
 python3 scripts/film_capture/record.py --only ios-room-arrivals \
-  --ios-udid "$FILM_UDID" --android-serial emulator-5560 --room-guest-serial emulator-5562
+  --ios-udid "$FILM_UDID" --android-serial emulator-5560 --extra-serials emulator-5562 emulator-5564
 ```
 
-The recorder creates a fresh room for this take. ALPHA frames the empty roster
-before BRAVO joins. It admits CHARLIE once BRAVO’s callsign is visible, then
-requires both names beside a count of two. The walkthrough excerpt builder uses
-the three marked holds from this recording when it exists.
+Each guest joins after the previous callsigns appear on the iPhone. The last hold
+shows three other sessions, with BRAVO, CHARLIE and DELTA visible together.

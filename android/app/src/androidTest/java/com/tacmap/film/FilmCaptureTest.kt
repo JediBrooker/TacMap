@@ -138,7 +138,8 @@ class FilmCaptureTest {
         joinRoom(code)
         mark("room-closed") // no join code on screen from here on
         if (args.getString("filmCompanion") == "true") {
-            hold(COMPANION_HOLD_MS)
+            // Named arrivals are released by the host once the whole roster is filmed.
+            hold(if (args.containsKey("filmCallsign")) 600_000L else COMPANION_HOLD_MS)
             return
         }
         val left = TAKE_LIMIT_MS - (System.currentTimeMillis() - started) - ARRIVAL_HOLD_MS

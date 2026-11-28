@@ -199,7 +199,7 @@ final class FilmCaptureTests: XCTestCase {
         close()
     }
 
-    /// ALPHA watches two other app installations join a new room in turn.
+    /// ALPHA watches three other app installations join a new room in turn.
     /// Each cue releases one guest only after the previous state is visible.
     func testFilmRoomArrivals() throws {
         launchSatellite(camera: teamCamera)
@@ -221,14 +221,16 @@ final class FilmCaptureTests: XCTestCase {
         let locationSection = app.staticTexts.matching(NSPredicate(
             format: "label CONTAINS[c] %@", "Shared map locations")).firstMatch
         XCTAssertTrue(header.label.contains("(0)"))
-        func markRoster(_ name: String) {
+        func markRoster(_ name: String, callsigns: [String], bottom: CGFloat) {
             marks.append(["name": name, "wall": Date().timeIntervalSince1970,
-                          "headerTop": (header.frame.minY - app.frame.minY) / app.frame.height])
+                          "headerTop": (header.frame.minY - app.frame.minY) / app.frame.height,
+                          "rowsBottom": (bottom - app.frame.minY) / app.frame.height,
+                          "callsigns": callsigns])
         }
-        markRoster("roster-empty")
+        markRoster("roster-empty", callsigns: [], bottom: empty.frame.maxY)
 
         var names: [String] = []
-        for guest in ["BRAVO", "CHARLIE"] {
+        for guest in ["BRAVO", "CHARLIE", "DELTA"] {
             hold(3)
             let cue = URL(fileURLWithPath: roomFile).deletingLastPathComponent()
                 .appendingPathComponent("admit-" + guest)
@@ -248,10 +250,14 @@ final class FilmCaptureTests: XCTestCase {
             let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 150), .completed,
                            "Expected all \(count) named teammates on ALPHA’s roster")
-            markRoster("roster-" + guest.lowercased())
+            let bottom = try XCTUnwrap(rows.map { $0.frame.maxY }.max())
+            markRoster("roster-" + guest.lowercased(), callsigns: names, bottom: bottom)
+            if guest == "DELTA" {
+                hold(5)
+                XCTAssertTrue(visible.evaluate(with: nil), "All three names must remain visible for the final hold")
+                markRoster("roster-end", callsigns: names, bottom: bottom)
+            }
         }
-        hold(5)
-        mark("roster-end")
     }
 
     /// Shot 8: measure across Twin Peaks, open the profile, hold on the line of sight.
