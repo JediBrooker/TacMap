@@ -1,0 +1,93 @@
+import type {StageLayout} from './layout';
+import type {Side} from './types';
+
+export interface Pose {
+  /** Phone centre in frame px. */
+  x: number;
+  y: number;
+  scale: number;
+  /** Degrees. rotateY ±90 is edge-on. */
+  rotateX: number;
+  rotateY: number;
+  rotateZ: number;
+}
+
+/** Frames of the edge-on turn at each end of a shot that has a neighbour. */
+export const TURN_FRAMES = 8;
+/** Frames of the fade-in rise of a shot with no previous shot (and the fall of one with no next shot). */
+export const ENTRY_FRAMES = 24;
+/** The phone pulls back slightly while it is edge-on. */
+const TURN_SCALE = 0.9;
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const mix = (a: Pose, b: Pose, t: number): Pose => ({
+  x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), scale: lerp(a.scale, b.scale, t),
+  rotateX: lerp(a.rotateX, b.rotateX, t), rotateY: lerp(a.rotateY, b.rotateY, t), rotateZ: lerp(a.rotateZ, b.rotateZ, t),
+});
+
+// "Back" easings with a small overshoot (about 4 %): the incoming turn lands with a little spring,
+// the outgoing turn winds up slightly first. Both reach the same speed at the boundary, so the turn reads as one move.
+const easeOutBack = (t: number) => 1 + 2 * (t - 1) ** 3 + (t - 1) ** 2;
+const easeInBack = (t: number) => 2 * t ** 3 - t ** 2;
+const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+const easeInCubic = (t: number) => t ** 3;
+
+/** The resting pose: angled a little toward the caption, with a slow drift made of incommensurate sines. */
+function restPose(frame: number, side: Side, layout: StageLayout): Pose {
+  const yaw = side === 'left' ? 4 : side === 'right' ? -4 : 0;
+  const px = layout.phoneHeight / 900;
+  return {
+    x: layout.phoneX[side] + 5 * px * Math.sin(frame * 0.021 + 4.1),
+    y: layout.phoneY + 9 * px * Math.sin(frame * 0.047 + 0.3),
+    scale: 1 + 0.008 * Math.sin(frame * 0.033 + 1.1),
+    rotateX: 2 + 2.2 * Math.sin(frame * 0.029 + 1.7),
+    rotateY: yaw + 2.6 * Math.sin(frame * 0.038 + 0.6),
+    rotateZ: 0.7 * Math.sin(frame * 0.025 + 2.3),
+  };
+}
+
+/** Edge-on pose halfway between this shot's side and the neighbour's side, where the two shots meet. */
+function edgeOn(side: Side, other: Side, layout: StageLayout, rotateY: number): Pose {
+  return {
+    x: (layout.phoneX[side] + layout.phoneX[other]) / 2, y: layout.phoneY, scale: TURN_SCALE,
+    rotateX: 0, rotateY, rotateZ: 0,
+  };
+}
+
+/** Lying back and lower, for a shot that rises in (or falls away) instead of turning. */
+function settle(side: Side, layout: StageLayout): Pose {
+  return {
+    x: layout.phoneX[side], y: layout.phoneY + 50 * (layout.phoneHeight / 900), scale: 0.92,
+    rotateX: 16, rotateY: (side === 'right' ? 12 : -12), rotateZ: 0,
+  };
+}
+
+/**
+ * Pose of a shot's phone at shot-local `frame`.
+ * A shot with a neighbour meets it edge-on: its first TURN_FRAMES turn rotateY −90 → rest from the
+ * midpoint toward `fromSide`; its last TURN_FRAMES turn rest → +90 toward `toSide`. The drift is
+ * blended out during the turns, so the boundary frames are exactly ±90. Without a neighbour, the
+ * phone rises in (or falls away) over ENTRY_FRAMES; the caller fades its opacity.
+ */
+export function phonePose(
+  frame: number, durationInFrames: number, fromSide: Side | null, side: Side, toSide: Side | null,
+  layout: StageLayout,
+): Pose {
+  let pose = restPose(frame, side, layout);
+
+  if (fromSide === null) {
+    if (frame < ENTRY_FRAMES) pose = mix(settle(side, layout), pose, easeOutCubic(Math.max(0, frame) / ENTRY_FRAMES));
+  } else if (frame < TURN_FRAMES) {
+    pose = mix(edgeOn(side, fromSide, layout, -90), pose, easeOutBack(Math.max(0, frame) / TURN_FRAMES));
+  }
+
+  const last = durationInFrames - 1;
+  if (toSide === null) {
+    const start = last - ENTRY_FRAMES;
+    if (frame > start) pose = mix(pose, settle(side, layout), easeInCubic(Math.min(1, (frame - start) / ENTRY_FRAMES)));
+  } else {
+    const start = last - TURN_FRAMES;
+    if (frame > start) pose = mix(pose, edgeOn(side, toSide, layout, 90), easeInBack(Math.min(1, (frame - start) / TURN_FRAMES)));
+  }
+  return pose;
+}
