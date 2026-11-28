@@ -70,6 +70,7 @@ Cloudflare 25 MiB per file; Remotion free tier; Inter font; CC0 music.
 
 New or changed:
 
+- Use the default online satellite imagery on both phones for chapters 1–5. Only the PDF and GeoPDF demonstrations show an imported sheet.
 - **Online features show the phone online.** Unit Sync, live team updates, the
   terrain heat map (Open-Meteo, opt-in) and the elevation profile / line of sight
   all fetch over the network, so their takes show a connection in the status bar
@@ -135,7 +136,7 @@ reword). Times are targets.
 | 3a | Team, live | iPhone and Android side by side on the same map; each phone's location marker shows on the other and moves | online | See your team, live. |
 | 3b | Live updates | A symbol added on one phone appears on the other; then one added on the other phone appears on the first | online | Add it once. Everyone sees it. |
 | 3c | Encryption | Push-in on the app's own text in the Unit Sync sheet, the whole statement: "Mission payload content is end-to-end encrypted. The relay still sees connection, routing, session, timing, size, and traffic metadata." | online | End-to-end encrypted. |
-| 4a | Top panel | The readout tracks the crosshair as the map moves; tap the format chip: MGRS → Lat/Long → UTM | online | MGRS, lat/long or UTM. |
+| 4a | Top panel | On satellite imagery, pan away from a stationary location fix. Hold the header on the updated coordinates, terrain elevation (ELEV) and distance from the user to the crosshair (FROM ME); tap the format chip: MGRS → Lat/Long → UTM | online | MGRS, lat/long or UTM. |
 | 4b | Track recording | Start a track; the simulated position walks a short route and the track draws behind it | online | Record where you've been. |
 | 4c | Terrain heat map | Turn on the heat map; terrain shades by height over a hilly area | online | Read the terrain at a glance. |
 | 4d | Elevation and sight | Measure across a ridge; elevation profile; line of sight blocked (red) | online | See what you can see. |
@@ -145,9 +146,7 @@ reword). Times are targets.
 | 6b | GeoPDF | Import a GeoPDF: it lands georeferenced straight away, readout live | offline | GeoPDFs just work. |
 | End | End card | TacMap logo, tagline, App Store and Google Play badges | — | Offline field maps. Pay once. |
 
-Order follows the owner's list. The offline opener of v1 (airplane mode) is
-dropped from the full demo. Chapters 1-5 run on the online satellite basemap
-(owner's decision, see below); 6a and 6b show imported maps, offline.
+The opener uses the online satellite view. Keep that view for symbols, sync, scrolling, tracks, terrain, rings and drawings. Switch to the imported map when its import or calibration is the subject. Keep the full readout row in frame through the pan and hold for the elevation lookup to settle.
 
 ### Teaser storyboard (about 35-40 s, autoplay muted loop)
 
@@ -236,6 +235,15 @@ encoding settings that meet the size limits, and component structure.
   sets a simulated user location (`simctl location set` / `adb emu geo fix`) near
   the camera so "from me" distance reads. Only 6a (paper map) and 6b (GeoPDF)
   show imported maps. These chapters therefore show the phone online.
+- **Unit Sync shows a whole team, not two phones (owner).** Chapters 3a-3c show
+  several members on both phones' maps and in the room's member list. The two
+  phones on screen are real devices taking real taps; three or four more members
+  (e.g. ALPHA-2, CHARLIE-3, DELTA-4, HQ) join the same room through the real relay
+  as headless clients (an updated `scripts/sync_push_situation.mjs`: current room
+  crypto, local relay URL), sending real encrypted, signed presence at simulated
+  positions around the map, some moving. Everything drawn is the app rendering
+  real room traffic; those members simply have no screen of their own, as the
+  phones' own GPS positions are simulated.
 - Format: both a teaser (autoplay, muted) and the full walkthrough (click to
   play), 2 to 2½ minutes.
 - Order and content: the owner's list above, with the terrain heat map in the
