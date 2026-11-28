@@ -1,8 +1,8 @@
 # Film capture runbook
 
 Raw footage for the website film (`video/website-film/`) is recorded on the
-owner's Mac: iOS takes on a dedicated `TacMap Film` simulator, Android takes on the
-existing emulator. Then `trim.py` cuts them into the committed clips.
+owner's Mac: iOS takes on a dedicated `TacMap Film` simulator, Android takes on a
+dedicated `TacMap_Film_API_36` emulator. Then `trim.py` cuts them into the committed clips.
 
 | File | Role |
 |---|---|
@@ -25,7 +25,22 @@ Needs on the Mac: Xcode, `xcodegen`, `ffmpeg`/`ffprobe`, `rsync`, Python 3 with
 
 The owner's own simulators are never used for takes. iOS takes run on a
 separate simulator named `TacMap Film`, erased at the start of every session;
-Android uses the existing emulator `emulator-5560` (see `docs/DEBUG_HOOKS.md`).
+Android takes run on a dedicated AVD, `TacMap_Film_API_36` (Pixel 7, 1080x2400, API 36 Play
+Store image), booted on port 5560 so its serial is `emulator-5560`. Create it once:
+
+```sh
+avdmanager create avd -n TacMap_Film_API_36 -d pixel_7 \
+  -k "system-images;android-36;google_apis_playstore;arm64-v8a"
+emulator -avd TacMap_Film_API_36 -port 5560 -no-snapshot -dns-server 8.8.8.8,8.8.4.4 &
+```
+
+Delete both film devices once the film is done (`xcrun simctl delete <UDID>`,
+`avdmanager delete avd -n TacMap_Film_API_36`).
+
+`record.py` builds with Xcode's default DerivedData and asks
+`xcodebuild -showBuildSettings` where the app is, so nothing is built inside the repo.
+Export `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first if
+`xcode-select` points at the Command Line Tools.
 
 1. Pick the largest current iPhone device type and an installed iOS runtime:
 
@@ -245,16 +260,19 @@ cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true 
 ```sh
 # iOS: erase the film simulator, install, then the iOS-only takes
 python3 scripts/film_capture/record.py --ios-udid $UDID --dry-run \
-  --only ios-offline ios-paper ios-symbols ios-night ios-sight
+  --only ios-offline ios-paper ios-symbols ios-night
 python3 scripts/film_capture/record.py --ios-udid $UDID \
-  --only ios-offline ios-paper ios-symbols ios-night ios-sight
+  --only ios-offline ios-paper ios-symbols ios-night
+# ios-sight on its own: after a GeoPDF take the imported map stays on screen and
+# hides the online basemap (and Twin Peaks sits on the PDF's bottom edge)
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-sight
 # the takes that need both phones (record.py installs the separate com.tacmap.film app)
 python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial $SERIAL \
   --only android-signal ios-team android-team ios-account
 # Android retakes from a clean film app (touches neither the iPhone nor com.tacmap)
 python3 scripts/film_capture/record.py --android-serial $SERIAL --fresh-install --only android-signal
 # retakes
-python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-night ios-sight
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-night
 ```
 
 Every iOS run erases the film simulator first, so a retake with `--only` also

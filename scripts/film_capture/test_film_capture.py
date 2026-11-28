@@ -24,7 +24,7 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
                     find_film_simulator, simulator_name, film_prepare_cmds, FILM_SIM_NAME, clock_delta,
                     convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
-                    ios_fresh_install_cmds, ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked,
+                    ios_fresh_install_cmds, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_restore_cmds, ios_status_bar_cmd, masked,
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
                     tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
                     ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE)
@@ -202,7 +202,7 @@ POINTS = [{"page": [676.742, 487.37], "mgrs": "10SEG 48000 80000"},
           {"page": [1151.979, 956.929], "mgrs": "10SEG 52000 84000"},
           {"page": [679.583, 959.768], "mgrs": "10SEG 48000 84000"}]
 XCODE_COMMON = ["-project", "ios/TacticalMaps.xcodeproj", "-scheme", "TacticalMaps", "-configuration", "Debug",
-                "-destination", "platform=iOS Simulator,id=UDID", "-derivedDataPath", "ios/build/simulator"]
+                "-destination", "platform=iOS Simulator,id=UDID"]
 
 
 class RecordCommandTests(unittest.TestCase):
@@ -269,10 +269,24 @@ class RecordCommandTests(unittest.TestCase):
                          [["xcrun", "simctl", "terminate", "UDID", "com.tacticalmaps.app"],
                           ["rsync", "-a", "--delete", "--exclude=/.com.apple.mobile_container_manager.metadata.plist",
                            "/b/ios-data/", "/c/"]])
-        self.assertEqual(ios_fresh_install_cmds("UDID"),
+        self.assertEqual(ios_fresh_install_cmds("UDID", "/dd/TacMap.app"),
                          [["xcrun", "simctl", "uninstall", "UDID", "com.tacticalmaps.app"],
-                          ["xcrun", "simctl", "install", "UDID",
-                           "ios/build/simulator/Build/Products/Debug-iphonesimulator/TacticalMaps.app"]])
+                          ["xcrun", "simctl", "install", "UDID", "/dd/TacMap.app"]])
+
+    def test_no_derived_data_in_repo(self):
+        # Xcode's default DerivedData: nothing points the build inside the repo
+        self.assertNotIn("-derivedDataPath", xcodebuild_build_cmd("UDID"))
+        self.assertEqual(ios_build_settings_cmd("UDID"), ["xcodebuild", "-showBuildSettings", "-json"] + XCODE_COMMON)
+
+    def test_app_path_from_build_settings(self):
+        text = json.dumps([
+            {"target": "TacticalMapsTests", "buildSettings": {"WRAPPER_EXTENSION": "xctest",
+                                                             "TARGET_BUILD_DIR": "/x", "FULL_PRODUCT_NAME": "T.xctest"}},
+            {"target": "TacticalMaps", "buildSettings": {"WRAPPER_EXTENSION": "app", "TARGET_BUILD_DIR": "/dd/Debug",
+                                                        "FULL_PRODUCT_NAME": "TacMap.app"}}])
+        self.assertEqual(app_path_from_build_settings(text), "/dd/Debug/TacMap.app")
+        with self.assertRaises(ValueError):
+            app_path_from_build_settings("[]")
 
     def test_android_backup_restore_install(self):
         # backup and restore are the owner's com.tacmap; the takes install, uninstall and run com.tacmap.film
@@ -353,10 +367,13 @@ class RecordHelperTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "paperPoints"):
                 paper_points_env(bad)
 
-    def test_committed_placeholders_are_refused(self):
-        shots = json.loads((HERE / "shots.json").read_text())
+    def test_blank_points_are_refused(self):
         with self.assertRaises(ValueError):
-            paper_points_env(shots["fixtures"]["paperPoints"])
+            paper_points_env([{"page": [0.0, 0.0], "mgrs": ""}] * 4)
+
+    def test_committed_points_are_usable(self):
+        shots = json.loads((HERE / "shots.json").read_text())
+        self.assertEqual(paper_points_env(shots["fixtures"]["paperPoints"]).count(";"), 3)
 
     def test_ios_env_paper_only_gets_points(self):
         shots = {"fixtures": {"paperPoints": POINTS}}
@@ -637,7 +654,7 @@ class FilmSimulatorTests(unittest.TestCase):
 class DryRunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.d = Path(self.tmp.name)
+        self.d = Path(self.tmp.name).resolve()  # macOS: /var is a symlink to /private/var
         shots = json.loads((HERE / "shots.json").read_text())
         shots["fixtures"]["paperPoints"] = POINTS
         (self.d / "shots.json").write_text(json.dumps(shots))
@@ -683,8 +700,12 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("'TEST_RUNNER_FILM_PAPER_POINTS=676.742,487.37,10SEG 48000 80000;", out)
 
     def test_paper_refused_without_points(self):
+        shots = json.loads((self.d / "shots.json").read_text())
+        shots["fixtures"]["paperPoints"] = [{"page": [0.0, 0.0], "mgrs": ""}] * 4
+        (self.d / "blank.json").write_text(json.dumps(shots))
         p = subprocess.run([sys.executable, str(HERE / "record.py"), "--dry-run", "--ios-udid", "UDID",
-                            "--only", "ios-paper"], capture_output=True, text=True)
+                            "--shots", str(self.d / "blank.json"), "--only", "ios-paper"],
+                           capture_output=True, text=True)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("paperPoints", p.stderr)
 

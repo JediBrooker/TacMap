@@ -49,8 +49,7 @@ from trim import _num, _probe_size  # noqa: E402
 
 FILM = ROOT / "ios/build/film-captures"
 IOS_BUNDLE = "com.tacticalmaps.app"
-IOS_DERIVED = "ios/build/simulator"  # same as ios/scripts/install_simulator.sh
-IOS_APP = f"{IOS_DERIVED}/Build/Products/Debug-iphonesimulator/TacticalMaps.app"
+IOS_APP_TARGET = "TacticalMaps"  # app path comes from -showBuildSettings (default DerivedData)
 # names the container it sits in: restoring the old one over a fresh install would point at the old UUID
 IOS_CONTAINER_METADATA = ".com.apple.mobile_container_manager.metadata.plist"
 FILM_SIM_NAME = "TacMap Film"  # the only simulator takes run on; it is erased every session
@@ -90,7 +89,7 @@ def ios_record_cmd(udid, path):
 
 def _xcode_common(udid):
     return ["-project", "ios/TacticalMaps.xcodeproj", "-scheme", "TacticalMaps", "-configuration", "Debug",
-            "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", IOS_DERIVED]
+            "-destination", f"platform=iOS Simulator,id={udid}"]  # Xcode's default DerivedData, not the repo
 
 
 def xcodebuild_build_cmd(udid):
@@ -123,8 +122,22 @@ def film_prepare_cmds(udid):
             ["xcrun", "simctl", "boot", udid], ["xcrun", "simctl", "bootstatus", udid, "-b"]]
 
 
-def ios_install_cmd(udid):
-    return ["xcrun", "simctl", "install", udid, IOS_APP]
+def ios_build_settings_cmd(udid):
+    return ["xcodebuild", "-showBuildSettings", "-json"] + _xcode_common(udid)
+
+
+def app_path_from_build_settings(text):
+    """The built app in `xcodebuild -showBuildSettings -json` output: TARGET_BUILD_DIR/FULL_PRODUCT_NAME
+    of the app target. Raises ValueError if it isn't there."""
+    for entry in json.loads(text):
+        bs = entry.get("buildSettings", {})
+        if entry.get("target") == IOS_APP_TARGET and bs.get("WRAPPER_EXTENSION") == "app":
+            return f"{bs['TARGET_BUILD_DIR']}/{bs['FULL_PRODUCT_NAME']}"
+    raise ValueError(f"no {IOS_APP_TARGET} app in xcodebuild -showBuildSettings output")
+
+
+def ios_install_cmd(udid, app):
+    return ["xcrun", "simctl", "install", udid, app]
 
 
 def _sim_entries(devices_json):
@@ -161,8 +174,8 @@ def ios_restore_cmds(udid, container, src):
             ["rsync", "-a", "--delete", f"--exclude=/{IOS_CONTAINER_METADATA}", f"{src}/", f"{container}/"]]
 
 
-def ios_fresh_install_cmds(udid):
-    return [["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], ["xcrun", "simctl", "install", udid, IOS_APP]]
+def ios_fresh_install_cmds(udid, app):
+    return [["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], ios_install_cmd(udid, app)]
 
 
 def android_record_cmd(serial, remote):
@@ -854,12 +867,19 @@ def main(argv=None):
         require_film_simulator(runner, args)  # before anything is built, erased or recorded
         runner.run(["xcodegen", "generate", "--quiet"], cwd=ROOT / "ios")
         runner.run(xcodebuild_build_cmd(args.ios_udid))
+        settings = runner.capture(ios_build_settings_cmd(args.ios_udid), None)
+        if args.dry_run:
+            ios_app = "<app from -showBuildSettings>"
+        elif settings is None:
+            sys.exit("xcodebuild -showBuildSettings failed: can't find the built app")
+        else:
+            ios_app = app_path_from_build_settings(settings)
     if android:
         runner.run(android_build_cmd(), cwd=ROOT / "android")
     if ios:
         for cmd in film_prepare_cmds(args.ios_udid):
             runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
-        runner.run(ios_install_cmd(args.ios_udid))  # the erase removed the app: a genuine new trial
+        runner.run(ios_install_cmd(args.ios_udid, ios_app))  # the erase removed the app: a genuine new trial
     if android:
         for cmd in android_install_cmds(args.android_serial, fresh=args.fresh_install):
             runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
