@@ -1349,6 +1349,7 @@ internal fun MapScreen(
                 symbologyVisible = symbologyVisible,
                 drawingsVisible = drawingsVisible,
                 peers = presencePeers,
+                trackPoints = trackPoints,
                 selectedDrawingId = selectedDrawingId,
                 initialCameraState = cameraViewportState,
                 pendingTarget = pendingTarget,
