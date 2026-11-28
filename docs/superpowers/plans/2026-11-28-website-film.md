@@ -29,11 +29,11 @@ Python 3 (`unittest`, `pypdf`), XCUITest + `simctl`, Android instrumentation +
 - **No join code readable** in any frame. **No trial notice** in any frame.
 - **Status bars show the device's real network state.** iOS overrides only time and battery. Android uses its real status bar (no demo mode).
 - Captions, exact text (`src/data/captions/en.json`):
-  `signal` "Lose signal. Keep the map." · `offline` "Your field map. Ready offline." · `paper` "Bring any paper map." · `symbols` "Plan in real symbols." · `night` "Red light after dark." · `team` "One map for the whole team." · `account` "No account. No server to set up." · `sight` "See what you can see." · `tagline` "Offline field maps. Pay once."
-- Shot order: signal, offline, paper, symbols, night (offline half), then team, account, sight (online half), then end card.
+  `signal` "Lose signal. Keep the map." · `offline` "Your field map. Ready offline." · `paper` "Bring any paper map." · `symbols` "Plan in real symbols." · `rescue` "Search and rescue markers too." · `night` "Red light after dark." · `team` "One map for the whole team." · `account` "No account. No server to set up." · `sight` "See what you can see." · `tagline` "Offline field maps. Pay once."
+- Shot order: signal, offline, paper, symbols, rescue, night (offline half), then team, account, sight (online half), then end card.
 - Colours: background `#0E1519`, text `#E7EDEC`, accent `#FF5A24` (sparingly: tap circles, at most one accent word).
 - Font: Inter 600 (`@fontsource/inter`). No SF Pro. No Apple or Google device artwork; the phone frame is drawn in code.
-- 30 fps. Widescreen 1920×1080, tall 1080×1350. Duration 45–55 s (storyboard default 96 beats at 120 bpm = 48 s).
+- 30 fps. Widescreen 1920×1080, tall 1080×1350. Duration 45–55 s (storyboard default 104 beats at 120 bpm = 52 s; it was 96 beats = 48 s until the owner added the `rescue` shot, Task 11b).
 - Web files: target 8,000,000 bytes, hard limit 12,000,000 bytes each. Film starts and ends on near-black (seamless loop).
 - One line of text on screen at a time. No chapter labels, progress bars or corner logos.
 - Remotion licence: free tier (individual or team ≤ 3 people).

@@ -7,6 +7,7 @@ test('en captions are the exact approved strings', () => {
     offline: 'Your field map. Ready offline.',
     paper: 'Bring any paper map.',
     symbols: 'Plan in real symbols.',
+    rescue: 'Search and rescue markers too.',
     night: 'Red light after dark.',
     team: 'One map for the whole team.',
     account: 'No account. No server to set up.',

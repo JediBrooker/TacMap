@@ -76,6 +76,8 @@ HEAD_START = 20  # seconds
 COMPANION = {"ios-account": "android-team"}  # unrecorded second member, so the room lists someone
 ROOM_TAKES = {"ios-team", "ios-account", "android-team"}
 AIRPLANE_TAKES = {"android-signal"}
+# iOS takes that import the GeoPDF fixture (FilmCaptureTests calls geoPDF()); every Android take does too
+IOS_GEOPDF_TAKES = {"ios-offline", "ios-symbols", "ios-rescue", "ios-night", "ios-team"}
 ROOM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # SyncCrypto.generateJoinCode
 ROOM_PLACEHOLDER = "<room code>"
 STARTED = re.compile(r"recording started", re.I)
@@ -793,7 +795,7 @@ def preflight(args, shots, groups):
         return
     need = []
     android = any(shots["recordings"][r]["device"] == "android" for r in takes)
-    if takes & {"ios-offline", "ios-symbols", "ios-night", "ios-team"} or android:
+    if takes & IOS_GEOPDF_TAKES or android:
         need.append(args.fixtures / GEOPDF)
     if "ios-paper" in takes:
         need.append(args.fixtures / PAPER_PDF)

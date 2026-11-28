@@ -109,6 +109,17 @@ final class FilmCaptureTests: XCTestCase {
         hold(3)
     }
 
+    /// Shot 4b: same map, but a Search & Rescue marker this time (Point Last
+    /// Seen) instead of a military symbol, then hold on it at the crosshair.
+    func testFilmRescue() throws {
+        let pdf = try geoPDF()
+        launch(pdf: pdf, camera: mapCamera)
+        waitForMap()
+        hold(2)
+        addRescueMarker("Point Last Seen (PLS)")
+        hold(4)
+    }
+
     /// Shot 5: night mode on, hold; back to day mode after the shot.
     func testFilmNight() throws {
         let pdf = try geoPDF()
@@ -188,6 +199,29 @@ final class FilmCaptureTests: XCTestCase {
     private func addSymbolAtCrosshair() {
         menu("Symbology")
         tap("Add at Crosshair", hold: 2) // the symbol builder
+        tap("Save")
+        tap("Done")
+        let editor = button("Close symbol editor")
+        if editor.waitForExistence(timeout: 2) && editor.isHittable { filmTap(editor) }
+        hold(2)
+    }
+
+    /// Add at Crosshair, but switched to Markers > Search & Rescue > `symbol`.
+    /// Queries copied from ScreenshotTests.addSARMarker (kept here so this file
+    /// stays standalone). The set resets to Airsoft / Milsim every time the
+    /// builder opens, so it always gets picked by hand.
+    private func addRescueMarker(_ symbol: String) {
+        menu("Symbology")
+        tap("Add at Crosshair", hold: 2)
+        tap("Markers symbol kind")
+        tapMatching(NSPredicate(format: "label CONTAINS[c] %@", "Airsoft"), "Set row (Airsoft / Milsim)")
+        tapMatching(NSPredicate(format: "label CONTAINS[c] %@", "Search & Rescue"), "Search & Rescue set")
+        tapMatching(NSPredicate(format: "label BEGINSWITH[c] %@", "Symbol"), "Symbol row")
+        // exact label: a saved marker on the map reads the same name plus its coordinate
+        tapMatching(NSPredicate(format: "label == %@", symbol), symbol)
+        // PLS is already the SAR default, and re-picking the selected row doesn't pop the list. Go back by hand
+        let back = app.navigationBars["Symbol"].buttons["BackButton"]
+        if back.exists && back.isHittable { filmTap(back); hold(1.5) }
         tap("Save")
         tap("Done")
         let editor = button("Close symbol editor")
@@ -323,6 +357,23 @@ final class FilmCaptureTests: XCTestCase {
         for _ in 0..<6 { if b.isHittable { break }; scrollUp() }
         XCTAssertTrue(b.isHittable, "Hidden \(text)")
         filmTap(b)
+        hold(seconds)
+    }
+
+    /// First hittable button matching `predicate`, tapped through filmTap. Fails
+    /// loudly if it's missing, so a renamed control can't quietly save the
+    /// default military symbol instead.
+    private func tapMatching(_ predicate: NSPredicate, _ what: String, timeout: Double = 10, hold seconds: Double = 1.5) {
+        let matches = app.buttons.matching(predicate)
+        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: timeout), "Missing \(what): \(app.debugDescription)")
+        var target = matches.firstMatch
+        for i in 0..<matches.count where matches.element(boundBy: i).isHittable {
+            target = matches.element(boundBy: i)
+            break
+        }
+        for _ in 0..<6 { if target.isHittable { break }; scrollUp() }
+        XCTAssertTrue(target.isHittable, "Hidden \(what): \(app.debugDescription)")
+        filmTap(target)
         hold(seconds)
     }
 

@@ -8,6 +8,9 @@ Cuts come from shots.json. A clip with alignWith names its own "recording" and
 takes the other clip's segments, shifted by the recordings' start difference. Output: <out>/<clipId>.mp4 and <out>/manifest.json.
 A recording's start is its startWall plus shots.json "startLag" (default 0): how long after startWall the
 recorder's first frame really was. Taps and alignWith both use that start.
+
+--only CLIP ... re-cuts just those clips and keeps every other entry of the existing manifest.json as it is
+(handy when one new take lands and the other clips' raw takes, or their manifest commits, shouldn't move).
 """
 import argparse
 from datetime import datetime, timezone
@@ -115,6 +118,22 @@ def validate_shots(shots, storyboard_clip_ids):
             raise ValueError(f"clip {cid}: no segments and no alignWith")
 
 
+def clips_to_resolve(clips, only):
+    """Clip ids whose segments are needed: the chosen ones plus the primaries they alignWith."""
+    if only is None:
+        return set(clips)
+    unknown = [c for c in only if c not in clips]
+    if unknown:
+        raise ValueError(f"--only: not a clip in shots.json: {', '.join(unknown)}")
+    return set(only) | {clips[c]["alignWith"] for c in only if clips[c].get("alignWith")}
+
+
+def merge_manifest(existing, cut, order):
+    """Clip entries in shots.json order: freshly cut ones win, the rest come from the old manifest.
+    Old entries for clips no longer in shots.json are dropped."""
+    return {cid: cut[cid] if cid in cut else existing[cid] for cid in order if cid in cut or cid in existing}
+
+
 def check_bounds(segments, durations, clip="?"):
     """Messages for segments reaching outside [0, recording length]."""
     errs = []
@@ -162,6 +181,8 @@ def main(argv=None):
     ap.add_argument("--shots", default=str(HERE / "shots.json"))
     ap.add_argument("--storyboard", default=str(ROOT / "video/website-film/src/data/storyboard.json"))
     ap.add_argument("--app-version", required=True, help='e.g. "3.1 (42)", recorded in the manifest')
+    ap.add_argument("--only", nargs="+", metavar="CLIP",
+                    help="cut just these clips; keep the other entries of the existing manifest.json")
     args = ap.parse_args(argv)
 
     raw, out = Path(args.raw), Path(args.out)
@@ -171,6 +192,16 @@ def main(argv=None):
     except ValueError as e:
         sys.exit(f"shots.json: {e}")
     recs = shots["recordings"]
+    try:
+        wanted = clips_to_resolve(shots["clips"], args.only)
+    except ValueError as e:
+        sys.exit(str(e))
+    existing = {}
+    if args.only:
+        old = out / "manifest.json"
+        if not old.exists():
+            sys.exit(f"--only keeps the other clips from {old}, which doesn't exist: run without --only first")
+        existing = json.loads(old.read_text())["clips"]
     out.mkdir(parents=True, exist_ok=True)
     commit = _git_commit()
     meta, taps_by_rec = {}, {}
@@ -190,6 +221,8 @@ def main(argv=None):
     ordered = sorted(clips, key=lambda c: bool(clips[c].get("alignWith")))  # primaries first
     resolved = {}
     for cid in ordered:
+        if cid not in wanted:
+            continue
         c = clips[cid]
         if c.get("alignWith"):
             prim = resolved[c["alignWith"]]
@@ -201,18 +234,21 @@ def main(argv=None):
         rec = segs[0]["recording"]
         resolved[cid] = {"segments": segs, "rec": rec}
 
+    # an aligned clip's primary is resolved for its segments, but only the chosen clips get cut
+    to_cut = [cid for cid in resolved if args.only is None or cid in args.only]
     durations = {}
-    for r in resolved.values():
-        for sg in r["segments"]:
+    for cid in to_cut:
+        for sg in resolved[cid]["segments"]:
             if sg["recording"] not in durations:
                 load(sg["recording"])
                 durations[sg["recording"]] = _probe_duration(raw / f"{sg['recording']}.mp4")
-    errs = [e for cid, r in resolved.items() for e in check_bounds(r["segments"], durations, cid)]
+    errs = [e for cid in to_cut for e in check_bounds(resolved[cid]["segments"], durations, cid)]
     if errs:
         sys.exit("segments out of bounds:\n  " + "\n  ".join(errs))
 
     manifest = {"version": 1, "fps": FPS, "clips": {}}
-    for cid, r in resolved.items():
+    for cid in to_cut:
+        r = resolved[cid]
         segs = r["segments"]
         used = list(dict.fromkeys(s["recording"] for s in segs))
         for u in used:
@@ -239,6 +275,8 @@ def main(argv=None):
                        .strftime("%Y-%m-%dT%H:%M:%SZ"),
                        "appVersion": args.app_version, "commit": commit}}
         print(f"{cid}: {manifest['clips'][cid]['duration']}s, {len(taps)} taps")
+    if args.only:
+        manifest["clips"] = merge_manifest(existing, manifest["clips"], ordered)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

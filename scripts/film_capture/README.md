@@ -108,7 +108,7 @@ Read this before the first fresh install:
   `com.tacmap.capture`.
 - **The trial notice:** while the trial runs, the menu sheet shows the trial
   countdown at its top. No frame of it may reach a clip: cut every menu opening
-  in `shots.json` (the symbols and team takes open the menu; the sight take
+  in `shots.json` (the symbols, rescue and team takes open the menu; the sight take
   uses the long-press menu instead).
 
 ## 4. Status bar
@@ -274,9 +274,9 @@ cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true 
 ```sh
 # iOS: erase the film simulator, install, then the iOS-only takes
 python3 scripts/film_capture/record.py --ios-udid $UDID --dry-run \
-  --only ios-offline ios-paper ios-symbols ios-night
+  --only ios-offline ios-paper ios-symbols ios-rescue ios-night
 python3 scripts/film_capture/record.py --ios-udid $UDID \
-  --only ios-offline ios-paper ios-symbols ios-night
+  --only ios-offline ios-paper ios-symbols ios-rescue ios-night
 # ios-sight on its own: after a GeoPDF take the imported map stays on screen and
 # hides the online basemap (and Twin Peaks sits on the PDF's bottom edge)
 python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-sight
@@ -297,7 +297,12 @@ given. Raw files land in
 (`<rec>.xcodebuild.log`, `<rec>.instrument.log`). A failed test is reported at
 the end; its files are kept for a look but it needs a retake.
 
-Then choose segments and trim (see `trim.py`).
+Then choose segments and trim (see `trim.py`). After a single retake, cut just
+that clip and keep the rest of `manifest.json` as it is:
+
+```sh
+python3 scripts/film_capture/trim.py --app-version "<iOS and Android versions>" --only rescue
+```
 
 ## 10. Restore
 

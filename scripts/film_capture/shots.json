@@ -25,6 +25,12 @@
       "airplaneAt": 0.0,
       "tapOffset": 0.0
     },
+    "ios-rescue": {
+      "device": "ios",
+      "test": "testFilmRescue",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
     "ios-night": {
       "device": "ios",
       "test": "testFilmNight",
@@ -116,6 +122,29 @@
           "from": 45.6,
           "to": 57.6,
           "speed": 4.0
+        }
+      ],
+      "alignWith": null
+    },
+    "rescue": {
+      "segments": [
+        {
+          "recording": "ios-rescue",
+          "from": 26.4,
+          "to": 36.9,
+          "speed": 7.0
+        },
+        {
+          "recording": "ios-rescue",
+          "from": 50.4,
+          "to": 55.2,
+          "speed": 6.0
+        },
+        {
+          "recording": "ios-rescue",
+          "from": 55.2,
+          "to": 57.9,
+          "speed": 1.0
         }
       ],
       "alignWith": null

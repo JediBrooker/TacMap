@@ -17,8 +17,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from trim import (aligned_segments, check_bounds, clip_taps, cut_times, ffmpeg_filter,  # noqa: E402
-                  input_args, output_duration, to_output_time, validate_shots, video_start)
+from trim import (aligned_segments, check_bounds, clip_taps, clips_to_resolve, cut_times, ffmpeg_filter,  # noqa: E402
+                  input_args, merge_manifest, output_duration, to_output_time, validate_shots, video_start)
 from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
                     android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
                     android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
@@ -27,7 +27,7 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     ios_fresh_install_cmds, parse_device_taps, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_restore_cmds, ios_status_bar_cmd, masked,
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
                     tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
-                    ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE)
+                    ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE, IOS_GEOPDF_TAKES)
 try:
     from pypdf import PdfReader
     from strip_georef import strip
@@ -89,6 +89,29 @@ class MathTests(unittest.TestCase):
     def test_inputs_ignore_dts(self):
         # the ios-team take timed frames by dts without this and came out ~16 s off its taps
         self.assertEqual(input_args(Path("/raw/a.mp4")), ["-fflags", "+igndts", "-i", "/raw/a.mp4"])
+
+
+class OnlyTests(unittest.TestCase):
+    CLIPS = {"symbols": {"segments": [{"recording": "s"}]}, "rescue": {"segments": [{"recording": "r"}]},
+             "team-ios": {"segments": [{"recording": "i"}]},
+             "team-android": {"segments": [], "recording": "a", "alignWith": "team-ios"}}
+
+    def test_all_clips_without_only(self):
+        self.assertEqual(clips_to_resolve(self.CLIPS, None), set(self.CLIPS))
+
+    def test_only_plus_aligned_primary(self):
+        self.assertEqual(clips_to_resolve(self.CLIPS, ["rescue"]), {"rescue"})
+        self.assertEqual(clips_to_resolve(self.CLIPS, ["team-android"]), {"team-android", "team-ios"})
+
+    def test_only_unknown_clip(self):
+        with self.assertRaisesRegex(ValueError, "not a clip in shots.json: nope"):
+            clips_to_resolve(self.CLIPS, ["rescue", "nope"])
+
+    def test_merge_keeps_old_entries_in_shots_order(self):
+        old = {"symbols": {"v": 1}, "team-ios": {"v": 1}, "gone": {"v": 1}, "rescue": {"v": 0}}
+        merged = merge_manifest(old, {"rescue": {"v": 2}}, ["symbols", "rescue", "team-ios", "team-android"])
+        self.assertEqual(merged, {"symbols": {"v": 1}, "rescue": {"v": 2}, "team-ios": {"v": 1}})
+        self.assertEqual(list(merged), ["symbols", "rescue", "team-ios"])
 
 
 class BoundsTests(unittest.TestCase):
@@ -231,12 +254,12 @@ def _is_red(rgb): return rgb[0] > 200 and rgb[2] < 60
 def _is_blue(rgb): return rgb[2] > 200 and rgb[0] < 60
 
 
-def _run_trim(d, recs, clips, clip_ids):
+def _run_trim(d, recs, clips, clip_ids, extra=()):
     (d / "sb.json").write_text(json.dumps({"shots": [{"clips": clip_ids}]}))
     (d / "shots.json").write_text(json.dumps({"recordings": recs, "clips": clips}))
     subprocess.run([sys.executable, str(HERE / "trim.py"), "--raw", str(d), "--out", str(d / "o"),
-                    "--shots", str(d / "shots.json"), "--storyboard", str(d / "sb.json"), "--app-version", "1"],
-                   check=True)
+                    "--shots", str(d / "shots.json"), "--storyboard", str(d / "sb.json"), "--app-version", "1",
+                    *extra], check=True)
     return d / "o"
 
 
@@ -278,6 +301,53 @@ class CliTimestampTests(unittest.TestCase):
             self.assertEqual(m["clips"]["team-ios"]["taps"], [{"t": 0.7, "x": .5, "y": .5}])
             # the same tap is 5.2 s into the ios video but 4.2 s into the android one
             self.assertEqual(m["clips"]["team-android"]["taps"], [{"t": 0.7, "x": .5, "y": .5}])
+
+
+    def test_only_recuts_one_clip_and_keeps_the_rest(self):
+        recs = {"i": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0},
+                "a": {"device": "android", "test": "t", "airplaneAt": 0, "tapOffset": 0},
+                "n": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0}}
+        ids = ["team-ios", "rescue", "team-android"]
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for rec in recs:
+                _red_then_blue(d / f"{rec}.mp4")
+                (d / f"{rec}.rec.json").write_text(json.dumps({"startWall": 1000.0, "device": "ios", "size": [64, 128]}))
+                (d / f"{rec}.taps.json").write_text(json.dumps({"taps": []}))
+            clips = {"team-ios": {"segments": [{"recording": "i", "from": 1, "to": 2, "speed": 1}], "alignWith": None},
+                     "rescue": {"segments": [{"recording": "n", "from": 1, "to": 2, "speed": 1}], "alignWith": None},
+                     "team-android": {"segments": [], "recording": "a", "alignWith": "team-ios"}}
+            out = _run_trim(d, recs, clips, ids)
+            before = {c: (out / f"{c}.mp4").read_bytes() for c in ("team-ios", "team-android")}
+            old = json.loads((out / "manifest.json").read_text())["clips"]
+            # the other clips' raw videos are gone and their segments now point at blue, so re-cutting
+            # them would either fail or change them. --only rescue must leave them alone
+            (d / "i.mp4").unlink()
+            (d / "a.mp4").unlink()
+            clips["team-ios"]["segments"][0].update({"from": 6, "to": 7})
+            clips["rescue"]["segments"][0].update({"from": 6, "to": 8})
+            _run_trim(d, recs, clips, ids, extra=["--only", "rescue"])
+            self.assertTrue(_is_blue(_first_rgb(out / "rescue.mp4")))
+            for c, data in before.items():
+                self.assertEqual((out / f"{c}.mp4").read_bytes(), data, c)
+            m = json.loads((out / "manifest.json").read_text())["clips"]
+            self.assertEqual(list(m), ids)
+            self.assertEqual({c: m[c] for c in before}, {c: old[c] for c in before})
+            self.assertEqual(m["rescue"]["duration"], 2.0)
+
+    def test_only_needs_an_existing_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "sb.json").write_text(json.dumps({"shots": [{"clips": ["rescue"]}]}))
+            (d / "shots.json").write_text(json.dumps({
+                "recordings": {"n": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0}},
+                "clips": {"rescue": {"segments": [{"recording": "n", "from": 1, "to": 2, "speed": 1}],
+                                     "alignWith": None}}}))
+            p = subprocess.run([sys.executable, str(HERE / "trim.py"), "--raw", str(d), "--out", str(d / "o"),
+                                "--shots", str(d / "shots.json"), "--storyboard", str(d / "sb.json"),
+                                "--app-version", "1", "--only", "rescue"], capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("run without --only first", p.stderr)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
@@ -553,6 +623,16 @@ class RecordHelperTests(unittest.TestCase):
             decl = ("func " if r["device"] == "ios" else "fun ") + r["test"] + "()"
             self.assertIn(decl, harness[r["device"]], f"{rec}: no {decl} in the {r['device']} harness")
         self.assertGreater(shots["recordings"]["android-signal"]["airplaneAt"], 0)
+
+    def test_geopdf_preflight_matches_harness(self):
+        # preflight only checks for the GeoPDF fixture on the takes in IOS_GEOPDF_TAKES, so a new
+        # take that imports it has to be listed there or a missing fixture shows up mid-run
+        swift = (HERE.parents[1] / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
+        shots = json.loads((HERE / "shots.json").read_text())
+        uses = {rec for rec, r in shots["recordings"].items() if r["device"] == "ios"
+                and "try geoPDF()" in swift.split(f"func {r['test']}()")[1].split("\n    func ")[0]}
+        self.assertIn("ios-rescue", uses)
+        self.assertEqual(uses, IOS_GEOPDF_TAKES)
 
     def test_clock(self):
         self.assertEqual(parse_device_time("1700000003500000000\n"), 1700000003.5)

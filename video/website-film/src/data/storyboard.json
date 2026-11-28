@@ -45,13 +45,23 @@
       "pushIns": []
     },
     {
+      "id": "rescue",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "rescue"
+      ],
+      "side": "left",
+      "pushIns": []
+    },
+    {
       "id": "night",
       "kind": "phone",
       "beats": 8,
       "clips": [
         "night"
       ],
-      "side": "left",
+      "side": "right",
       "pushIns": []
     },
     {

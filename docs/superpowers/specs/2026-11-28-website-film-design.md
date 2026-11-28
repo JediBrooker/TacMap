@@ -152,6 +152,11 @@ slow to iterate.
   re-times once the track is in. The track's licence terms are recorded next to
   the file.
 - **Storyboard:** one short line per shot.
+- **Military and SAR symbols both** (owner, 28 November 2026: "Demonstrate both
+  military and SAR symbols. It's okay if the video then goes longer."). Shot 4
+  stays the APP-6 unit and phase line; shot 4b right after it places a Search &
+  Rescue marker (Point Last Seen) at the crosshair. The film grows from 48 s to
+  52 s, still inside 45–55 s.
 
 | # | Line | What happens on the phone | Network |
 |---|------|---------------------------|---------|
@@ -159,6 +164,7 @@ slow to iterate.
 | 2 | Your field map. Ready offline. | Phone turns upright on a topo map; view pushes in on the live MGRS readout. | offline |
 | 3 | Bring any paper map. | Control points are added to a PDF map, which locks into place (sped up). | offline |
 | 4 | Plan in real symbols. | Build an APP-6 unit, drop it, draw a phase line. | offline |
+| 4b | Search and rescue markers too. | Markers > Search & Rescue > Point Last Seen; the marker lands at the crosshair. | offline |
 | 5 | Red light after dark. | Night mode turns the screen red; the glow behind turns red with it. | offline |
 | 6 | One map for the whole team. | iPhone and Android phone side by side; a symbol placed on one appears on the other. | online |
 | 7 | No account. No server to set up. | The Unit Sync room after joining, with its members. No join code readable. | online |
