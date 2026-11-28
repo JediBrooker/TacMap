@@ -16,7 +16,7 @@ Until footage exists, generated placeholder clips stand in so the motion can be
 built and reviewed first.
 
 **Tech Stack:** Remotion 4.0.547, React 19, TypeScript 5.9.3, Vitest,
-`@fontsource/inter` 5.3.0, ffmpeg (libx264, libvpx-vp9, aac, libopus, libwebp),
+`@fontsource/inter` 5.3.0, ffmpeg (libx264, libvpx-vp9, aac, libopus; the WebP poster comes from Remotion, so no libwebp),
 Python 3 (`unittest`, `pypdf`), XCUITest + `simctl`, Android instrumentation +
 `adb screenrecord`, the existing static site in `site/`.
 

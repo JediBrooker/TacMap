@@ -7,6 +7,8 @@ import type {ClipEntry} from '../lib/types';
 const SCALE = 1.6;
 const BLUR_PX = 80;
 const OPACITY = 0.35;
+// Lifts dark UI (sheets, settings) enough to throw some light; white maps are already clipped so they barely change.
+const BRIGHTNESS = 1.8;
 // Fade the glow out before it reaches the frame's edges, which must stay the page's colour.
 const EDGE = '9%';
 const FADE_X = `linear-gradient(to right, transparent, #000 ${EDGE}, #000 calc(100% - ${EDGE}), transparent)`;
@@ -19,8 +21,9 @@ export const Glow: React.FC<{clip: ClipEntry; height: number; pose: Pose; opacit
   const r = screenRectFor(clip.size, height);
   const w = r.width * SCALE * pose.scale;
   const h = r.height * SCALE * pose.scale;
-  // Dims as the screen turns away from the viewer (edge-on at ±90°) so the colour change between shots is soft.
-  const facing = Math.cos((pose.rotateY * Math.PI) / 180);
+  // Dims as the screen turns away and is gone edge-on (±90°), which is exactly where one shot's clip hands over
+  // to the next, so the glow's colour never steps at a turn.
+  const facing = Math.max(0, Math.cos((pose.rotateY * Math.PI) / 180));
   return (
     <AbsoluteFill style={{WebkitMaskImage: FADE_X, maskImage: FADE_X}}>
       <AbsoluteFill style={{WebkitMaskImage: FADE_Y, maskImage: FADE_Y}}>
@@ -29,7 +32,7 @@ export const Glow: React.FC<{clip: ClipEntry; height: number; pose: Pose; opacit
           muted
           style={{
             position: 'absolute', left: pose.x - w / 2, top: pose.y - h / 2, width: w, height: h,
-            filter: `blur(${BLUR_PX}px)`, opacity: OPACITY * opacity * (0.3 + 0.7 * Math.max(0, facing)),
+            filter: `blur(${BLUR_PX}px) brightness(${BRIGHTNESS})`, opacity: OPACITY * opacity * facing,
           }}
         />
       </AbsoluteFill>

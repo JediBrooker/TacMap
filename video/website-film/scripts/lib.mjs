@@ -39,3 +39,18 @@ export function meanLuma709(rgb) {
 export function staleFiles(files, startedAtMs) {
   return files.filter(f => f.mtimeMs < startedAtMs).map(f => f.name);
 }
+
+// Release problems with the real clip manifest. An empty or partial manifest has to fail too,
+// not pass just because there's nothing in it to complain about.
+export function releaseManifestProblems(manifest, storyboard) {
+  const problems = [];
+  const clips = manifest?.clips ?? {};
+  if (Object.keys(clips).length === 0) problems.push('public/clips/manifest.json has no clips');
+  const wanted = [...new Set(storyboard.shots.flatMap(s => s.clips))];
+  for (const id of wanted) if (!clips[id]) problems.push(`clip "${id}" (used by the storyboard) is not in public/clips/manifest.json`);
+  for (const [id, c] of Object.entries(clips)) {
+    if (c.placeholder === true) problems.push(`clip "${id}" in public/clips/manifest.json is a placeholder`);
+    if (c.source == null) problems.push(`clip "${id}" has no source`);
+  }
+  return problems;
+}

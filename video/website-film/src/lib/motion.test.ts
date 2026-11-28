@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {layoutFor, teamLayoutFor} from './layout';
-import {cutKick, edgeFade, kicked, loopSeamOpacity, pairPoses, phonePose, pushIn} from './motion';
+import {cutKick, edgeFade, kicked, loopSeamOpacity, pairPoses, phonePose, pushIn, pushView} from './motion';
 
 const L = layoutFor('wide');
 
@@ -30,8 +30,52 @@ test('outgoing and incoming phones meet at the same place', () => {
 test('push-in reaches target and returns', () => {
   const p = [{at: 1, hold: 1, rect: [0.35, 0.05, 0.3, 0.1] as [number, number, number, number]}];
   expect(pushIn(29, 30, p).scale).toBe(1);
-  expect(pushIn(30 + 18, 30, p)).toMatchObject({scale: 2.4, originX: 0.5, originY: 0.1});
+  // x is centred on the rect; the rect is near the top, so y clamps to the top edge (origin 0)
+  expect(pushIn(30 + 18, 30, p)).toMatchObject({scale: 2.4, originX: 0.5, originY: 0});
   expect(pushIn(30 + 18 + 30 + 18, 30, p).scale).toBe(1);
+});
+
+type Rect = [number, number, number, number];
+const inside = (r: Rect, view: Rect) => {
+  const eps = 1e-9;
+  return r[0] >= view[0] - eps && r[1] >= view[1] - eps
+    && r[0] + r[2] <= view[0] + view[2] + eps && r[1] + r[3] <= view[1] + view[3] + eps;
+};
+const onScreen = (view: Rect) => view[0] >= -1e-9 && view[1] >= -1e-9
+  && view[0] + view[2] <= 1 + 1e-9 && view[1] + view[3] <= 1 + 1e-9;
+
+test('a mid-screen push-in centres on its rect', () => {
+  const rect: Rect = [0.35, 0.45, 0.3, 0.1];
+  const v = pushView(pushIn(48, 30, [{at: 1, hold: 1, rect}]));
+  expect(v[0] + v[2] / 2).toBeCloseTo(0.5, 9);
+  expect(v[1] + v[3] / 2).toBeCloseTo(0.5, 9);
+});
+
+test('edge rects stay fully on screen through the whole push-in', () => {
+  const rects: Rect[] = [
+    [0.15, 0, 0.72, 0.035],   // touching the top, like the MGRS readout
+    [0.2, 0.96, 0.6, 0.04],   // touching the bottom
+    [0, 0.4, 0.3, 0.1],       // touching the left
+    [0.8, 0.5, 0.2, 0.2],     // touching the right
+    [0, 0, 0.1, 0.1],         // a corner, max zoom
+    [0.4, 0.4, 0.05, 0.05],   // tiny, caps at max zoom
+  ];
+  for (const rect of rects) {
+    const p = [{at: 1, hold: 1, rect}];
+    for (let f = 30; f <= 30 + 18 + 30 + 18; f++) {
+      const v = pushView(pushIn(f, 30, p));
+      expect(onScreen(v)).toBe(true);
+      expect(inside(rect, v)).toBe(true);
+    }
+  }
+  // the top-edge one really does push in, about the top edge
+  const top = pushIn(48, 30, [{at: 1, hold: 1, rect: rects[0]}]);
+  expect(top.scale).toBeCloseTo(0.9 / 0.72, 9);
+  expect(top.originY).toBe(0);
+});
+
+test('a rect wider than the push fill never zooms out', () => {
+  expect(pushIn(48, 30, [{at: 1, hold: 1, rect: [0.02, 0.3, 0.96, 0.2]}]).scale).toBe(1);
 });
 
 test('kick only around cuts', () => {

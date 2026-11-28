@@ -5,7 +5,7 @@ import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:f
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bundle} from '@remotion/bundler';
-import {renderMedia, selectComposition} from '@remotion/renderer';
+import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {BUDGET_BYTES, bitrateKbps} from './lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +64,12 @@ for (const [name, id] of [['wide', 'FilmWide'], ['tall', 'FilmTall']]) {
   // Posters from the master at the poster frame.
   const at = (timeline.posterFrame / comp.fps).toFixed(4);
   ffmpeg('-i', master, '-vf', `select=eq(n\\,${timeline.posterFrame})`, '-frames:v', '1', '-q:v', '3', `film-${name}-poster.jpg`);
-  ffmpeg('-i', master, '-vf', `select=eq(n\\,${timeline.posterFrame})`, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', `film-${name}-poster.webp`);
+  // WebP straight from Remotion (Chrome encodes it), since Homebrew's ffmpeg ships without libwebp.
+  // Same composition and frame as the master, just not via the h264 round trip.
+  await renderStill({
+    composition: comp, serveUrl, inputProps, browserExecutable, frame: timeline.posterFrame,
+    imageFormat: 'webp', output: resolve(out, `film-${name}-poster.webp`), overwrite: true,
+  });
   console.log(`${name}: poster at frame ${timeline.posterFrame} (${at} s)`);
 
   for (const f of [`${log}-0.log`, `${log}-0.log.mbtree`]) rmSync(resolve(out, f), {force: true});

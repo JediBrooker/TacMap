@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {bitrateKbps, checkProbe, meanLuma709, staleFiles} from './lib.mjs';
+import {bitrateKbps, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
 
 const probeFixture = (o = {}) => ({
   streams: [
@@ -39,4 +39,23 @@ describe('staleness', () => {
     expect(staleFiles([{name: 'a.mp4', mtimeMs: t + 5}, {name: 'b.webm', mtimeMs: t - 1000}], t)).toEqual(['b.webm']);
     expect(staleFiles([{name: 'a.mp4', mtimeMs: t}], t)).toEqual([]);
   });
+});
+
+describe('releaseManifestProblems', () => {
+  const sb = {shots: [{clips: ['a']}, {clips: ['b', 'c']}, {clips: []}]};
+  const real = id => ({file: `clips/${id}.mp4`, placeholder: false, source: {recordedAt: 'x', appVersion: 'y', commit: 'z'}});
+  test('a full real manifest is fine', () =>
+    expect(releaseManifestProblems({clips: {a: real('a'), b: real('b'), c: real('c')}}, sb)).toEqual([]));
+  test('an empty clips map fails instead of passing', () => {
+    const p = releaseManifestProblems({clips: {}}, sb);
+    expect(p).toContain('public/clips/manifest.json has no clips');
+    expect(p).toContain('clip "a" (used by the storyboard) is not in public/clips/manifest.json');
+    expect(releaseManifestProblems({}, sb)).toContain('public/clips/manifest.json has no clips');
+  });
+  test('missing, placeholder and sourceless clips are named', () =>
+    expect(releaseManifestProblems({clips: {a: {...real('a'), placeholder: true}, b: {...real('b'), source: null}}}, sb)).toEqual([
+      'clip "c" (used by the storyboard) is not in public/clips/manifest.json',
+      'clip "a" in public/clips/manifest.json is a placeholder',
+      'clip "b" has no source',
+    ]));
 });

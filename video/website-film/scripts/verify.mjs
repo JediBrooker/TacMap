@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync, statSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {LIMIT_BYTES, checkProbe, meanLuma709, staleFiles} from './lib.mjs';
+import {LIMIT_BYTES, checkProbe, meanLuma709, releaseManifestProblems, staleFiles} from './lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(root, 'out');
@@ -11,6 +11,10 @@ const release = process.argv.includes('--release');
 const failures = [];
 const fail = m => { failures.push(m); console.log(`FAIL ${m}`); };
 const ok = m => console.log(`ok   ${m}`);
+// A broken or unreadable file is a FAIL line like any other problem, not a stack trace that hides the rest.
+const checked = (label, fn) => {
+  try { fn(); } catch (e) { fail(`${label}: could not read it (${String(e.stderr || e.message).trim().split('\n')[0]})`); }
+};
 
 const storyboard = JSON.parse(readFileSync(resolve(root, 'src/data/storyboard.json'), 'utf8'));
 const renderJsonPath = resolve(out, 'render.json');
@@ -55,20 +59,24 @@ for (const [name, [w, h]] of Object.entries(shapes)) {
     const file = resolve(out, `film-${name}.${ext}`);
     const label = `film-${name}.${ext}`;
     if (!existsSync(file)) { fail(`${label} missing`); continue; }
-    const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]).toString());
-    const problems = checkProbe(probe, {width: w, height: h, seconds, maxBytes: LIMIT_BYTES, videoCodec, audio: Boolean(storyboard.music)});
-    if (problems.length) problems.forEach(p => fail(`${label}: ${p}`));
-    else ok(`${label}: ${w}x${h} ${videoCodec} ${Number(probe.format.duration).toFixed(2)} s ${probe.format.size} bytes`);
-    const {firstLuma, lastLuma} = firstLastLuma(file, w, h);
-    (firstLuma <= 30 ? ok : fail)(`${label}: first frame luma ${firstLuma.toFixed(1)} (max 30)`);
-    (lastLuma <= 30 ? ok : fail)(`${label}: last frame luma ${lastLuma.toFixed(1)} (max 30)`);
+    checked(label, () => {
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]).toString());
+      const problems = checkProbe(probe, {width: w, height: h, seconds, maxBytes: LIMIT_BYTES, videoCodec, audio: Boolean(storyboard.music)});
+      if (problems.length) problems.forEach(p => fail(`${label}: ${p}`));
+      else ok(`${label}: ${w}x${h} ${videoCodec} ${Number(probe.format.duration).toFixed(2)} s ${probe.format.size} bytes`);
+      const {firstLuma, lastLuma} = firstLastLuma(file, w, h);
+      (firstLuma <= 30 ? ok : fail)(`${label}: first frame luma ${firstLuma.toFixed(1)} (max 30)`);
+      (lastLuma <= 30 ? ok : fail)(`${label}: last frame luma ${lastLuma.toFixed(1)} (max 30)`);
+    });
   }
   for (const ext of ['jpg', 'webp']) {
     const file = resolve(out, `film-${name}-poster.${ext}`);
     const label = `film-${name}-poster.${ext}`;
     if (!existsSync(file)) { fail(`${label} missing`); continue; }
-    const luma = stillLuma(file, w, h);
-    (luma >= 25 ? ok : fail)(`${label}: luma ${luma.toFixed(1)} (min 25)`);
+    checked(label, () => {
+      const luma = stillLuma(file, w, h);
+      (luma >= 25 ? ok : fail)(`${label}: luma ${luma.toFixed(1)} (min 25)`);
+    });
   }
 }
 
@@ -78,11 +86,9 @@ if (release) {
   if (!existsSync(manifestPath)) fail('release: real manifest public/clips/manifest.json is missing (only the placeholder manifest exists)');
   else {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    for (const [id, c] of Object.entries(manifest.clips ?? {})) {
-      if (c.placeholder === true) fail(`release: clip "${id}" in public/clips/manifest.json is a placeholder`);
-      if (c.source == null) fail(`release: clip "${id}" has no source`);
-    }
-    if (!failures.some(f => f.startsWith('release: clip'))) ok('release: real manifest has no placeholders and every clip has a source');
+    const problems = releaseManifestProblems(manifest, storyboard);
+    problems.forEach(p => fail(`release: ${p}`));
+    if (!problems.length) ok(`release: real manifest has every storyboard clip, no placeholders, and a source on each`);
   }
 }
 

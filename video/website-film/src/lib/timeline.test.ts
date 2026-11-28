@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {buildTimeline} from './timeline';
+import {TURN_FRAMES} from './motion';
 import type {Captions, ClipEntry, ClipManifest, Storyboard} from './types';
 import sbJson from '../data/storyboard.json';
 import en from '../data/captions/en.json';
@@ -33,7 +34,7 @@ describe('buildTimeline', () => {
     expect(t.totalFrames).toBe(1560);
     expect(t.shots.map(s => s.id)).toEqual(
       ['signal', 'offline', 'paper', 'symbols', 'rescue', 'night', 'team', 'account', 'sight', 'end']);
-    expect(t.shots.map(s => s.from)).toEqual([0, 180, 330, 510, 660, 780, 900, 1080, 1200, 1350]);
+    expect(t.shots.map(s => s.from)).toEqual([0, 180, 330, 480, 630, 780, 900, 1080, 1200, 1350]);
     expect(t.posterFrame).toBe(180 + 75);
   });
   test('non-integer frames per beat round cumulatively', () => {
@@ -53,11 +54,33 @@ describe('buildTimeline', () => {
   test('unknown clip', () => expect(() => buildTimeline(withClip('paper', 'nope'), manifest10s, en))
     .toThrow('unknown clip "nope" in shot "paper"'));
   test('clip too short', () => expect(() => buildTimeline(sb, withDuration('paper', 3.2), en))
-    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 6.00 s'));
+    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 5.00 s'));
   test('film too long', () => expect(() => buildTimeline(withBeats('end', 30), manifest10s, en))
     .toThrow('film is 60.0 s; must be 45–55 s'));
   test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'night')))
     .toThrow('no caption for shot "night"'));
   test('team shot needs one ios and one android clip', () => expect(() =>
     buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team" needs one ios and one android clip'));
+});
+
+describe('storyboard push-ins', () => {
+  const secondsPerBeat = 60 / sb.bpm;
+  test('the shots the brief asks for have one, and only phone shots do', () => {
+    const withPush = sb.shots.filter(s => s.pushIns.length > 0).map(s => s.id);
+    expect(withPush).toEqual(['offline', 'paper', 'rescue', 'account', 'sight']);
+    for (const s of sb.shots.filter(s => s.pushIns.length > 0)) expect(s.kind).toBe('phone');
+  });
+  test('each rect is on screen and each push starts after the turn in and before the shot ends', () => {
+    for (const s of sb.shots) {
+      for (const p of s.pushIns) {
+        const [x, y, w, h] = p.rect;
+        expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+        expect(w).toBeGreaterThan(0); expect(h).toBeGreaterThan(0);
+        expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
+        expect(p.at * sb.fps).toBeGreaterThanOrEqual(TURN_FRAMES);
+        expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
+        expect(p.hold).toBeGreaterThan(0);
+      }
+    }
+  });
 });
