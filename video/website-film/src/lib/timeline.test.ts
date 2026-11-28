@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {buildTimeline} from './timeline';
-import {TURN_FRAMES} from './motion';
+import {PUSH_FRAMES, TURN_FRAMES, pushIn} from './motion';
 import type {Captions, ClipEntry, ClipManifest, Storyboard} from './types';
 import sbJson from '../data/storyboard.json';
 import en from '../data/captions/en.json';
@@ -81,6 +81,15 @@ describe('storyboard push-ins', () => {
         expect(p.at).toBeLessThan(s.beats * secondsPerBeat - 1);
         expect(p.hold).toBeGreaterThan(0);
       }
+    }
+  });
+  test('sight is back to 1x for a second before the turn out, so the red Blocked line reads whole', () => {
+    const sight = sb.shots.find(s => s.id === 'sight')!;
+    const shotFrames = sight.beats * secondsPerBeat * sb.fps;
+    for (const p of sight.pushIns) {
+      const end = p.at * sb.fps + PUSH_FRAMES + p.hold * sb.fps + PUSH_FRAMES;
+      expect(end).toBeLessThanOrEqual(shotFrames - 1 - TURN_FRAMES - sb.fps);
+      expect(pushIn(Math.round(end) + 1, sb.fps, sight.pushIns).scale).toBe(1);
     }
   });
 });
