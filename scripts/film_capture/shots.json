@@ -201,6 +201,18 @@
         37.787,
         -122.446
       ]
+    },
+    "ios-v2-paper": {
+      "device": "ios",
+      "test": "testFilmV2Paper",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-v2-geopdf": {
+      "device": "ios",
+      "test": "testFilmV2GeoPdf",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
     }
   },
   "clips": {

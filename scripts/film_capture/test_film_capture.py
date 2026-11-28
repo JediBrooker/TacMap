@@ -27,7 +27,7 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started,
                     xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
                     ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, IOS_GEOPDF_TAKES,
-                    IOSRecorder, AndroidRecorder)
+                    IOSRecorder, AndroidRecorder, files_storage_dir, ios_files_dir_cmd, IOS_FILES_TAKES)
 from unittest import mock  # noqa: E402
 import record  # noqa: E402
 try:
@@ -819,6 +819,47 @@ class RecordHelperTests(unittest.TestCase):
         self.assertFalse(instrument_passed("INSTRUMENTATION_FAILED: com.tacmap.test/x\n"))
 
 
+class FilesSeedTests(unittest.TestCase):
+    """The v2 import takes pick the fixtures in the real Files picker, from On My iPhone."""
+    GROUPS = ("group.com.apple.DocumentManager\t/Sim/Devices/FILM-UDID/data/Containers/Shared/AppGroup/A\n"
+              "group.com.apple.FileProvider.LocalStorage\t/Sim/Devices/FILM-UDID/data/Containers/Shared/AppGroup/B\n"
+              "group.com.apple.tipsnext\t/Sim/Devices/FILM-UDID/data/Containers/Shared/AppGroup/C\n")
+
+    def test_files_dir_cmd(self):
+        self.assertEqual(ios_files_dir_cmd("FILM-UDID"),
+                         ["xcrun", "simctl", "get_app_container", "FILM-UDID", "com.apple.DocumentsApp", "groups"])
+
+    def test_on_my_iphone_is_the_local_storage_group(self):
+        self.assertEqual(files_storage_dir(self.GROUPS, "FILM-UDID"),
+                         Path("/Sim/Devices/FILM-UDID/data/Containers/Shared/AppGroup/B/File Provider Storage"))
+
+    def test_storage_of_another_simulator_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "FILM-UDID"):
+            files_storage_dir(self.GROUPS.replace("Devices/FILM-UDID/", "Devices/OWNER-UDID/"), "FILM-UDID")
+
+    def test_missing_group_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "LocalStorage"):
+            files_storage_dir("group.com.apple.DocumentManager\t/Sim/Devices/FILM-UDID/x\n", "FILM-UDID")
+        with self.assertRaises(ValueError):
+            files_storage_dir("", "FILM-UDID")
+
+    def test_only_the_import_takes_seed(self):
+        self.assertEqual(IOS_FILES_TAKES, {"ios-v2-paper", "ios-v2-geopdf"})
+        shots = json.loads((HERE / "shots.json").read_text())
+        self.assertEqual(shots["recordings"]["ios-v2-paper"]["test"], "testFilmV2Paper")
+        self.assertEqual(shots["recordings"]["ios-v2-geopdf"]["test"], "testFilmV2GeoPdf")
+        # imported maps, not the satellite basemap: no simulated fix needed
+        for rec in IOS_FILES_TAKES:
+            self.assertEqual(shots["recordings"][rec]["device"], "ios")
+            self.assertNotIn("location", shots["recordings"][rec])
+
+    def test_v2_paper_gets_the_points(self):
+        shots = {"fixtures": {"paperPoints": POINTS}}
+        env = ios_extra_env("ios-v2-paper", shots, Path("/fx"), Path("/fc/room.private"))
+        self.assertEqual(env["FILM_PAPER_POINTS"], paper_points_env(POINTS))
+        self.assertNotIn("FILM_PAPER_POINTS", ios_extra_env("ios-v2-geopdf", shots, Path("/fx"), Path("/r")))
+
+
 class FakeRunner(Runner):
     """Runs nothing: records each command, and `effect(cmd, stdout_path)` plays the device's part."""
 
@@ -1104,6 +1145,52 @@ class DryRunTests(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn(f"{self.d}/fx/USGS_SF_North.pdf", p.stderr)
+            self.assertEqual(p.stdout, "")
+
+    def test_v2_imports_seed_on_my_iphone_after_install(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        out = self.dry("--ios-udid", "FILM-UDID", "--only", "ios-v2-paper", "ios-v2-geopdf",
+                       "--simctl-devices-json", str(devs)).stdout
+        storage = "/Devices/FILM-UDID/data/Containers/Shared/AppGroup/<LocalStorage>/File Provider Storage"
+        self.assertInOrder(out, "+ xcrun simctl erase FILM-UDID", "+ xcrun simctl install FILM-UDID",
+                           "+ xcrun simctl get_app_container FILM-UDID com.apple.DocumentsApp groups",
+                           "+ mkdir -p ", storage,
+                           f"+ cp {self.d}/fx/USGS_SF_North.pdf ", storage + "/USGS_SF_North.pdf",
+                           f"+ cp {self.d}/fx/USGS_SF_North_paper.pdf ", storage + "/USGS_SF_North_paper.pdf",
+                           "recordVideo", "/testFilmV2Paper", "recordVideo", "/testFilmV2GeoPdf")
+        self.assertEqual(out.count("get_app_container"), 1)  # once per session, before the first take
+        self.assertEqual(out.count("+ cp "), 2)
+        self.assertNotIn("OWNER-UDID", out)
+        self.assertNotIn("OTHER", out)
+        self.assertIn("'TEST_RUNNER_FILM_PAPER_POINTS=676.742,487.37,10SEG 48000 80000;", out)
+
+    def test_v2_imports_never_seed_another_simulator(self):
+        devs = self.d / "devices.json"
+        devs.write_text(json.dumps(DEVICES))
+        for udid in ("OWNER-UDID", "OTHER", "NOPE"):
+            p = self.dry("--ios-udid", udid, "--only", "ios-v2-paper", "--simctl-devices-json", str(devs),
+                         check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertNotIn("get_app_container", p.stdout)
+            self.assertNotIn("+ cp ", p.stdout)
+            self.assertNotIn("mkdir", p.stdout)
+
+    def test_other_takes_dont_seed(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-heatmap", "ios-paper").stdout
+        self.assertNotIn("get_app_container", out)
+        self.assertNotIn("File Provider Storage", out)
+
+    def test_v2_imports_need_both_fixtures(self):
+        # not a dry run: the missing fixtures stop it before any command
+        for rec in ("ios-v2-paper", "ios-v2-geopdf"):
+            p = subprocess.run([sys.executable, str(HERE / "record.py"), "--ios-udid", "S", "--only", rec,
+                                "--raw", str(self.d / "raw"), "--fixtures", str(self.d / "fx"),
+                                "--room", str(self.d / "room.private"), "--shots", str(self.d / "shots.json")],
+                               capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(f"{self.d}/fx/USGS_SF_North.pdf", p.stderr)
+            self.assertIn(f"{self.d}/fx/USGS_SF_North_paper.pdf", p.stderr)
             self.assertEqual(p.stdout, "")
 
     def test_unknown_recording(self):

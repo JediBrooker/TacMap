@@ -482,6 +482,237 @@ final class FilmCaptureTests: XCTestCase {
         hold(3)
     }
 
+    // MARK: - v2 import takes
+    //
+    // The only takes that show imported maps, offline basemap, no simulated fix. Both go through the
+    // real Files picker: record.py drops just the two fixtures into On My iPhone after install, and
+    // the test always browses there by hand so Recents (or wherever the picker was last) never shows.
+    // Run them in separate sessions: the GeoPDF should land on an empty map, not on the paper copy
+    // the paper take just calibrated (it's the same sheet, you couldn't tell them apart).
+
+    /// Ch 6a: pick the plain copy in Files, NAD83, four printed grid crossings via calibration-point
+    /// relaunches like testFilmPaper (relaunches get trimmed). The last one goes in a touch off the
+    /// crossing, then gets moved onto it (select, Move, nudge the map, Set here) before Finish.
+    func testFilmV2Paper() throws {
+        let points = try paperPoints()
+        let name = try fixtureName("FILM_PAPER_PDF", default: "fixtures/USGS_SF_North_paper.pdf")
+        launch(camera: paperOverviewCamera)
+        waitForMap()
+        hold(2)
+        importFromFiles(name)
+        let nad = app.buttons["calibration.datum.NAD83"]
+        let add = app.buttons["calibration.add"]
+        XCTAssertTrue(nad.waitForExistence(timeout: 60) || add.exists,
+                      "No calibration after picking \(name): \(app.debugDescription)")
+        waitUntil("exists == false", app.descendants(matching: .any)["import.progress"], timeout: 60, "Import still running")
+        mark("imported")
+        hold(3)
+        // Relaunching before the first point loses the calibration (nothing is saved as a draft
+        // until a point goes in), so the first relaunch also passes the same file to the debug
+        // import hook. That's a duplicate of what the picker just added: the app only reopens that
+        // library entry for calibrating (nothing new is imported), and the hook puts the camera on
+        // the crossing. The datum gets picked on this second go.
+        let pdf = try setting("FILM_PAPER_PDF", default: "fixtures/USGS_SF_North_paper.pdf")
+        for (index, point) in points.enumerated() {
+            // the fine-tune point goes in beside its crossing, about 30 m off
+            let page = index == finePoint ? nudged(point.page) : point.page
+            if index == 0 {
+                launch(pdf: pdf, point: page, camera: placeCamera)
+                if !nad.waitForExistence(timeout: 30) { tap("calibration.datum") }
+                for _ in 0..<7 { if nad.exists && nad.isHittable { break }; scrollUp() }
+                XCTAssertTrue(nad.exists && nad.isHittable, "No NAD83 datum: \(app.debugDescription)")
+                hold(3) // let the "already in your library" toast go first
+                filmTap(nad)
+                hold(1.5)
+            } else {
+                launch(point: page, camera: placeCamera)
+            }
+            tap("calibration.add", timeout: 20)
+            let field = app.textFields["calibration.entry.field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+            filmTap(field)
+            field.typeText(point.mgrs)
+            if button("Hide keyboard").exists { tap("Hide keyboard", hold: 1) } else { field.typeText("\n"); hold(1) }
+            tap("calibration.entry.save")
+        }
+        print("film: fit with point \(finePoint + 1) off: \(calibrationStatus())")
+
+        // where the real crossing reads in the header, then off to where the point actually went
+        launch(point: points[finePoint].page, camera: moveCamera)
+        XCTAssertTrue(add.waitForExistence(timeout: 20), app.debugDescription)
+        let target = try XCTUnwrap(headerGrid(), "No MGRS readout while calibrating: \(app.debugDescription)")
+        hold(1)
+        mark("move-start")
+        tap("calibration.points")
+        tap("calibration.points.row.\(finePoint + 1)", hold: 2) // selects it and flies to it
+        tap("calibration.move")
+        nudge(to: target)
+        let setHere = app.buttons["calibration.setHere"]
+        XCTAssertTrue(setHere.exists && setHere.isEnabled, "No Set here: \(app.debugDescription)")
+        filmTap(setHere)
+        mark("point-moved")
+        hold(3)
+        let fit = calibrationStatus()
+        print("film: fit after the move: \(fit)")
+        let rms = try XCTUnwrap(rmsMetres(fit), "No RMS in the fit status: \(fit)")
+        XCTAssertLessThanOrEqual(rms, 8, "The fit should read a few metres after the move, got: \(fit)")
+
+        launch(camera: paperOverviewCamera)
+        let finish = app.buttons["calibration.finish"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 20), app.debugDescription)
+        waitUntil("isEnabled == true", finish, timeout: 10, "Finish stays disabled with four points")
+        hold(2)
+        filmTap(finish)
+        hold(1)
+        if button("Finish anyway").waitForExistence(timeout: 2) {
+            // four points 4 km apart cover a small part of the sheet, so it asks about the spread
+            // (as in ios-paper). a poor-fit warning would be a bad take though
+            let warning = app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+            print("film: finish asked: \(warning)")
+            XCTAssertFalse(warning.localizedCaseInsensitiveContains("poor"), "Finish warned about the fit: \(warning)")
+            tap("Finish anyway")
+        }
+        XCTAssertFalse(add.waitForExistence(timeout: 3), "Still calibrating")
+        mark("calibrated")
+        hold(4)
+    }
+
+    /// Ch 6b: pick the GeoPDF in Files and it opens georeferenced straight away; pan so the
+    /// readout moves, hold.
+    func testFilmV2GeoPdf() throws {
+        let name = try fixtureName("FILM_GEOPDF", default: "fixtures/USGS_SF_North.pdf")
+        launch(camera: paperOverviewCamera)
+        waitForMap()
+        hold(2)
+        importFromFiles(name)
+        let offline = app.staticTexts["Offline basemap"]
+        XCTAssertTrue(offline.waitForExistence(timeout: 60), "The GeoPDF didn't open as a map: \(app.debugDescription)")
+        waitUntil("exists == false", app.descendants(matching: .any)["import.progress"], timeout: 60, "Import still running")
+        XCTAssertFalse(app.buttons["calibration.add"].exists, "A GeoPDF shouldn't need calibrating")
+        mark("geopdf-ready")
+        hold(3)
+        let before = headerGrid()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.58))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.42)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        let moved = NSPredicate { _, _ in self.headerGrid().map { now in before.map { now != $0 } ?? true } ?? false }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 10),
+                       .completed, "The readout didn't follow the pan: \(app.debugDescription)")
+        mark("geopdf-panned")
+        hold(3)
+    }
+
+    /// Point 4 (10SEG 48000 84000, top left) is the one that gets fine-tuned.
+    private let finePoint = 3
+    private let placeCamera = "37.786,-122.438,16" // lat/lon unused: the calibration point wins
+    private let moveCamera = "37.80,-122.438,18"   // close in, so the nudge reads. lat feeds nudge()
+
+    /// About 30 m right of and below the crossing (3 and 2.2 PDF points at 1:24,000).
+    private func nudged(_ page: String) -> String {
+        let xy = page.split(separator: ",").compactMap { Double($0) }
+        return "\(xy[0] + 3),\(xy[1] - 2.2)"
+    }
+
+    /// File name as the picker shows it (no extension) from the env path record.py passes.
+    private func fixtureName(_ key: String, default relative: String) throws -> String {
+        URL(fileURLWithPath: try setting(key, default: relative)).deletingPathExtension().lastPathComponent
+    }
+
+    /// Menu > Add a map, then the system Files picker, in On My iPhone, then `name`. It opens straight
+    /// in On My iPhone on a fresh sim (no iCloud), but if it ever comes up on Recent or some other
+    /// folder, go Browse > On My iPhone by hand.
+    private func importFromFiles(_ name: String) {
+        menu("menu.addMap")
+        let local = app.otherElements.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "DOC.browsingRoot Source: com.apple.FileProvider.LocalStorage")).firstMatch
+        let tabs = app.tabBars["DOC.browsingModeTabBar"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 20), "No Files picker: \(app.debugDescription)")
+        // its folder view loads a moment after the tab bar, the first time especially
+        if !local.waitForExistence(timeout: 8) {
+            filmTap(tabs.buttons["Browse"])
+            hold(1.5)
+            if !local.exists {
+                let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "On My iPhone")).firstMatch
+                let back = app.navigationBars.buttons["BackButton"]
+                if !row.exists && back.exists && back.isHittable { filmTap(back); hold(1.5) } // up to the Browse list
+                XCTAssertTrue(row.waitForExistence(timeout: 5), "No On My iPhone under Browse: \(app.debugDescription)")
+                filmTap(row)
+            }
+        }
+        XCTAssertTrue(local.waitForExistence(timeout: 10), "Picker isn't in On My iPhone: \(app.debugDescription)")
+        // the cell's id is "<name>, pdf": exact, so USGS_SF_North never picks USGS_SF_North_paper
+        let file = app.cells["\(name), pdf"]
+        XCTAssertTrue(file.waitForExistence(timeout: 15), "No \(name) in On My iPhone: \(app.debugDescription)")
+        waitUntil("isHittable == true", file, timeout: 5, "\(name) is there but not tappable")
+        mark("picker-open")
+        hold(2)
+        // on the icon: a tap on the name label didn't pick it (2026-11-29 rehearsal)
+        for _ in 0..<2 {
+            let f = file.frame, a = app.frame
+            logTap(x: (f.midX - a.minX) / a.width, y: (f.minY + f.height * 0.25 - a.minY) / a.height)
+            file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+            if tabs.waitForNonExistence(timeout: 4) { break }
+        }
+        XCTAssertFalse(tabs.exists, "The picker stayed open after picking \(name): \(app.debugDescription)")
+        hold(1)
+    }
+
+    private func calibrationStatus() -> String {
+        let status = app.staticTexts["calibration.status"]
+        return status.waitForExistence(timeout: 5) ? status.label : ""
+    }
+
+    /// "4 points · RMS 2 m · Good" -> 2. nil if there's no RMS in it (or it's in km).
+    private func rmsMetres(_ text: String) -> Double? {
+        guard let r = text.range(of: #"RMS ([0-9.,]+) m\b"#, options: .regularExpression) else { return nil }
+        return Double(text[r].dropFirst(4).dropLast(2).replacingOccurrences(of: ",", with: "."))
+    }
+
+    /// The header's MGRS easting and northing in metres, within the 100 km square. nil without one.
+    private func headerGrid() -> (e: Double, n: Double)? {
+        let readout = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "MGRS coordinate")).firstMatch
+        guard readout.exists else { return nil }
+        // "MGRS coordinate 10S EG 48000 84000": the last two digit runs, whatever the precision
+        let runs = readout.label.split(whereSeparator: { !$0.isNumber }).map(String.init)
+        guard runs.count >= 3, let e = Double(runs[runs.count - 2]), let n = Double(runs[runs.count - 1]),
+              runs[runs.count - 2].count == runs[runs.count - 1].count else { return nil }
+        let scale = pow(10, Double(5 - runs[runs.count - 1].count))
+        return (e * scale, n * scale)
+    }
+
+    /// Drags the map (the crosshair stays put) until the header reads `target`, give or take
+    /// a metre and a half. Drags under the pan threshold go out and back so they still register.
+    private func nudge(to target: (e: Double, n: Double)) {
+        let parts = moveCamera.split(separator: ",").compactMap { Double($0) }
+        let mpp = 156_543.033_92 * cos(parts[0] * .pi / 180) / pow(2, parts[2]) // metres per screen point
+        let a = app.frame
+        let centre = CGPoint(x: a.midX - a.minX, y: (a.height) * 0.42)
+        func drag(_ dx: Double, _ dy: Double) {
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: centre.x - dx / 2, dy: centre.y - dy / 2))
+                .press(forDuration: 0.3, thenDragTo: origin.withOffset(CGVector(dx: centre.x + dx / 2, dy: centre.y + dy / 2)),
+                       withVelocity: .slow, thenHoldForDuration: 0.4)
+            hold(1)
+        }
+        for attempt in 0..<4 {
+            guard let now = headerGrid() else { XCTFail("No MGRS readout while moving: \(app.debugDescription)"); return }
+            let dE = target.e - now.e, dN = target.n - now.n
+            print("film: nudge \(attempt): \(dE) m E, \(dN) m N to go")
+            if hypot(dE, dN) <= 1.5 { return }
+            // the map follows the finger: drag left to bring the crosshair east, down to go north
+            let dx = -dE / mpp, dy = dN / mpp
+            if hypot(dx, dy) < 25 {
+                drag(dx, dy + 60)
+                drag(0, -60)
+            } else {
+                drag(dx, dy)
+            }
+        }
+        if let now = headerGrid() {
+            XCTAssertLessThanOrEqual(hypot(target.e - now.e, target.n - now.n), 3, "Couldn't get the crosshair onto the crossing")
+        }
+    }
+
     // MARK: - Shared steps
 
     /// Both header readouts are live: a fix (FROM ME) and a fetched terrain height (ELEV).

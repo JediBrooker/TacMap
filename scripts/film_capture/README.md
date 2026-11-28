@@ -326,6 +326,46 @@ export), so `ios-v2-track` shows the user dot walking and the REC pill counting
 points. The heat map has no accessibility element either: the test compares
 screenshots and waits for the map to get much more colourful.
 
+### v2 import takes (iOS)
+
+`ios-v2-paper` and `ios-v2-geopdf` are the only takes that show imported maps
+(offline basemap, no simulated fix). Both import through the app's real "Add a
+map" row and the system Files picker. After the erase and install, `record.py`
+asks `simctl get_app_container $UDID com.apple.DocumentsApp groups` for Files'
+`group.com.apple.FileProvider.LocalStorage` folder and copies both fixtures into
+its `File Provider Storage`, which Files shows as On My iPhone. It refuses a
+folder that isn't under the film simulator's own `Devices/<UDID>/`, and only
+does this when one of these two takes is in the run. On a fresh simulator the
+picker opens straight in On My iPhone (no iCloud); the test goes Browse > On My
+iPhone by hand if it ever doesn't, so Recent never gets used. Marks:
+`picker-open` (On My iPhone with the two fixtures), then `imported`,
+`move-start`, `point-moved`, `calibrated` for the paper take and `geopdf-ready`,
+`geopdf-panned` for the GeoPDF. The menu's top row is the trial notice: cut
+everything before `picker-open`.
+
+The paper take picks `USGS_SF_North_paper` and the calibration opens. The four
+points then go in as in `ios-paper`, one `TACMAP_DEBUG_CALIBRATION_POINT`
+relaunch each (cut them). A relaunch before the first point loses the
+calibration (there's no draft until a point is in), so the first relaunch also
+hands the same file to the debug import hook: it's a duplicate, so the app just
+reopens the entry the picker made and the datum gets picked then. Point 4 goes
+in about 30 m off its crossing (3 and 2.2 PDF points), so the fit reads poor.
+Then a relaunch centres on the real crossing at zoom 18 and the test reads its
+MGRS off the header, selects point 4 in Points (the map flies to it), taps Move,
+drags the map until the header reads the crossing again (within 1.5 m) and taps
+Set here (the 2026-11-29 rehearsal went from RMS 7.9 m to 0.3 m). It fails
+unless the fit then reads RMS 8 m or better. Finish asks about the points'
+spread (four points 4 km apart on a bigger sheet, as in `ios-paper`) and gets
+"Finish anyway"; a poor-fit warning there fails the take.
+
+Run the two in separate sessions, so the GeoPDF lands on an empty map rather than
+on the paper copy that was just calibrated (same sheet, you couldn't tell):
+
+```sh
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-paper
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-geopdf
+```
+
 Every iOS run erases the film simulator first, so a retake with `--only` also
 starts from a fresh app (earlier takes' data is gone). `--fresh-install` now
 only matters on Android (it reinstalls `com.tacmap.film`). Without `--only` it records every take for the devices

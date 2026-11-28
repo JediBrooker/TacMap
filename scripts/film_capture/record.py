@@ -73,6 +73,13 @@ ROOM_TAKES = {"ios-team", "ios-account", "android-team"}
 AIRPLANE_TAKES = {"android-signal"}
 # Imported-map demos are the only takes that need the GeoPDF fixture.
 IOS_GEOPDF_TAKES = {"ios-offline"}
+# v2 imports go through the real Files picker, so both fixtures get dropped into the film sim's
+# On My iPhone first (Files' local storage group). Nothing else is ever put there.
+IOS_FILES_TAKES = {"ios-v2-paper", "ios-v2-geopdf"}
+IOS_PAPER_TAKES = {"ios-paper", "ios-v2-paper"}
+FILES_APP = "com.apple.DocumentsApp"
+FILES_LOCAL_GROUP = "group.com.apple.FileProvider.LocalStorage"
+FILES_LOCAL_DIR = "File Provider Storage"  # what Files shows as On My iPhone
 ROOM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # SyncCrypto.generateJoinCode
 ROOM_PLACEHOLDER = "<room code>"
 STARTED = re.compile(r"recording started", re.I)
@@ -175,6 +182,25 @@ def simulator_name(devices_json, udid):
     return None
 
 
+def ios_files_dir_cmd(udid):
+    """Lists the Files app's group containers on the sim, one "<group>\t<path>" per line."""
+    return ["xcrun", "simctl", "get_app_container", udid, FILES_APP, "groups"]
+
+
+def files_storage_dir(text, udid):
+    """On My iPhone, from ios_files_dir_cmd's output. Refuses a path that isn't under this simulator's
+    own device folder, so the fixtures can only ever land on the film sim."""
+    for line in (text or "").splitlines():
+        group, _, path = line.partition("\t")
+        if group.strip() != FILES_LOCAL_GROUP:
+            continue
+        path = path.strip()
+        if f"/Devices/{udid}/" not in path:
+            raise ValueError(f"{FILES_LOCAL_GROUP} is at {path}, which isn't simulator {udid}'s")
+        return Path(path) / FILES_LOCAL_DIR
+    raise ValueError(f"no {FILES_LOCAL_GROUP} container on simulator {udid} (is it booted?)")
+
+
 def ios_fresh_install_cmds(udid, app):
     return [["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], ios_install_cmd(udid, app)]
 
@@ -242,7 +268,7 @@ def paper_points_env(points):
 def ios_extra_env(rec, shots, fixtures, room_file):
     env = {"FILM_GEOPDF": str(Path(fixtures) / GEOPDF), "FILM_PAPER_PDF": str(Path(fixtures) / PAPER_PDF),
            "FILM_ROOM_FILE": str(room_file)}
-    if rec == "ios-paper":
+    if rec in IOS_PAPER_TAKES:
         env["FILM_PAPER_POINTS"] = paper_points_env(shots["fixtures"]["paperPoints"])
     return env
 
@@ -727,6 +753,22 @@ def record_group(runner, args, shots, group, team_code):
     return failed
 
 
+def seed_files(runner, args):
+    """Copies both fixtures into the film sim's On My iPhone, after the erase and install. --ios-udid has
+    already been checked to be the film sim, and files_storage_dir only accepts that sim's own folder."""
+    udid = args.ios_udid
+    placeholder = (f"{FILES_LOCAL_GROUP}\t<CoreSimulator>/Devices/{udid}/data/Containers/Shared/AppGroup/"
+                   "<LocalStorage>")
+    text = runner.capture(ios_files_dir_cmd(udid), placeholder)
+    try:
+        storage = files_storage_dir(text, udid)
+    except ValueError as e:
+        sys.exit(f"can't seed On My iPhone: {e}")
+    runner.run(["mkdir", "-p", str(storage)])
+    for name in (GEOPDF, PAPER_PDF):
+        runner.run(["cp", str(args.fixtures / name), str(storage / name)])
+
+
 def devices_json(runner, args):
     """Parsed `simctl list devices --json`, or None for a dry run with nothing to read."""
     if args.simctl_devices_json:
@@ -787,7 +829,7 @@ def selection(ap, args, shots):
 def preflight(args, shots, groups):
     """Problems that would only show up half way through a run."""
     takes = {rec for g in groups for rec, _ in g}
-    if "ios-paper" in takes:
+    if takes & IOS_PAPER_TAKES:
         try:
             paper_points_env(shots["fixtures"]["paperPoints"])
         except ValueError as e:
@@ -795,9 +837,9 @@ def preflight(args, shots, groups):
     if args.dry_run:
         return
     need = []
-    if takes & IOS_GEOPDF_TAKES or "android-signal" in takes:
+    if takes & (IOS_GEOPDF_TAKES | IOS_FILES_TAKES) or "android-signal" in takes:
         need.append(args.fixtures / GEOPDF)
-    if "ios-paper" in takes:
+    if takes & ({"ios-paper"} | IOS_FILES_TAKES):
         need.append(args.fixtures / PAPER_PDF)
     if takes & ROOM_TAKES:
         need.append(args.room)
@@ -900,6 +942,8 @@ def main(argv=None):
         for cmd in film_prepare_cmds(args.ios_udid):
             runner.run(cmd, check="shutdown" not in cmd)  # already shut down is fine
         runner.run(ios_install_cmd(args.ios_udid, ios_app))  # the erase removed the app: a genuine new trial
+        if any(r in IOS_FILES_TAKES for r, _ in takes):
+            seed_files(runner, args)
     fixes = [("-122.445", "37.774"), ("-122.443", "37.775"), ("-122.447", "37.773")]
     for serial, (lon, lat) in zip(android_serials, fixes):
         for cmd in android_install_cmds(serial, fresh=args.fresh_install):
