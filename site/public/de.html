@@ -212,6 +212,8 @@
   .feature-video{margin-top:40px;border:1px solid var(--line);border-radius:6px;
     overflow:hidden;background:var(--void-2)}
   .feature-video video{display:block;width:100%;height:auto;max-height:78vh;object-fit:contain}
+  /* phones get the 4:5 film from first paint, so the box doesn't jump when metadata lands */
+  @media(max-width:700px){#film video{aspect-ratio:4/5}}
 
   /* ---- screens rail ---- */
   .rail{margin-top:40px;display:flex;gap:18px;overflow-x:auto;overflow-y:hidden;

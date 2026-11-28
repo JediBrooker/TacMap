@@ -31,14 +31,26 @@ for (const [file, prefix] of pages) {
     const hasMedia = sources.map((s) => s.includes('media="(max-width: 700px)"'));
     assert.deepEqual(hasMedia, [true, true, false, false]);
     assert.ok(video.includes(`poster="${prefix}wide-poster.jpg"`));
+    assert.ok(video.includes('width="1920" height="1080"'));
 
     // every referenced file is really there and small enough
-    for (const s of [...srcs, `${prefix}wide-poster.jpg`, `${prefix}wide-poster.webp`]) {
+    for (const s of [...srcs, `${prefix}wide-poster.jpg`]) {
       const info = await stat(new URL(s.replace(/^\//, ""), pub));
       assert.ok(info.size > 0 && info.size <= MAX_BYTES, `${s} is ${info.size} bytes`);
     }
   });
 }
+
+test("phones get a 4:5 film box from first paint, in both languages", async () => {
+  // the tall cut is 4:5 but the attrs say 16:9, so without this rule the box jumps when metadata lands
+  const rule = "@media(max-width:700px){#film video{aspect-ratio:4/5}}";
+  for (const file of ["index.html", "de.html"]) {
+    assert.ok((await read(file)).includes(rule), `${file} lacks the 4:5 phone rule`);
+  }
+  // no tall poster is shipped (a plain poster attr can't switch by media query without JS)
+  await assert.rejects(stat(new URL("assets/video/film-tall-poster.jpg", pub)));
+  await assert.rejects(stat(new URL("assets/video/film-wide-poster.webp", pub)));
+});
 
 test("index.html aria-label carries every caption line", async () => {
   const doc = await read("index.html");
