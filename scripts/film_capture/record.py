@@ -687,7 +687,7 @@ def preflight(args, shots, groups):
         return
     need = []
     android = any(shots["recordings"][r]["device"] == "android" for r in takes)
-    if takes & {"ios-offline", "ios-symbols", "ios-night"} or android:
+    if takes & {"ios-offline", "ios-symbols", "ios-night", "ios-team"} or android:
         need.append(args.fixtures / GEOPDF)
     if "ios-paper" in takes:
         need.append(args.fixtures / PAPER_PDF)

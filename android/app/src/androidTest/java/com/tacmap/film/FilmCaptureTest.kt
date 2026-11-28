@@ -69,6 +69,10 @@ class FilmCaptureTest {
     fun setUp() {
         val out = InstrumentationRegistry.getArguments().getString("filmOutput")
         assumeTrue("Film capture only: record.py passes filmOutput (scripts/film_capture/README.md)", out != null)
+        // the takes change settings and import a map: never in the owner's com.tacmap
+        check(context.packageName == "com.tacmap.film") {
+            "Film takes run only in com.tacmap.film: build with -PtacmapFilmCapture=true (record.py does)"
+        }
         recording = requireNotNull(args.getString("filmRecording")) {
             "filmRecording names the take, e.g. android-signal"
         }

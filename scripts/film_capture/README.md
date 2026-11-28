@@ -135,6 +135,8 @@ For Android takes `record.py` copies the GeoPDF into the film app's own files
 app can't read `/data/local/tmp`). Both Android takes import it with the debug
 hook. In the team take that keeps the camera put: with a sheet active, a GPS
 fix off the sheet (the emulator's default location) doesn't recentre the map.
+`ios-team` imports the same GeoPDF with the same camera, so both phones show
+one map and the iPhone's symbol lands in the middle of the Android screen.
 A re-import of the same file shows a short duplicate notice, so record the
 opener after a `--fresh-install` when you can.
 
@@ -221,7 +223,9 @@ The iOS takes skip unless `FILM_OUTPUT` is set, and the Android ones unless
 To run the Android harness through Gradle (for example, to check that it
 skips), always add `-PtacmapFilmCapture=true`. `connectedDebugAndroidTest`
 installs the debug app and uninstalls it after the run, and without the
-property that app is the owner's `com.tacmap`:
+property that app is the owner's `com.tacmap`. `android/app/build.gradle.kts`
+refuses a run that names the `com.tacmap.film` package or passes `filmOutput`
+without the property, and the harness fails unless it runs in `com.tacmap.film`.
 
 ```sh
 cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true \

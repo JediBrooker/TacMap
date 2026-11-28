@@ -42,6 +42,27 @@ val injectedVersionCode: Int? = providers.gradleProperty("VERSION_CODE").orNull
 // app's Keystore key on uninstall). Opt-in only: default and CI builds are unchanged.
 val filmCaptureBuild: Boolean = providers.gradleProperty("tacmapFilmCapture").orNull == "true"
 
+// A Gradle run of the film harness (com.tacmap.film.FilmCaptureTest) must use that id
+// too: connectedDebugAndroidTest installs the debug app, the takes change its settings,
+// and AGP uninstalls it after the run. Without the property that app is com.tacmap.
+// Only runs naming the com.tacmap.film package, or passing filmOutput, are refused, so
+// CI's class list and runs without these arguments are unaffected.
+val filmHarnessRequested: Boolean = run {
+    fun runnerArgument(name: String): List<String> =
+        providers.gradleProperty("android.testInstrumentationRunnerArguments.$name").orNull.orEmpty()
+            .split(',').map { it.trim().substringBefore('#') }
+    runnerArgument("class").any { it.startsWith("com.tacmap.film.") } ||
+        runnerArgument("package").any { it == "com.tacmap.film" || it.startsWith("com.tacmap.film.") } ||
+        providers.gradleProperty("android.testInstrumentationRunnerArguments.filmOutput").isPresent
+}
+if (filmHarnessRequested && !filmCaptureBuild) {
+    throw GradleException(
+        "FilmCaptureTest runs only in the separate film app: add -PtacmapFilmCapture=true " +
+            "(scripts/film_capture/README.md). Without it Gradle would install com.tacmap, " +
+            "and uninstalling it afterwards deletes its data."
+    )
+}
+
 val releaseStoreFilePath = providers.gradleProperty("TACTICALMAPS_RELEASE_STORE_FILE")
     .orElse(providers.environmentVariable("TACTICALMAPS_RELEASE_STORE_FILE"))
 val releaseStorePassword = providers.gradleProperty("TACTICALMAPS_RELEASE_STORE_PASSWORD")

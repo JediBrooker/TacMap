@@ -124,9 +124,12 @@ final class FilmCaptureTests: XCTestCase {
     }
 
     /// Shot 6, iPhone side: join the room as ALPHA, then add a symbol at the
-    /// crosshair while the Android phone (BRAVO) watches it arrive.
+    /// crosshair while the Android phone (BRAVO) watches it arrive. Same GeoPDF
+    /// and camera as FilmCaptureTest.filmTeamAndroid: one map on both phones, and
+    /// the symbol lands in the middle of the Android screen.
     func testFilmTeamIOS() throws {
-        launch(camera: teamCamera, online: true)
+        let pdf = try geoPDF()
+        launch(pdf: pdf, camera: teamCamera, online: true)
         waitForMap()
         hold(2)
         try openRoom()

@@ -383,7 +383,7 @@ Task 8 runs in the cloud.
 - Produces (`record.py`): during `android-signal`, run `adb shell cmd connectivity airplane-mode enable` at `airplaneAt` s after `startWall`, and disable it afterwards. Stop `screenrecord` with SIGINT and wait before pulling.
 
 - [ ] **Step 1: Write a failing test** for the airplane-mode command and its timing in `record.py` (`airplane_cmd(serial, on: bool) -> list[str]`). **Step 2: Run** (FAIL). **Step 3: Implement.** **Step 4: Run** (PASS).
-- [ ] **Step 5 (Mac): Verify.** `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.film.FilmCaptureTest` without `filmOutput`: tests are skipped. With `filmOutput`, `filmSignal` passes and its recording shows the airplane icon appear while the map stays sharp.
+- [ ] **Step 5 (Mac): Verify.** `./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.film.FilmCaptureTest` without `filmOutput`: tests are skipped. The run with `filmOutput` goes through record.py (`python3 scripts/film_capture/record.py --android-serial emulator-5560 --fresh-install --only android-signal`): `filmSignal` passes and its recording shows the airplane icon appear while the map stays sharp. Never point plain `connectedDebugAndroidTest` (without `-PtacmapFilmCapture=true`) at FilmCaptureTest: it would install the owner's `com.tacmap` and uninstall it afterwards, and the Gradle guard in `android/app/build.gradle.kts` now refuses it.
 - [ ] **Step 6: Commit.** After pushing, confirm the PR's Android CI is green (the test skips).
 
 ### Task 11: Record, trim, commit the clips

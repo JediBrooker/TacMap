@@ -5,6 +5,7 @@
 import argparse
 import io
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +25,8 @@ from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_d
                     convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
                     ios_fresh_install_cmds, ios_record_cmd, ios_restore_cmds, ios_status_bar_cmd, masked,
                     new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
-                    tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner)
+                    tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
+                    ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE)
 try:
     from pypdf import PdfReader
     from strip_georef import strip
@@ -382,6 +384,36 @@ class RecordHelperTests(unittest.TestCase):
                           "filmGeoPdf": "files/film-fixtures/USGS_SF_North.pdf", "teamCode": "3:X"})
         self.assertEqual(android_args("android-team", "3:X", companion=True)["filmCompanion"], "true")
 
+    def test_film_app_id_stays_in_step(self):
+        # record.py's property, build.gradle.kts's suffix and the harness's own check name the same app, so no
+        # take, install or uninstall can land on the owner's com.tacmap
+        root = HERE.parents[1]
+        gradle = (root / "android/app/build.gradle.kts").read_text()
+        kotlin = (root / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
+        prop, value = ANDROID_FILM_PROPERTY.removeprefix("-P").split("=")
+        self.assertEqual(value, "true")
+        self.assertIn(f'providers.gradleProperty("{prop}").orNull == "true"', gradle)
+        suffix = ANDROID_FILM_PACKAGE.removeprefix(ANDROID_PACKAGE)
+        self.assertEqual(suffix, ".film")
+        self.assertIn(f'applicationIdSuffix = "{suffix}"', gradle)
+        # a Gradle run naming the harness without the property is refused before anything is installed
+        self.assertIn('"android.testInstrumentationRunnerArguments.$name"', gradle)
+        self.assertIn(f'"{ANDROID_FILM_PACKAGE}."', gradle)
+        self.assertIn(f'check(context.packageName == "{ANDROID_FILM_PACKAGE}")', kotlin)
+
+    def test_both_phones_show_the_same_team_map(self):
+        # "One map for the whole team": the same GeoPDF and camera, so the iPhone's symbol lands mid-screen on both
+        root = HERE.parents[1]
+        swift = (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
+        kotlin = (root / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
+        ios_camera = re.search(r'teamCamera = "([^"]+)"', swift).group(1)
+        android_camera = re.search(r'TEAM_CAMERA = "([^"]+)"', kotlin).group(1)
+        self.assertEqual(android_camera.split(",")[:3], ios_camera.split(","))
+        ios_team = swift.split("func testFilmTeamIOS()")[1].split("    func ")[0]
+        self.assertIn("let pdf = try geoPDF()\n        launch(pdf: pdf, camera: teamCamera, online: true)", ios_team)
+        android_team = kotlin.split("fun filmTeamAndroid()")[1].split("    fun ")[0]
+        self.assertIn("launch(pdf = geoPdf(), camera = TEAM_CAMERA, online = true)", android_team)
+
     def test_shots_name_real_harness_tests(self):
         root = HERE.parents[1]
         harness = {"ios": (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text(),
@@ -734,8 +766,9 @@ class DryRunTests(unittest.TestCase):
 
     def test_android_takes_need_the_geopdf(self):
         # not a dry run: the missing fixture stops it before any command
-        for rec in ("android-signal", "android-team"):
-            p = subprocess.run([sys.executable, str(HERE / "record.py"), "--android-serial", "S", "--only", rec,
+        for device, rec in (("--android-serial", "android-signal"), ("--android-serial", "android-team"),
+                            ("--ios-udid", "ios-team")):
+            p = subprocess.run([sys.executable, str(HERE / "record.py"), device, "S", "--only", rec,
                                 "--raw", str(self.d / "raw"), "--fixtures", str(self.d / "fx"),
                                 "--room", str(self.d / "room.private"), "--shots", str(self.d / "shots.json")],
                                capture_output=True, text=True)
