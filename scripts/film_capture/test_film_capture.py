@@ -2,7 +2,7 @@
 
     python3 -m unittest discover -s scripts/film_capture -p 'test_*.py'
 """
-import argparse
+import contextlib
 import io
 import json
 import re
@@ -10,7 +10,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import unittest
@@ -20,14 +19,17 @@ sys.path.insert(0, str(HERE))
 from trim import (aligned_segments, check_bounds, clip_taps, clips_to_resolve, cut_times, ffmpeg_filter,  # noqa: E402
                   input_args, merge_manifest, output_duration, to_output_time, validate_shots, video_start)
 from record import (adb_instrument_cmd, airplane_check, airplane_cmd, airplane_delay, android_args,  # noqa: E402
-                    android_backup_cmd, android_build_cmd, android_install_cmds, android_push_fixture_cmd,
-                    android_record_cmd, android_restore_cmds, android_reverse_cmd, backup, film_simulator_cmds,
+                    android_build_cmd, android_install_cmds, android_push_fixture_cmd,
+                    android_record_cmd, android_reverse_cmd, film_simulator_cmds,
                     find_film_simulator, simulator_name, film_prepare_cmds, FILM_SIM_NAME, clock_delta,
-                    convert_taps, instrument_passed, ios_backup_cmd, ios_backup_valid, ios_extra_env,
-                    ios_fresh_install_cmds, parse_device_taps, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_restore_cmds, ios_status_bar_cmd, masked,
-                    new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started, restore,
-                    tar_entries, xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
-                    ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, ANDROID_PACKAGE, IOS_GEOPDF_TAKES)
+                    convert_taps, instrument_passed, ios_extra_env,
+                    ios_fresh_install_cmds, parse_device_taps, ios_record_cmd, ios_build_settings_cmd, app_path_from_build_settings, ios_status_bar_cmd, masked,
+                    new_room_code, paper_points_env, parse_device_time, plan_groups, recording_started,
+                    xcodebuild_build_cmd, xcodebuild_cmd, AirplaneCue, Runner,
+                    ANDROID_FILM_PACKAGE, ANDROID_FILM_PROPERTY, IOS_GEOPDF_TAKES,
+                    IOSRecorder, AndroidRecorder)
+from unittest import mock  # noqa: E402
+import record  # noqa: E402
 try:
     from pypdf import PdfReader
     from strip_georef import strip
@@ -437,12 +439,7 @@ class RecordCommandTests(unittest.TestCase):
                          ["xcrun", "simctl", "status_bar", "UDID", "override", "--time", "9:41",
                           "--batteryState", "charged", "--batteryLevel", "100"])
 
-    def test_ios_backup_restore_install(self):
-        self.assertEqual(ios_backup_cmd("/c", "/b/ios-data"), ["rsync", "-a", "/c/", "/b/ios-data/"])
-        self.assertEqual(ios_restore_cmds("UDID", "/c", "/b/ios-data"),
-                         [["xcrun", "simctl", "terminate", "UDID", "com.tacticalmaps.app"],
-                          ["rsync", "-a", "--delete", "--exclude=/.com.apple.mobile_container_manager.metadata.plist",
-                           "/b/ios-data/", "/c/"]])
+    def test_ios_fresh_install(self):
         self.assertEqual(ios_fresh_install_cmds("UDID", "/dd/TacMap.app"),
                          [["xcrun", "simctl", "uninstall", "UDID", "com.tacticalmaps.app"],
                           ["xcrun", "simctl", "install", "UDID", "/dd/TacMap.app"]])
@@ -469,16 +466,7 @@ class RecordCommandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_path_from_build_settings("[]")
 
-    def test_android_backup_restore_install(self):
-        # backup and restore are the owner's com.tacmap; the takes install, uninstall and run com.tacmap.film
-        self.assertEqual(android_backup_cmd("S"),
-                         ["adb", "-s", "S", "shell", "-T", "run-as", "com.tacmap", "sh", "-c",
-                          "'tar -cf - $(ls -d files shared_prefs databases no_backup 2>/dev/null)'"])
-        self.assertEqual(android_restore_cmds("S"),
-                         [["adb", "-s", "S", "shell", "am", "force-stop", "com.tacmap"],
-                          ["adb", "-s", "S", "shell", "-T", "run-as", "com.tacmap", "sh", "-c",
-                           "'rm -rf files shared_prefs databases no_backup'"],
-                          ["adb", "-s", "S", "shell", "-T", "run-as", "com.tacmap", "tar", "-xf", "-"]])
+    def test_android_install(self):
         apk = "android/app/build/outputs/apk/debug/app-debug.apk"
         test_apk = "android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
         self.assertEqual(android_install_cmds("S", fresh=False),
@@ -534,6 +522,75 @@ class AirplaneTests(unittest.TestCase):
         time.sleep(0.3)
         cue.cancel()
         self.assertIsNone(cue.wall)
+
+    def test_cue_off_warns_loudly_when_the_disable_fails(self):
+        cue = AirplaneCue(FakeRunner(effect=lambda cmd, out: 1), "S", 30)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cue.off()
+        self.assertIn("airplane mode may still be ON", err.getvalue())
+
+    def test_cue_off_is_quiet_when_the_disable_works(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            AirplaneCue(FakeRunner(), "S", 30).off()
+        self.assertEqual(err.getvalue(), "")
+
+
+class FinishTests(unittest.TestCase):
+    """A take whose harness never wrote taps.json (skipped or crashed) must come back as failed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raw = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def finish(self, recorder):
+        err = io.StringIO()
+        with mock.patch.object(record, "write_rec_json"), contextlib.redirect_stderr(err):
+            return recorder.finish(), err.getvalue()
+
+    def test_ios_without_taps_fails(self):
+        rec = IOSRecorder(FakeRunner(), "U", "ios-night", self.raw)
+        rec.start_wall = 1000.0
+        ok, err = self.finish(rec)
+        self.assertFalse(ok)
+        self.assertIn("ios-night", err)
+
+    def test_ios_with_taps_passes(self):
+        (self.raw / "ios-night.taps.json").write_text("{}")
+        rec = IOSRecorder(FakeRunner(), "U", "ios-night", self.raw)
+        rec.start_wall = 1000.0
+        self.assertTrue(self.finish(rec)[0])
+
+    def test_android_without_taps_fails(self):
+        class NoTaps(FakeRunner):
+            def capture(self, cmd, placeholder):
+                return "cat: no such file"
+        rec = AndroidRecorder(NoTaps(), "S", "android-team", self.raw)
+        rec.start_wall, rec.delta = 1000.0, 0.0
+        self.assertFalse(self.finish(rec)[0])
+
+    def test_android_with_taps_passes(self):
+        class Taps(FakeRunner):
+            def capture(self, cmd, placeholder):
+                return '{"taps": [], "marks": []}'
+        rec = AndroidRecorder(Taps(), "S", "android-team", self.raw)
+        rec.start_wall, rec.delta = 1000.0, 0.0
+        self.assertTrue(self.finish(rec)[0])
+
+    def test_dry_run_counts_as_passed(self):
+        self.assertTrue(IOSRecorder(Runner(True), "U", "ios-night", self.raw).finish())
+
+
+class OwnerAppIsNeverNamedTests(unittest.TestCase):
+    def test_no_backup_restore_and_no_owner_package(self):
+        src = (HERE / "record.py").read_text()
+        self.assertNotIn("--backup", src)
+        self.assertNotIn("--restore", src)
+        self.assertNotRegex(src, r'com\.tacmap(?![.\w])')
 
 
 class RecordHelperTests(unittest.TestCase):
@@ -592,7 +649,7 @@ class RecordHelperTests(unittest.TestCase):
         prop, value = ANDROID_FILM_PROPERTY.removeprefix("-P").split("=")
         self.assertEqual(value, "true")
         self.assertIn(f'providers.gradleProperty("{prop}").orNull == "true"', gradle)
-        suffix = ANDROID_FILM_PACKAGE.removeprefix(ANDROID_PACKAGE)
+        suffix = ANDROID_FILM_PACKAGE.removeprefix("com.tacmap")
         self.assertEqual(suffix, ".film")
         self.assertIn(f'applicationIdSuffix = "{suffix}"', gradle)
         # a Gradle run naming the harness without the property is refused before anything is installed
@@ -663,16 +720,6 @@ class RecordHelperTests(unittest.TestCase):
         self.assertFalse(instrument_passed("INSTRUMENTATION_FAILED: com.tacmap.test/x\n"))
 
 
-def tar_bytes(names=("files/library.json",)):
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as t:
-        for name in names:
-            info = tarfile.TarInfo(name)
-            info.size = 2
-            t.addfile(info, io.BytesIO(b"{}"))
-    return buf.getvalue()
-
-
 class FakeRunner(Runner):
     """Runs nothing: records each command, and `effect(cmd, stdout_path)` plays the device's part."""
 
@@ -693,113 +740,6 @@ class FakeRunner(Runner):
     def run(self, cmd, cwd=None, check=True, stdin_path=None, stdout_path=None):
         self.cmds.append(cmd)
         return subprocess.CompletedProcess(cmd, self.effect(cmd, stdout_path))
-
-
-class BackupValidationTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.d = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def args(self, ios=None, android=None):
-        return argparse.Namespace(ios_udid=ios, android_serial=android, backup_dir=self.d / "backup")
-
-    def test_ios_valid(self):
-        self.assertFalse(ios_backup_valid(self.d / "missing"))
-        (self.d / "empty").mkdir()
-        self.assertFalse(ios_backup_valid(self.d / "empty"))
-        (self.d / "empty/Library").mkdir()
-        self.assertTrue(ios_backup_valid(self.d / "empty"))
-
-    def test_tar_entries(self):
-        good, text, empty = self.d / "good.tar", self.d / "text.tar", self.d / "empty.tar"
-        good.write_bytes(tar_bytes())
-        text.write_bytes(b"run-as: package not debuggable: com.tacmap\n")
-        empty.write_bytes(tar_bytes(names=()))
-        self.assertEqual(tar_entries(good), ["files/library.json"])
-        self.assertEqual(tar_entries(text), [])
-        self.assertEqual(tar_entries(empty), [])
-        self.assertEqual(tar_entries(self.d / "missing.tar"), [])
-
-    def android_effect(self, data, code=0):
-        def effect(cmd, out):
-            if out:
-                Path(out).write_bytes(data)
-            return code
-        return effect
-
-    def test_android_backup_renamed_only_when_valid(self):
-        runner = FakeRunner(self.android_effect(tar_bytes()))
-        backup(runner, self.args(android="S"))
-        self.assertEqual(runner.cmds, [android_backup_cmd("S")])
-        self.assertEqual(tar_entries(self.d / "backup/android-data.tar"), ["files/library.json"])
-        self.assertFalse((self.d / "backup/android-data.tar.partial").exists())
-
-    def test_android_backup_with_error_text_or_failure_is_not_kept(self):
-        for data, code in ((b"run-as: package not debuggable\n", 0), (tar_bytes(), 1), (b"", 0)):
-            runner = FakeRunner(self.android_effect(data, code))
-            with self.assertRaises(SystemExit) as e:
-                backup(runner, self.args(android="S"))
-            self.assertIn("Android backup failed", str(e.exception.code))
-            self.assertFalse((self.d / "backup/android-data.tar").exists())
-
-    def test_ios_backup_renamed_only_when_rsync_succeeds(self):
-        def rsync(code, copy=True):
-            def effect(cmd, out):
-                if copy:
-                    Path(cmd[-1], "Library").mkdir(parents=True)
-                return code
-            return effect
-        with self.assertRaises(SystemExit):
-            backup(FakeRunner(rsync(23)), self.args(ios="UDID"))
-        self.assertFalse((self.d / "backup/ios-data").exists())
-        with self.assertRaises(SystemExit):
-            backup(FakeRunner(rsync(0, copy=False)), self.args(ios="UDID"))
-        self.assertFalse((self.d / "backup/ios-data").exists())
-        runner = FakeRunner(rsync(0))
-        backup(runner, self.args(ios="UDID"))
-        self.assertEqual(runner.cmds[-1], ios_backup_cmd("/container", self.d / "backup/ios-data.partial"))
-        self.assertTrue(ios_backup_valid(self.d / "backup/ios-data"))
-        self.assertFalse((self.d / "backup/ios-data.partial").exists())
-
-    def test_backup_for_a_fresh_install_leaves_android_alone(self):
-        # the takes run the separate com.tacmap.film app, so the owner's com.tacmap needs no backup for them
-        def rsync(cmd, out):
-            Path(cmd[-1], "Library").mkdir(parents=True)
-            return 0
-        runner = FakeRunner(rsync)
-        backup(runner, self.args(ios="UDID", android="S"), include_android=False)
-        self.assertEqual(runner.cmds, [["xcrun", "simctl", "get_app_container", "UDID", "com.tacticalmaps.app", "data"],
-                                       ios_backup_cmd("/container", self.d / "backup/ios-data.partial")])
-        self.assertFalse((self.d / "backup/android-data.tar").exists())
-
-    def test_restore_refuses_invalid_backup_before_wiping(self):
-        (self.d / "backup").mkdir()
-        (self.d / "backup/android-data.tar").write_bytes(b"error: closed\n")
-        runner = FakeRunner()
-        with self.assertRaises(SystemExit):
-            restore(runner, self.args(android="S"))
-        self.assertEqual(runner.cmds, [])
-        self.assertTrue((self.d / "backup/android-data.tar").exists())
-
-    def test_restore_checks_both_backups_before_touching_either(self):
-        (self.d / "backup/ios-data/Library").mkdir(parents=True)
-        (self.d / "backup/android-data.tar").write_bytes(b"")
-        runner = FakeRunner()
-        with self.assertRaises(SystemExit):
-            restore(runner, self.args(ios="UDID", android="S"))
-        self.assertEqual(runner.cmds, [])
-
-    def test_restore_valid_android_backup(self):
-        (self.d / "backup").mkdir()
-        (self.d / "backup/android-data.tar").write_bytes(tar_bytes())
-        runner = FakeRunner()
-        restore(runner, self.args(android="S"))
-        self.assertEqual(runner.cmds, android_restore_cmds("S"))
-        self.assertFalse((self.d / "backup/android-data.tar").exists())
-        self.assertEqual(len(list((self.d / "backup").glob("android-data.tar.restored-*"))), 1)
 
 
 DEVICES = {"devices": {
@@ -856,7 +796,7 @@ class DryRunTests(unittest.TestCase):
     def dry(self, *args, check=True):
         p = subprocess.run([sys.executable, str(HERE / "record.py"), "--dry-run", "--raw", str(self.d / "raw"),
                             "--fixtures", str(self.d / "fx"), "--room", str(self.d / "room.private"),
-                            "--backup-dir", str(self.d / "backup"), "--shots", str(self.d / "shots.json"), *args],
+                            "--shots", str(self.d / "shots.json"), *args],
                            capture_output=True, text=True)
         if check:
             self.assertEqual(p.returncode, 0, p.stderr)
@@ -911,7 +851,7 @@ class DryRunTests(unittest.TestCase):
         for owner in ("rsync", "get_app_container", "ios-data", "uninstall"):
             self.assertNotIn(owner, out)
 
-    def test_fresh_install_has_no_backup_step(self):
+    def test_fresh_install_is_one_erase(self):
         out = self.dry("--ios-udid", "UDID", "--only", "ios-night", "--fresh-install").stdout
         self.assertNotIn("rsync", out)
         self.assertEqual(out.count("simctl erase"), 1)
@@ -1004,51 +944,6 @@ class DryRunTests(unittest.TestCase):
                            "+ adb -s S exec-out run-as com.tacmap.film cat files/film-capture/android-signal.taps.json")
         self.assertNotIn("reverse", out)
         self.assertNotIn("uninstall", out)
-
-    def test_restore(self):
-        (self.d / "backup/ios-data/Library").mkdir(parents=True)
-        out = self.dry("--ios-udid", "UDID", "--restore").stdout
-        self.assertInOrder(out, "+ xcrun simctl get_app_container UDID com.tacticalmaps.app data",
-                           "+ xcrun simctl terminate UDID com.tacticalmaps.app",
-                           "+ rsync -a --delete --exclude=/.com.apple.mobile_container_manager.metadata.plist "
-                           f"{self.d}/backup/ios-data/ '<data container>/'",
-                           "restored-")
-        self.assertNotIn("recordVideo", out)
-
-    def test_android_restore_validates_then_wipes(self):
-        (self.d / "backup").mkdir()
-        (self.d / "backup/android-data.tar").write_bytes(tar_bytes())
-        out = self.dry("--android-serial", "S", "--restore").stdout
-        self.assertInOrder(out, "+ adb -s S shell am force-stop com.tacmap",
-                           "+ adb -s S shell -T run-as com.tacmap sh -c ",
-                           f"+ adb -s S shell -T run-as com.tacmap tar -xf - < {self.d}/backup/android-data.tar")
-
-    def test_invalid_backups_refused_before_any_wipe(self):
-        (self.d / "backup/ios-data").mkdir(parents=True)  # empty
-        (self.d / "backup/android-data.tar").write_bytes(b"run-as: package not debuggable: com.tacmap\n")
-        for args in (["--ios-udid", "UDID"], ["--android-serial", "S"]):
-            p = self.dry(*args, "--restore", check=False)
-            self.assertNotEqual(p.returncode, 0)
-            self.assertIn("not valid", p.stderr)
-            for touched in ("force-stop", "rm -rf", "tar -xf", "terminate", "rsync"):
-                self.assertNotIn(touched, p.stdout)
-
-    def test_backup_goes_to_partial_then_renames(self):
-        out = self.dry("--ios-udid", "UDID", "--android-serial", "S", "--backup").stdout
-        self.assertInOrder(out, f"+ rsync -a '<data container>/' {self.d}/backup/ios-data.partial/",
-                           "check rsync exited 0", "then rename it to ios-data",
-                           "+ adb -s S shell -T run-as com.tacmap sh -c ",
-                           f"> {self.d}/backup/android-data.tar.partial",
-                           "check adb exited 0 and the tar lists at least one entry",
-                           "then rename it to android-data.tar")
-
-    def test_existing_invalid_backup_is_reported_not_kept(self):
-        (self.d / "backup").mkdir()
-        (self.d / "backup/android-data.tar").write_bytes(b"")
-        p = self.dry("--android-serial", "S", "--backup", check=False)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("not a tar with any entries", p.stderr)
-        self.assertNotIn("kept", p.stdout)
 
     def test_team_pair_and_account_companion(self):
         out = self.dry("--ios-udid", "UDID", "--android-serial", "S",

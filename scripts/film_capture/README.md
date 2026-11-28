@@ -14,7 +14,7 @@ dedicated `TacMap_Film_API_36` emulator. Then `trim.py` cuts them into the commi
 | `android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt` | Android harness: `filmSignal`, `filmTeamAndroid` |
 
 Everything in this runbook stays in the ignored `ios/build/film-captures/`:
-raw takes, fixtures, the room code and the app-data backups. Never commit any
+raw takes, fixtures and the room code. Never commit any
 of it. Run commands from the repository root. Add `--dry-run` to any
 `record.py` command to see exactly what it would run.
 
@@ -70,20 +70,12 @@ app, so each starts from a genuinely fresh device and the app gets a real new
 free trial. `record.py` refuses (non-zero exit, nothing erased) unless `$UDID`
 is the simulator named `TacMap Film`, so erase can never reach another one.
 
-## 2. Backup
+## 2. Nothing to back up
 
-iOS needs none: the film simulator holds no owner data, and the backup and
-restore steps are not used for it. Android needs none either. The takes run a
-separate app, `com.tacmap.film` (step 3), and never install over, uninstall or
-run the owner's `com.tacmap`. To back that up anyway, run
-`record.py --android-serial $SERIAL --backup`: `run-as com.tacmap tar` of
-`files shared_prefs databases no_backup` in
-`ios/build/film-captures/backup/android-data.tar` (only works if that install
-is a debuggable build). It is written to a `.partial` name and moved into place
-only once `adb shell -T` exited 0 and the tar lists at least one entry. An
-existing backup is never overwritten; `--restore` renames it afterwards.
-(`--backup` and `--restore` with `--ios-udid` still exist for other
-simulators, but takes don't need them.)
+There is no backup or restore step. The film simulator holds no owner data
+(it is erased every session), and Android takes run a separate app,
+`com.tacmap.film` (step 3), and never install over, uninstall or run the
+owner's real app. `record.py` has no flag that touches the owner's data.
 
 ## 3. Fresh install for the real trial
 
@@ -304,18 +296,10 @@ that clip and keep the rest of `manifest.json` as it is:
 python3 scripts/film_capture/trim.py --app-version "<iOS and Android versions>" --only rescue
 ```
 
-## 10. Restore
+## 10. Clean up
 
-iOS needs no restore: the owner's simulators were never touched, and the film
-simulator's status bar was already cleared after the takes. Only if you made
-an Android backup in step 2:
-
-```sh
-python3 scripts/film_capture/record.py --android-serial $SERIAL --restore
-```
-
-It checks the backup first and refuses, touching nothing, if it doesn't check
-out. Then it copies the backup back and renames it to `*.restored-<time>`.
+The film simulator's status bar was already cleared after the takes, and no
+owner data was touched, so there is nothing to put back.
 Stop the relay and delete `ios/build/film-captures/room.private`. On the
 emulator, remove the film app and the relay forward (airplane mode is already
 off):
