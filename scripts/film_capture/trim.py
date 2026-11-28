@@ -4,7 +4,7 @@
     python3 scripts/film_capture/trim.py --app-version "3.1 (42)"
 
 Inputs per recording in --raw: <rec>.mp4, <rec>.rec.json, <rec>.taps.json.
-Cuts come from shots.json. A clip with alignWith names its own "recording" and
+Segments inside a clip are joined with 0.2 s crossfades (xfade), so a clip is shorter than its segments summed. Cuts come from shots.json. A clip with alignWith names its own "recording" and
 takes the other clip's segments, shifted by the recordings' start difference. Output: <out>/<clipId>.mp4 and <out>/manifest.json.
 A recording's start is its startWall plus shots.json "startLag" (default 0): how long after startWall the
 recorder's first frame really was. Taps and alignWith both use that start.
@@ -24,25 +24,40 @@ ROOT = HERE.parents[1]
 FPS = 30
 
 
-def output_duration(segments):
-    return sum((s["to"] - s["from"]) / s["speed"] for s in segments)
+XFADE_FRAMES = 6  # 0.2 s at 30 fps
 
 
-def to_output_time(t_rec, recording, segments):
+def _seg_len(s):
+    return (s["to"] - s["from"]) / s["speed"]
+
+
+def _fade(xfade_frames):
+    return xfade_frames / FPS
+
+
+def output_duration(segments, xfade_frames=XFADE_FRAMES):
+    """Total clip length: every join eats one crossfade's worth of overlap."""
+    return sum(_seg_len(s) for s in segments) - (len(segments) - 1) * _fade(xfade_frames)
+
+
+def to_output_time(t_rec, recording, segments, xfade_frames=XFADE_FRAMES):
     """Clip time of a recording time, or None if that moment was cut."""
     base = 0.0
-    for s in segments:
+    for k, s in enumerate(segments):
         if s["recording"] == recording and s["from"] <= t_rec < s["to"]:
-            return base + (t_rec - s["from"]) / s["speed"]
-        base += (s["to"] - s["from"]) / s["speed"]
+            # segment k starts k fades early because each join overlaps the one before it
+            return base + (t_rec - s["from"]) / s["speed"] - k * _fade(xfade_frames)
+        base += _seg_len(s)
     return None
 
 
-def cut_times(segments):
+def cut_times(segments, xfade_frames=XFADE_FRAMES):
+    """Middle of each crossfade, in clip time."""
+    d = _fade(xfade_frames)
     out, base = [], 0.0
-    for s in segments[:-1]:
-        base += (s["to"] - s["from"]) / s["speed"]
-        out.append(base)
+    for k, s in enumerate(segments[:-1], start=1):
+        base += _seg_len(s)
+        out.append(base - k * d + d / 2)
     return out
 
 
@@ -70,13 +85,27 @@ def _num(x):
     return format(x, ".6f").rstrip("0").rstrip(".")
 
 
-def ffmpeg_filter(segments, input_index, width=1080):
+def ffmpeg_filter(segments, input_index, width=1080, xfade_frames=XFADE_FRAMES):
+    d = _fade(xfade_frames)
+    if len(segments) > 1:
+        for i, s in enumerate(segments):
+            if _seg_len(s) <= d:
+                raise ValueError(f"segment {i} is {_seg_len(s):.3f}s, too short to crossfade ({d:.3f}s)")
     chains = [
         f"[{input_index[s['recording']]}:v]fps={FPS},trim=start={_num(s['from'])}:end={_num(s['to'])},"
         f"setpts=(PTS-STARTPTS)/{_num(s['speed'])},fps={FPS},scale={width}:-2,setsar=1[v{i}]"
         for i, s in enumerate(segments)]
-    joined = "".join(f"[v{i}]" for i in range(len(segments)))
-    chains.append(f"{joined}concat=n={len(segments)}:v=1:a=0[out]")
+    if len(segments) == 1:
+        chains[0] = chains[0][:-len("[v0]")] + "[out]"
+        return ";".join(chains)
+    # chain the fades: each one starts d before the end of everything stacked so far
+    acc, last = 0.0, "v0"
+    for k in range(1, len(segments)):
+        acc += _seg_len(segments[k - 1])
+        offset = acc - k * d
+        out = "out" if k == len(segments) - 1 else f"x{k}"
+        chains.append(f"[{last}][v{k}]xfade=transition=fade:duration={_num(d)}:offset={_num(offset)}[{out}]")
+        last = out
     return ";".join(chains)
 
 

@@ -40,16 +40,36 @@ SEG = [{"recording": "r", "from": 10, "to": 14, "speed": 1}, {"recording": "r", 
 
 
 class MathTests(unittest.TestCase):
-    def test_duration(self): self.assertEqual(output_duration(SEG), 8.0)
-    def test_time_in_sped_segment(self): self.assertEqual(to_output_time(24, "r", SEG), 6.0)
+    def test_duration(self): self.assertEqual(output_duration(SEG[:1]), 4.0)
+    def test_duration_with_xfade(self): self.assertAlmostEqual(output_duration(SEG), 7.8)
+    def test_time_in_second_segment_with_xfade(self): self.assertAlmostEqual(to_output_time(24, "r", SEG), 5.8)
+    def test_time_in_first_segment_unshifted(self): self.assertEqual(to_output_time(12, "r", SEG), 2.0)
+    def test_filter_uses_xfade(self):
+        f = ffmpeg_filter(SEG, {"r": 0})
+        self.assertIn("xfade=transition=fade:duration=0.2", f)
+        self.assertNotIn("concat", f)
+        self.assertIn("offset=3.8", f)
+    def test_three_segments_chain_offsets(self):
+        three = SEG + [{"recording": "r", "from": 30, "to": 33, "speed": 1}]
+        f = ffmpeg_filter(three, {"r": 0})
+        self.assertIn("offset=3.8", f)
+        self.assertIn("offset=7.6", f)  # 4 + 4 + 3 - 0.2 - 0.2 ... joins at 3.8 and 7.6
+        self.assertAlmostEqual(output_duration(three), 10.6)
+    def test_single_segment_has_no_xfade(self):
+        f = ffmpeg_filter(SEG[:1], {"r": 0})
+        self.assertNotIn("xfade", f)
+        self.assertIn("[out]", f)
+    def test_segment_shorter_than_fade_rejected(self):
+        with self.assertRaises(ValueError):
+            ffmpeg_filter(SEG + [{"recording": "r", "from": 30, "to": 30.1, "speed": 1}], {"r": 0})
     def test_time_in_removed_span(self): self.assertIsNone(to_output_time(16, "r", SEG))
-    def test_cuts(self): self.assertEqual(cut_times(SEG), [4.0])
+    def test_cuts_are_fade_midpoints(self): self.assertAlmostEqual(cut_times(SEG)[0], 3.9)
 
     def test_taps_dropped_and_rescaled(self):
         taps = [{"wall": 1000 + 12, "x": .5, "y": .5}, {"wall": 1000 + 16, "x": .1, "y": .1},
                 {"wall": 1000 + 26, "x": .2, "y": .3}]
         self.assertEqual(clip_taps(taps, 1000, 0, "r", SEG),
-                         [{"t": 2.0, "x": .5, "y": .5}, {"t": 7.0, "x": .2, "y": .3}])
+                         [{"t": 2.0, "x": .5, "y": .5}, {"t": 6.8, "x": .2, "y": .3}])
 
     def test_tap_offset_applied(self):
         taps = [{"wall": 1000 + 11, "x": .5, "y": .5}]
@@ -63,7 +83,6 @@ class MathTests(unittest.TestCase):
         f = ffmpeg_filter(SEG, {"r": 0})
         for chain in f.split(";")[:2]:
             self.assertLess(chain.index("fps=30"), chain.index("trim="))
-        self.assertIn("concat=n=2", f)
         self.assertIn("scale=1080:-2", f)
 
     def test_video_start_adds_lag(self):
@@ -207,19 +226,19 @@ class CliTests(unittest.TestCase):
             e = m["clips"]["team-ios"]
             self.assertEqual(e["file"], "clips/team-ios.mp4")
             self.assertEqual(e["size"], [1080, 2160])
-            self.assertEqual(e["duration"], 2.0)
+            self.assertEqual(e["duration"], 1.8)
             for cid in ("team-ios", "team-android"):
                 pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
                                      "csv=p=0", str(out / f"{cid}.mp4")], capture_output=True, text=True, check=True)
                 self.assertLess(abs(float(pr.stdout) - m["clips"][cid]["duration"]), 1 / 30)
-            self.assertEqual(e["cuts"], [1.0])
+            self.assertEqual(e["cuts"], [0.9])
             self.assertFalse(e["placeholder"])
             self.assertEqual(e["taps"], [{"t": 0.5, "x": .5, "y": .25}])
             self.assertEqual(e["source"]["appVersion"], "9.9 (1)")
             a = m["clips"]["team-android"]
             self.assertEqual(a["device"], "android")
-            self.assertEqual(a["duration"], 2.0)
-            self.assertEqual(a["taps"], [{"t": 1.25, "x": .4, "y": .6}])
+            self.assertEqual(a["duration"], 1.8)
+            self.assertEqual(a["taps"], [{"t": 1.05, "x": .4, "y": .6}])
             p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                 "stream=width,height,r_frame_rate,pix_fmt,codec_name", "-of", "json",
                                 str(out / "team-ios.mp4")], capture_output=True, text=True, check=True)
@@ -272,6 +291,32 @@ def _run_trim(d, recs, clips, clip_ids, extra=()):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
 class CliTimestampTests(unittest.TestCase):
+    def test_join_is_a_crossfade(self):
+        # 1 s of red then 1 s of blue: 2 - 0.2 = 1.8 s out, and the middle of the join is a blend
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            _red_then_blue(d / "r.mp4")
+            (d / "r.rec.json").write_text(json.dumps({"startWall": 1.0, "device": "ios", "size": [64, 128]}))
+            (d / "r.taps.json").write_text(json.dumps({"taps": []}))
+            out = _run_trim(d, {"r": {"device": "ios", "test": "t", "airplaneAt": 0, "tapOffset": 0}},
+                            {"fade": {"segments": [{"recording": "r", "from": 4, "to": 5, "speed": 1},
+                                                   {"recording": "r", "from": 5, "to": 6, "speed": 1}],
+                                      "alignWith": None}}, ["fade"])
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                        "csv=p=0", str(out / "fade.mp4")], capture_output=True, text=True,
+                                       check=True).stdout)
+            self.assertAlmostEqual(dur, 1.8, delta=0.04)
+            px = subprocess.run(["ffmpeg", "-v", "error", "-ss", "0.9", "-i", str(out / "fade.mp4"), "-frames:v", "1",
+                                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+            r, _, b = px[:3]
+            self.assertGreater(r, 60)
+            self.assertGreater(b, 60)
+            self.assertTrue(_is_red(_first_rgb(out / "fade.mp4")))
+            self.assertTrue(_is_blue(_last_rgb(out / "fade.mp4")))
+            m = json.loads((out / "manifest.json").read_text())["clips"]["fade"]
+            self.assertEqual(m["cuts"], [0.9])
+            self.assertEqual(m["duration"], 1.8)
+
     def test_duplicate_pts_with_junk_dts_is_cut_on_pts(self):
         # Like ios-team: dts 5 s behind pts and one duplicate pts (frame 10). Without +igndts ffmpeg switches to
         # dts after the dup, so 3-4 s comes out blue (really 8-9 s). It has to be red.
