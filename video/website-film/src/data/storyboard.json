@@ -1,0 +1,97 @@
+{
+  "fps": 30,
+  "bpm": 120,
+  "posterShot": "offline",
+  "music": null,
+  "shots": [
+    {
+      "id": "signal",
+      "kind": "phone",
+      "beats": 12,
+      "clips": [
+        "signal"
+      ],
+      "side": "left",
+      "pushIns": []
+    },
+    {
+      "id": "offline",
+      "kind": "phone",
+      "beats": 10,
+      "clips": [
+        "offline"
+      ],
+      "side": "right",
+      "pushIns": []
+    },
+    {
+      "id": "paper",
+      "kind": "phone",
+      "beats": 12,
+      "clips": [
+        "paper"
+      ],
+      "side": "left",
+      "pushIns": []
+    },
+    {
+      "id": "symbols",
+      "kind": "phone",
+      "beats": 10,
+      "clips": [
+        "symbols"
+      ],
+      "side": "right",
+      "pushIns": []
+    },
+    {
+      "id": "night",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "night"
+      ],
+      "side": "left",
+      "pushIns": []
+    },
+    {
+      "id": "team",
+      "kind": "team",
+      "beats": 12,
+      "clips": [
+        "team-ios",
+        "team-android"
+      ],
+      "side": "center",
+      "pushIns": []
+    },
+    {
+      "id": "account",
+      "kind": "phone",
+      "beats": 8,
+      "clips": [
+        "account"
+      ],
+      "side": "right",
+      "pushIns": []
+    },
+    {
+      "id": "sight",
+      "kind": "phone",
+      "beats": 10,
+      "clips": [
+        "sight"
+      ],
+      "side": "left",
+      "pushIns": []
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "beats": 14,
+      "clips": [],
+      "side": "center",
+      "pushIns": []
+    }
+  ]
+}
