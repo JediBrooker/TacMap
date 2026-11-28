@@ -94,6 +94,64 @@ final class TrackTrailGeometryTests: XCTestCase {
         XCTAssertEqual(runs, [[CGPoint(x: 300, y: 10), CGPoint(x: 415.5, y: 10), CGPoint(x: 416.8, y: 10)]])
     }
 
+    func testFastProjectionMatchesTheCameraToSubPixel() {
+        // the per-frame path skips MapCamera.screenPoint, so pin it to it
+        let coords = (0..<500).map {
+            CLLocationCoordinate2D(latitude: 37.78 + Double($0) * 0.00003,
+                                   longitude: -122.45 + Double($0 % 37) * 0.0002)
+        }
+        let world = TrackTrailGeometry.worldPoints(coords)
+        var out: [CGPoint] = []
+        for heading in [0.0, 90.0, 37.5, 271.0] {
+            for zoom in [3.0, 15.4, 20.0] {
+                let camera = MapCamera(center: CLLocationCoordinate2D(latitude: 37.787, longitude: -122.44),
+                                       zoom: zoom, headingDegrees: heading, viewportSize: viewport.size)
+                TrackTrailGeometry.project(world: world, camera: camera, into: &out)
+                for (i, c) in coords.enumerated() {
+                    let want = camera.screenPoint(for: c)
+                    XCTAssertEqual(out[i].x, want.x, accuracy: 0.01, "x h=\(heading) z=\(zoom) #\(i)")
+                    XCTAssertEqual(out[i].y, want.y, accuracy: 0.01, "y h=\(heading) z=\(zoom) #\(i)")
+                }
+            }
+        }
+    }
+
+    func testHeadingNinetyTurnsEastToUp() {
+        // map rotated 90 clockwise: a point due east of centre ends up above it
+        let centre = CLLocationCoordinate2D(latitude: 37.787, longitude: -122.44)
+        let camera = MapCamera(center: centre, zoom: 15, headingDegrees: 90, viewportSize: viewport.size)
+        var out: [CGPoint] = []
+        TrackTrailGeometry.project(world: TrackTrailGeometry.worldPoints(
+            [centre, CLLocationCoordinate2D(latitude: 37.787, longitude: -122.43)]), camera: camera, into: &out)
+        XCTAssertEqual(out[0].x, viewport.midX, accuracy: 1e-6)
+        XCTAssertEqual(out[0].y, viewport.midY, accuracy: 1e-6)
+        XCTAssertEqual(out[1].x, viewport.midX, accuracy: 0.01)
+        XCTAssertLessThan(out[1].y, viewport.midY)
+    }
+
+    func testFiftyThousandPointsProjectAndThinQuickly() {
+        // a regression back to per-point closures/trig per frame shows up here.
+        // Debug builds are unoptimised so the bound is loose on purpose
+        let coords = (0..<50_000).map {
+            CLLocationCoordinate2D(latitude: 37.70 + Double($0) * 0.000004,
+                                   longitude: -122.50 + Double($0 % 500) * 0.00004)
+        }
+        let world = TrackTrailGeometry.worldPoints(coords)
+        let camera = MapCamera(center: CLLocationCoordinate2D(latitude: 37.80, longitude: -122.49),
+                               zoom: 13, headingDegrees: 30, viewportSize: viewport.size)
+        var out: [CGPoint] = []
+        var best = Double.infinity
+        for _ in 0..<5 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            TrackTrailGeometry.project(world: world, camera: camera, into: &out)
+            let runs = TrackTrailGeometry.thin(out, viewport: viewport)
+            best = min(best, CFAbsoluteTimeGetCurrent() - t0)
+            XCTAssertFalse(runs.isEmpty)
+        }
+        print("[trail] 50k project+thin best \(best * 1000) ms")
+        XCTAssertLessThan(best, 0.1, "50k project+thin took \(best * 1000) ms")
+    }
+
     func testRealCameraProjectionFollowsTheRoute() {
         let camera = MapCamera(center: CLLocationCoordinate2D(latitude: 37.787, longitude: -122.44),
                                zoom: 15, headingDegrees: 0,

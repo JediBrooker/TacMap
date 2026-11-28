@@ -546,6 +546,13 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "ios/TacticalMaps/Map/Renderer/TrackTrailOverlayView.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Strokes the recorder's in-memory track points as a line under the drawings; pure geometry and CAShapeLayers, it renders no text and has no accessibility label."
+  },
+  {
     "path": "ios/TacticalMaps/Map/Renderer/RasterTileSource.swift",
     "platform": "ios",
     "area": "map-navigation",
@@ -1507,6 +1514,13 @@
     "platform": "android",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/render/TrackTrailLayer.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Strokes the recorder's in-memory track points as a Canvas path under the drawings; pure geometry, it renders no text and sets no content description."
   },
   {
     "path": "android/app/src/main/java/com/tacmap/map/render/MbtilesOpenGuard.kt",

@@ -77,8 +77,9 @@ struct TileMapContainer: UIViewRepresentable {
     /// moves the presence markers itself, so a loc frame never reruns
     /// updateUIView and never redraws the drawings.
     let presence: SyncPresenceModel?
-    /// Not observed either, same reason as presence: a GPS fix while recording
-    /// only redraws the trail layer, the coordinator subscribes to the points.
+    /// Not an @ObservedObject on purpose, same reason as presence: a GPS fix
+    /// while recording only redraws the trail layer, the coordinator
+    /// subscribes to the points itself. nil just means no trail.
     var trackRecorder: TrackRecorder? = nil
     var onPeerTap: (String) -> Void
     var onMutationError: (LocalizedMessage) -> Void
@@ -332,7 +333,7 @@ struct TileMapContainer: UIViewRepresentable {
             handles.project = project
             presence.project = project
             userLocation.project = project
-            track.project = project
+            track.camera = { [weak view] in view?.camera }
             trackView = track
             heatmapView = heatmap
             gridView = grid

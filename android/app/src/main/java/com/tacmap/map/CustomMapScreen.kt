@@ -45,11 +45,11 @@ import com.tacmap.map.render.PresenceLayer
 import com.tacmap.map.render.TileMapView
 import com.tacmap.map.render.TileSource
 import com.tacmap.map.render.TrackTrailLayer
-import com.tacmap.models.TrackPoint
 import com.tacmap.map.render.UserLocationCanvas
 import com.tacmap.map.render.WaypointLabelsLayer
 import com.tacmap.map.render.WaypointSymbolsLayer
 import com.tacmap.map.render.UnitAmplifierLabelsLayer
+import com.tacmap.models.TrackPoint
 import com.tacmap.sync.PresencePeer
 import com.tacmap.waypoints.Waypoint
 import androidx.compose.ui.unit.dp

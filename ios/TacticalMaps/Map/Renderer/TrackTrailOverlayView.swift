@@ -5,6 +5,10 @@ import CoreLocation
 /// runs, thinned so we never push more vertices than the screen can show.
 /// Pure so the tests can hit it without a view. Android has the same thing in
 /// TrackTrailGeometry.kt, keep the two in step.
+///
+/// The per-frame path is worldPoints once per fix (the only trig), then
+/// project per camera frame, which is just scale + rotate + offset into a
+/// reused buffer, then thin.
 enum TrackTrailGeometry {
     /// Kept points have to be at least this far apart on screen. 1.5pt is under
     /// the line width so you can't see the thinning, but a 20k point patrol
@@ -24,7 +28,54 @@ enum TrackTrailGeometry {
                            minSpacing: CGFloat = minSpacing,
                            margin: CGFloat = viewportMargin,
                            project: (CLLocationCoordinate2D) -> CGPoint) -> [[CGPoint]] {
-        guard coords.count >= 2 else { return [] }
+        thin(coords.map(project), viewport: viewport, minSpacing: minSpacing, margin: margin)
+    }
+
+    /// Zoom 0 Web Mercator world point per coordinate. Once per track change,
+    /// not per frame. A junk coordinate becomes NaN so thin() breaks the run there.
+    static func worldPoints(_ coords: [CLLocationCoordinate2D]) -> [CGPoint] {
+        coords.map { c in
+            guard c.latitude.isFinite, c.longitude.isFinite else {
+                return CGPoint(x: CGFloat.nan, y: CGFloat.nan)
+            }
+            return WebMercator.worldPoint(c, zoom: 0)
+        }
+    }
+
+    /// Zoom 0 world points -> screen points for `camera`, into `out` (resized
+    /// to match). Same maths as MapCamera.screenPoint with the centre, scale and
+    /// sin/cos done once instead of per point.
+    static func project(world: [CGPoint], camera: MapCamera, into out: inout [CGPoint]) {
+        if out.count != world.count {
+            out = [CGPoint](repeating: .zero, count: world.count)
+        }
+        let scale = pow(2, camera.zoom)
+        let c = WebMercator.worldPoint(camera.center, zoom: 0)
+        let cx = Double(c.x), cy = Double(c.y)
+        let halfW = Double(camera.viewportSize.width) / 2
+        let halfH = Double(camera.viewportSize.height) / 2
+        // MapCamera rotates by -heading
+        let r = -camera.headingDegrees * .pi / 180
+        let cosR = camera.headingDegrees == 0 ? 1 : cos(r)
+        let sinR = camera.headingDegrees == 0 ? 0 : sin(r)
+        out.withUnsafeMutableBufferPointer { dst in
+            world.withUnsafeBufferPointer { src in
+                for i in 0..<src.count {
+                    let dx = (Double(src[i].x) - cx) * scale
+                    let dy = (Double(src[i].y) - cy) * scale
+                    dst[i] = CGPoint(x: halfW + dx * cosR - dy * sinR,
+                                     y: halfH + dx * sinR + dy * cosR)
+                }
+            }
+        }
+    }
+
+    /// Thin already-projected screen points into runs, see screenRuns.
+    static func thin(_ screen: [CGPoint],
+                     viewport: CGRect,
+                     minSpacing: CGFloat = minSpacing,
+                     margin: CGFloat = viewportMargin) -> [[CGPoint]] {
+        guard screen.count >= 2 else { return [] }
         let bounds = viewport.insetBy(dx: -margin, dy: -margin)
         let minSq = minSpacing * minSpacing
         var runs: [[CGPoint]] = []
@@ -39,9 +90,8 @@ enum TrackTrailGeometry {
             current = []
         }
 
-        let lastIndex = coords.count - 1
-        for (i, coord) in coords.enumerated() {
-            let p = project(coord)
+        let lastIndex = screen.count - 1
+        for (i, p) in screen.enumerated() {
             guard p.x.isFinite, p.y.isFinite else {
                 flush()
                 prev = nil
@@ -105,7 +155,9 @@ enum TrackTrailGeometry {
 /// the lighter pink and the casing.
 final class TrackTrailOverlayView: UIView {
 
-    var project: ((CLLocationCoordinate2D) -> CGPoint)?
+    /// Live camera from the host. The fast path projects off this directly
+    /// instead of calling a closure per point.
+    var camera: (() -> MapCamera?)?
 
     static let coreColor = UIColor(red: 1.0, green: 0.32, blue: 0.82, alpha: 1)   // #FF52D1
     static let haloColor = UIColor.white.withAlphaComponent(0.9)
@@ -114,8 +166,13 @@ final class TrackTrailOverlayView: UIView {
     static let haloWidth: CGFloat = 7
     static let casingWidth: CGFloat = 9.5
 
-    private var coords: [CLLocationCoordinate2D] = []
+    private var world: [CGPoint] = []
+    private var screen: [CGPoint] = []
     private var isShown = false
+    /// Set when we skipped a redraw while the app wasn't active, so coming
+    /// back redraws once instead of the trail showing a stale frame.
+    private var needsReproject = false
+    private var activeObserver: NSObjectProtocol?
     private let casing = CAShapeLayer()
     private let halo = CAShapeLayer()
     private let core = CAShapeLayer()
@@ -138,25 +195,44 @@ final class TrackTrailOverlayView: UIView {
             shape.actions = ["path": NSNull(), "hidden": NSNull()]
             layer.addSublayer(shape)
         }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.needsReproject else { return }
+            self.reproject()
+        }
+    }
+
+    deinit {
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
     func update(points: [TrackPoint], visible: Bool) {
-        coords = points.map(\.coordinate)
+        world = TrackTrailGeometry.worldPoints(points.map(\.coordinate))
         isShown = visible
         reproject()
     }
 
     func reproject() {
-        guard isShown, coords.count >= 2, let project else {
+        guard isShown, world.count >= 2, let camera = camera?() else {
+            needsReproject = false
             casing.path = nil
             halo.path = nil
             core.path = nil
             return
         }
-        let runs = TrackTrailGeometry.screenRuns(coords, viewport: bounds, project: project)
+        // background recording keeps feeding fixes and the lock cover sits on
+        // top anyway, no point building paths nobody can see
+        guard UIApplication.shared.applicationState == .active else {
+            needsReproject = true
+            return
+        }
+        needsReproject = false
+        TrackTrailGeometry.project(world: world, camera: camera, into: &screen)
+        let runs = TrackTrailGeometry.thin(screen, viewport: bounds)
         let path = TrackTrailGeometry.path(for: runs)
         casing.path = path
         halo.path = path

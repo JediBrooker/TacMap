@@ -99,6 +99,58 @@ class TrackTrailGeometryTest {
         )
     }
 
+    @Test fun fastProjectionMatchesTheCameraToSubPixel() {
+        // the per-frame path skips MapCamera.screenPoint, so pin it to it
+        val coords = (0 until 500).map { 37.78 + it * 0.00003 to -122.45 + (it % 37) * 0.0002 }
+        val world = TrackTrailGeometry.worldPoints(coords)
+        val out = DoubleArray(world.size)
+        for (heading in listOf(0.0, 90.0, 37.5, 271.0)) {
+            for (zoom in listOf(3.0, 15.4, 20.0)) {
+                val camera = MapCamera(37.787, -122.44, zoom, heading, w, h)
+                TrackTrailGeometry.project(world, camera, out)
+                coords.forEachIndexed { i, (lat, lon) ->
+                    val want = camera.screenPoint(lat, lon)
+                    assertEquals("x h=$heading z=$zoom #$i", want.x, out[2 * i], 0.01)
+                    assertEquals("y h=$heading z=$zoom #$i", want.y, out[2 * i + 1], 0.01)
+                }
+            }
+        }
+    }
+
+    @Test fun headingNinetyTurnsEastToUp() {
+        // map rotated 90 clockwise: a point due east of centre ends up above it
+        val camera = MapCamera(37.787, -122.44, 15.0, 90.0, w, h)
+        val world = TrackTrailGeometry.worldPoints(listOf(37.787 to -122.44, 37.787 to -122.43))
+        val out = DoubleArray(world.size)
+        TrackTrailGeometry.project(world, camera, out)
+        assertEquals(w / 2, out[0], 1e-6)
+        assertEquals(h / 2, out[1], 1e-6)
+        assertEquals(w / 2, out[2], 0.01)
+        assertTrue(out[3] < h / 2)
+    }
+
+    @Test fun fiftyThousandPointsProjectAndThinQuickly() {
+        // a regression back to per-point allocation or per-frame trig shows up here.
+        // bound is generous on purpose, a real frame does this in well under it
+        val coords = (0 until 50_000).map { 37.70 + it * 0.000004 to -122.50 + (it % 500) * 0.00004 }
+        val world = TrackTrailGeometry.worldPoints(coords)
+        val out = DoubleArray(world.size)
+        val camera = MapCamera(37.80, -122.49, 13.0, 30.0, w, h)
+        repeat(5) { // warm the JIT
+            TrackTrailGeometry.project(world, camera, out)
+            TrackTrailGeometry.thin(out, coords.size, w, h)
+        }
+        var best = Long.MAX_VALUE
+        repeat(5) {
+            val t0 = System.nanoTime()
+            TrackTrailGeometry.project(world, camera, out)
+            val runs = TrackTrailGeometry.thin(out, coords.size, w, h)
+            best = minOf(best, System.nanoTime() - t0)
+            assertTrue(runs.isNotEmpty())
+        }
+        assertTrue("50k project+thin took ${best / 1_000_000.0} ms", best < 50_000_000L)
+    }
+
     @Test fun realCameraProjectionFollowsTheRoute() {
         val camera = MapCamera(37.787, -122.44, 15.0, 0.0, w, h)
         val route = listOf(37.787 to -122.446, 37.790 to -122.440, 37.785 to -122.435)
