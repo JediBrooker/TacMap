@@ -1,0 +1,171 @@
+{
+  "recordings": {
+    "android-signal": {
+      "device": "android",
+      "test": "testFilmSignal",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-offline": {
+      "device": "ios",
+      "test": "testFilmOffline",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-paper": {
+      "device": "ios",
+      "test": "testFilmPaper",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-symbols": {
+      "device": "ios",
+      "test": "testFilmSymbols",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-night": {
+      "device": "ios",
+      "test": "testFilmNight",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-team": {
+      "device": "ios",
+      "test": "testFilmTeam",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "android-team": {
+      "device": "android",
+      "test": "testFilmTeam",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-account": {
+      "device": "ios",
+      "test": "testFilmAccount",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    },
+    "ios-sight": {
+      "device": "ios",
+      "test": "testFilmSight",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0
+    }
+  },
+  "clips": {
+    "signal": {
+      "segments": [
+        {
+          "recording": "android-signal",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "offline": {
+      "segments": [
+        {
+          "recording": "ios-offline",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "paper": {
+      "segments": [
+        {
+          "recording": "ios-paper",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "symbols": {
+      "segments": [
+        {
+          "recording": "ios-symbols",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "night": {
+      "segments": [
+        {
+          "recording": "ios-night",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "team-ios": {
+      "segments": [
+        {
+          "recording": "ios-team",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "account": {
+      "segments": [
+        {
+          "recording": "ios-account",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "sight": {
+      "segments": [
+        {
+          "recording": "ios-sight",
+          "from": 0.0,
+          "to": 1.0,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "team-android": {
+      "segments": [],
+      "recording": "android-team",
+      "alignWith": "team-ios"
+    }
+  },
+  "fixtures": {
+    "paperPoints": [
+      {
+        "page": [
+          0.0,
+          0.0
+        ],
+        "mgrs": ""
+      },
+      {
+        "page": [
+          0.0,
+          0.0
+        ],
+        "mgrs": ""
+      }
+    ]
+  }
+}

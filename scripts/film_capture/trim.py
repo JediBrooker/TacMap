@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Trim raw screen recordings into film clips and write the clip manifest.
+
+    python3 scripts/film_capture/trim.py --app-version "3.1 (42)"
+
+Inputs per recording in --raw: <rec>.mp4, <rec>.rec.json, <rec>.taps.json.
+Cuts come from shots.json. A clip with alignWith names its own "recording" and
+takes the other clip's segments, shifted by the recordings' startWall difference. Output: <out>/<clipId>.mp4 and <out>/manifest.json.
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+FPS = 30
+
+
+def output_duration(segments):
+    return sum((s["to"] - s["from"]) / s["speed"] for s in segments)
+
+
+def to_output_time(t_rec, recording, segments):
+    """Clip time of a recording time, or None if that moment was cut."""
+    base = 0.0
+    for s in segments:
+        if s["recording"] == recording and s["from"] <= t_rec < s["to"]:
+            return base + (t_rec - s["from"]) / s["speed"]
+        base += (s["to"] - s["from"]) / s["speed"]
+    return None
+
+
+def cut_times(segments):
+    out, base = [], 0.0
+    for s in segments[:-1]:
+        base += (s["to"] - s["from"]) / s["speed"]
+        out.append(base)
+    return out
+
+
+def clip_taps(taps, start_wall, tap_offset, recording, segments):
+    out = []
+    for tap in taps:
+        t = to_output_time(tap["wall"] - start_wall + tap_offset, recording, segments)
+        if t is not None:
+            out.append({"t": round(t, 3), "x": tap["x"], "y": tap["y"]})
+    return out
+
+
+def aligned_segments(segments, primary_start_wall, secondary_start_wall, secondary_recording):
+    shift = primary_start_wall - secondary_start_wall
+    return [{"recording": secondary_recording, "from": s["from"] + shift, "to": s["to"] + shift,
+             "speed": s["speed"]} for s in segments]
+
+
+def _num(x):
+    return format(x, ".6f").rstrip("0").rstrip(".")
+
+
+def ffmpeg_filter(segments, input_index, width=1080):
+    chains = [
+        f"[{input_index[s['recording']]}:v]fps={FPS},trim=start={_num(s['from'])}:end={_num(s['to'])},"
+        f"setpts=(PTS-STARTPTS)/{_num(s['speed'])},scale={width}:-2,setsar=1[v{i}]"
+        for i, s in enumerate(segments)]
+    joined = "".join(f"[v{i}]" for i in range(len(segments)))
+    chains.append(f"{joined}concat=n={len(segments)}:v=1:a=0[out]")
+    return ";".join(chains)
+
+
+def validate_shots(shots, storyboard_clip_ids):
+    recs, clips = shots.get("recordings", {}), shots.get("clips", {})
+    for rec, r in recs.items():
+        if r.get("device") not in ("ios", "android"):
+            raise ValueError(f"recording {rec}: device must be ios or android")
+    for cid, c in clips.items():
+        if cid not in storyboard_clip_ids:
+            raise ValueError(f"clip {cid} is not in the storyboard")
+        align = c.get("alignWith")
+        if align:
+            if align not in clips:
+                raise ValueError(f"clip {cid}: alignWith {align} is not a clip in shots.json")
+            if align == cid or clips[align].get("alignWith"):
+                raise ValueError(f"clip {cid}: alignWith must name a clip with its own segments")
+            if c.get("recording") not in recs:
+                raise ValueError(f"clip {cid}: alignWith needs 'recording' naming a known recording")
+        for i, s in enumerate(c.get("segments", [])):
+            where = f"clip {cid} segment {i}"
+            if s["recording"] not in recs:
+                raise ValueError(f"{where}: unknown recording {s['recording']}")
+            if s["to"] <= s["from"]:
+                raise ValueError(f"{where}: to <= from ({s['to']} <= {s['from']})")
+            if s["speed"] <= 0:
+                raise ValueError(f"{where}: speed must be > 0")
+        if not align and not c.get("segments"):
+            raise ValueError(f"clip {cid}: no segments and no alignWith")
+
+
+def _storyboard_ids(path):
+    sb = json.loads(Path(path).read_text())
+    return {c for s in sb["shots"] for c in s["clips"]}
+
+
+def _git_commit():
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def _probe_size(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    w, h = out.split(",")
+    return [int(w), int(h)]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--raw", default=str(ROOT / "ios/build/film-captures/raw"))
+    ap.add_argument("--out", default=str(ROOT / "video/website-film/public/clips"))
+    ap.add_argument("--shots", default=str(HERE / "shots.json"))
+    ap.add_argument("--storyboard", default=str(ROOT / "video/website-film/src/data/storyboard.json"))
+    ap.add_argument("--app-version", required=True, help='e.g. "3.1 (42)", recorded in the manifest')
+    args = ap.parse_args(argv)
+
+    raw, out = Path(args.raw), Path(args.out)
+    shots = json.loads(Path(args.shots).read_text())
+    try:
+        validate_shots(shots, _storyboard_ids(args.storyboard))
+    except ValueError as e:
+        sys.exit(f"shots.json: {e}")
+    recs = shots["recordings"]
+    out.mkdir(parents=True, exist_ok=True)
+    commit = _git_commit()
+    meta, taps_by_rec = {}, {}
+
+    def load(rec):
+        if rec not in meta:
+            m = raw / f"{rec}.rec.json"
+            t = raw / f"{rec}.taps.json"
+            for p in (raw / f"{rec}.mp4", m, t):
+                if not p.exists():
+                    sys.exit(f"missing raw file: {p}")
+            meta[rec] = json.loads(m.read_text())
+            taps_by_rec[rec] = json.loads(t.read_text())["taps"]
+        return meta[rec]
+
+    clips = shots["clips"]
+    ordered = sorted(clips, key=lambda c: bool(clips[c].get("alignWith")))  # primaries first
+    resolved = {}
+    for cid in ordered:
+        c = clips[cid]
+        if c.get("alignWith"):
+            prim = resolved[c["alignWith"]]
+            sec = c["recording"]
+            segs = aligned_segments(prim["segments"], load(prim["rec"])["startWall"], load(sec)["startWall"], sec)
+        else:
+            segs = c["segments"]
+        rec = segs[0]["recording"]
+        resolved[cid] = {"segments": segs, "rec": rec}
+
+    manifest = {"version": 1, "fps": FPS, "clips": {}}
+    for cid, r in resolved.items():
+        segs = r["segments"]
+        used = list(dict.fromkeys(s["recording"] for s in segs))
+        for u in used:
+            load(u)
+        idx = {u: i for i, u in enumerate(used)}
+        dest = out / f"{cid}.mp4"
+        cmd = ["ffmpeg", "-v", "error", "-y"]
+        for u in used:
+            cmd += ["-i", str(raw / f"{u}.mp4")]
+        cmd += ["-filter_complex", ffmpeg_filter(segs, idx), "-map", "[out]", "-an", "-r", str(FPS),
+                "-fps_mode", "cfr", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", str(dest)]
+        subprocess.run(cmd, check=True)
+        rec = r["rec"]
+        taps = clip_taps(taps_by_rec[rec], meta[rec]["startWall"], recs[rec].get("tapOffset", 0.0), rec, segs)
+        manifest["clips"][cid] = {
+            "file": f"clips/{cid}.mp4", "device": recs[rec]["device"], "size": _probe_size(dest),
+            "duration": round(output_duration(segs), 3), "placeholder": False,
+            "cuts": [round(t, 3) for t in cut_times(segs)], "taps": taps,
+            "source": {"recordedAt": datetime.fromtimestamp(meta[rec]["startWall"], timezone.utc)
+                       .strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       "appVersion": args.app_version, "commit": commit}}
+        print(f"{cid}: {manifest['clips'][cid]['duration']}s, {len(taps)} taps")
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
