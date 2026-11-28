@@ -197,3 +197,13 @@ export function loopSeamOpacity(frame: number, totalFrames: number): number {
   const fadeOut = clamp01((frame - (totalFrames - 1 - SEAM_OUT_FRAMES)) / SEAM_OUT_FRAMES);
   return Math.max(fadeIn, fadeOut);
 }
+
+const MUSIC_IN_FRAMES = 15;
+const MUSIC_OUT_FRAMES = 45;
+
+/** Music gain 0..1: a short fade-in (the track's first beat is abrupt) and a 45 frame fade-out to silence on the last frame. */
+export function musicVolume(frame: number, totalFrames: number): number {
+  const fadeIn = clamp01(frame / MUSIC_IN_FRAMES);
+  const fadeOut = clamp01((totalFrames - 1 - frame) / MUSIC_OUT_FRAMES);
+  return Math.min(fadeIn, fadeOut);
+}

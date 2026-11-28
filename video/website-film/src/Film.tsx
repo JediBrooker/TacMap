@@ -1,11 +1,12 @@
 import React from 'react';
-import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {EndCard} from './components/EndCard';
 import {Shot} from './components/Shot';
 import {Stage, VOID} from './components/Stage';
 import {TeamShot} from './components/TeamShot';
 import type {LayoutKind} from './lib/layout';
-import {loopSeamOpacity} from './lib/motion';
+import {loopSeamOpacity, musicVolume} from './lib/motion';
+import storyboard from './data/storyboard.json';
 import type {TimelineShot, Timeline} from './lib/types';
 
 export type Layout = LayoutKind;
@@ -31,8 +32,26 @@ const LoopSeam: React.FC = () => {
   return opacity > 0 ? <AbsoluteFill style={{backgroundColor: VOID, opacity}} /> : null;
 };
 
+/**
+ * The soundtrack. The film still reads fine muted, this just sits under it. The offset is into the
+ * committed excerpt, picked so the track's phrase starts (16 s, 32 s...) land on the shot cuts.
+ */
+const Soundtrack: React.FC = () => {
+  const {fps, durationInFrames} = useVideoConfig();
+  const {music} = storyboard;
+  if (!music) return null;
+  return (
+    <Audio
+      src={staticFile(music.file)}
+      trimBefore={Math.round(music.offsetSeconds * fps)}
+      volume={f => musicVolume(f, durationInFrames)}
+    />
+  );
+};
+
 export const Film: React.FC<{timeline?: Timeline; layout: Layout}> = ({timeline, layout}) => (
   <Stage>
+    <Soundtrack />
     {timeline?.shots.map(shot => (
       <Sequence key={shot.id} from={shot.from} durationInFrames={shot.durationInFrames} name={shot.id}>
         <ShotByKind shot={shot} layout={layout} />

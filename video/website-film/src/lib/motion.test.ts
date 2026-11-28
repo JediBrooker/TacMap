@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {layoutFor, teamLayoutFor} from './layout';
-import {cutKick, edgeFade, kicked, loopSeamOpacity, pairPoses, phonePose, pushIn, pushView} from './motion';
+import {cutKick, edgeFade, kicked, loopSeamOpacity, musicVolume, pairPoses, phonePose, pushIn, pushView} from './motion';
 
 const L = layoutFor('wide');
 
@@ -144,4 +144,13 @@ test('the film starts and ends on solid void for a seamless loop', () => {
   for (let f = total - 20; f < total; f++) {
     expect(loopSeamOpacity(f, total)).toBeGreaterThan(loopSeamOpacity(f - 1, total));
   }
+});
+
+test('music fades in over 15 frames and out over the last 45', () => {
+  expect(musicVolume(0, 1560)).toBe(0);
+  expect(musicVolume(15, 1560)).toBe(1);
+  expect(musicVolume(700, 1560)).toBe(1);
+  expect(musicVolume(1559 - 45, 1560)).toBe(1);
+  expect(musicVolume(1559 - 22.5, 1560)).toBeCloseTo(0.5);
+  expect(musicVolume(1559, 1560)).toBe(0);
 });
