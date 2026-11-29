@@ -25,6 +25,15 @@ final class FilmCaptureTests: XCTestCase {
     private let trackCamera = "37.7895,-122.4357,16"
     private let terrainCamera = "37.754,-122.453,14" // Twin Peaks + Mount Sutro, both ridges on screen
     private let ringsCamera = "37.770,-122.447,13.5" // the 1.5 km ring just fits, big enough to read
+    // v2 team takes. ALPHA's camera; BRAVO's (FilmCaptureTest.TEAM_V2_CAMERA) is centred on bravoSpot,
+    // ~380 m SE, so each phone's symbol lands where the other one can see it, not on top of the other's.
+    // Zoom 15 so the four members (shots.json, a few hundred metres apart) and their labels read
+    private let teamV2Camera = "37.774,-122.445,15"
+    private let teamV2Zoom = 15.0
+    private let bravoSpot = (lat: 37.7715, lon: -122.442)
+    private let bravoFix = (lat: 37.7695, lon: -122.4395) // shots.json android-v2-team location
+    private let teammates = ["BRAVO", "CHARLIE", "DELTA"]
+    private let e2eStatement = "Mission payload content is end-to-end encrypted. The relay still sees connection, routing, session, timing, size, and traffic metadata."
 
     override func setUpWithError() throws {
         guard let out = env["FILM_OUTPUT"], !out.isEmpty else {
@@ -721,6 +730,249 @@ final class FilmCaptureTests: XCTestCase {
         XCTAssertLessThanOrEqual(off, 3, "Couldn't get the crosshair onto the crossing")
     }
 
+    // MARK: - v2 team takes
+    //
+    // Online satellite, simulated fix from shots.json. The join code is on screen while it's typed and
+    // at the top of the joined Unit Sync sheet: every frame between "code-shown" and "code-hidden" is
+    // off limits, and the takes only mark code-hidden once the code row is really gone.
+
+    /// Ch 2: Unit Sync, name the room, type the code (cut), Join / create, then scroll past the code
+    /// row and close to the map with the Unit Sync indicator up.
+    func testFilmV2Room() throws {
+        let code = try roomCode()
+        launchSatellite(camera: teamV2Camera)
+        waitForReadout()
+        hold(2)
+        menu("Unit Sync")
+        let name = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH[c] %@", "Room name")).firstMatch
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Unit join code")).firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10) && field.exists,
+                      "No join form (is the fresh app already in a room?): \(app.debugDescription)")
+        mark("sheet-open") // the empty join form, no code anywhere yet
+        hold(2)
+        filmTap(name)
+        name.typeText("FIELD TEAM")
+        hold(1.5)
+        mark("code-shown") // from here the code is on screen until code-hidden
+        filmTap(field)
+        field.typeText(code + "\n")
+        if app.keyboards.count > 0 { app.swipeDown(); hold(1) }
+        tap("Join / create room")
+        if button("Enable & Join").waitForExistence(timeout: 3) { tap("Enable & Join") }
+        let connected = app.staticTexts["Connected"]
+        // no debugDescription in messages while the sheet's open: it would put the code in the log
+        XCTAssertTrue(connected.waitForExistence(timeout: 45), "Never connected: is the relay up?")
+        setCallsign("ALPHA")
+        mark("joined")
+        scrollPastCode(code)
+        mark("code-hidden")
+        hold(2)
+        tap("Done")
+        let indicator = app.staticTexts["Unit Sync"]
+        XCTAssertTrue(indicator.waitForExistence(timeout: 10), "No Unit Sync indicator on the map")
+        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is still on screen")
+        mark("room-live")
+        hold(3)
+    }
+
+    /// Ch 3a-3c, iPhone side, recorded with android-v2-team (BRAVO). CHARLIE and DELTA are already in the
+    /// room on the extra emulators. Join as ALPHA (setup, cut), wait for the team on the map, add a unit
+    /// at the crosshair, wait for BRAVO's symbol, then Unit Sync: the member list and the E2E statement.
+    func testFilmV2TeamIOS() throws {
+        let code = try roomCode()
+        launchSatellite(camera: teamV2Camera)
+        waitForReadout()
+        try openRoom()
+        close()
+        XCTAssertTrue(app.staticTexts["Unit Sync"].waitForExistence(timeout: 10),
+                      "Not connected after joining (no Unit Sync indicator)")
+        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is still on screen")
+        mark("code-hidden")
+
+        // BRAVO started first, but its first launch on a busy film AVD can take a minute and a half
+        // (2026-11-29), so give it time. Same for CHARLIE and DELTA
+        XCTAssertTrue(waitForMarkers(["BRAVO"], timeout: 240), "No BRAVO on the map: \(app.debugDescription)")
+        mark("peer-visible")
+        XCTAssertTrue(waitForMarkers(teammates, timeout: 180),
+                      "Not all of \(teammates) on the map (CHARLIE/DELTA emulators?): \(app.debugDescription)")
+        marks.append(["name": "team-visible", "wall": Date().timeIntervalSince1970, "count": teammates.count + 1,
+                      "where": "map"])
+        hold(3)
+
+        let bravo = marker("BRAVO")
+        let spot = screenPoint(of: bravoSpot, from: bravo.frame, at: bravoFix)
+        quickAddSymbol()
+        mark("symbol-sent")
+        // the reference frame comes after our own add, so nothing it leaves on screen counts. BRAVO waits
+        // for our symbol and takes a good 10 s to add its own, so this is still before it
+        let before = try XCTUnwrap(patch(at: spot), "Couldn't read the screen at BRAVO's spot")
+        var arrived = false
+        let deadline = Date().addingTimeInterval(180)
+        while Date() < deadline {
+            if let now = patch(at: spot), patchDifference(before, now) > 22 { arrived = true; break }
+            hold(0.5)
+        }
+        XCTAssertTrue(arrived, "BRAVO's symbol never showed up at \(spot) (android-v2-team still running?)")
+        mark("symbol-arrived")
+        hold(4)
+
+        mark("code-shown") // before the menu: the sheet opens at the top, code row and all
+        menu("Unit Sync")
+        scrollPastCode(code)
+        let count = waitForMemberRows(teammates, code: code, timeout: 30)
+        XCTAssertEqual(count, teammates.count, "Unit Sync doesn't list the whole team (\(count) of \(teammates.count))")
+        marks.append(["name": "team-visible", "wall": Date().timeIntervalSince1970, "count": count + 1,
+                      "where": "members"])
+        hold(3)
+        // by prefix: XCUITest refuses an identifier query this long ("Invalid query"), so the whole
+        // sentence gets checked against the label below instead
+        let statement = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Mission payload content is end-to-end encrypted.")).firstMatch
+        for _ in 0..<10 {
+            if statement.exists && statement.isHittable
+                && statement.frame.maxY < app.frame.maxY - 40 && statement.frame.minY > app.frame.height * 0.2 { break }
+            sheetScroll()
+        }
+        XCTAssertTrue(statement.exists && statement.isHittable, "No E2E statement on screen")
+        XCTAssertEqual(statement.label, e2eStatement, "The E2E statement reads differently")
+        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is back on screen")
+        mark("e2e-visible")
+        hold(4)
+    }
+
+    private func roomCode() throws -> String {
+        let file = try setting("FILM_ROOM_FILE", default: "room.private")
+        let code = try String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(code.isEmpty, "\(file) is empty")
+        return code
+    }
+
+    /// The joined sheet's code row (its label is "Unit room code <code>"). Never printed.
+    private func codeRow(_ code: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", code)).firstMatch
+    }
+
+    /// Slow scrolls until the code row has gone off the top of the sheet, under the nav bar and past it
+    /// (iOS 26 blurs what's under the bar rather than hiding it, so under isn't enough).
+    private func scrollPastCode(_ code: String) {
+        let row = codeRow(code)
+        let bar = app.navigationBars["Unit Sync"]
+        func gone() -> Bool {
+            guard row.exists else { return true }
+            let top = bar.exists ? bar.frame.minY : app.frame.minY
+            return !row.isHittable && row.frame.maxY < top
+        }
+        for _ in 0..<12 where !gone() { sheetScroll() }
+        XCTAssertTrue(gone(), "Couldn't scroll the code off screen")
+    }
+
+    /// The callsign field under Your Identity, as openRoom does it.
+    private func setCallsign(_ name: String) {
+        let callsign = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Callsign")).firstMatch
+        XCTAssertTrue(callsign.waitForExistence(timeout: 20), "Did not join (no Callsign field)")
+        callsign.tap()
+        let old = (callsign.value as? String) ?? ""
+        let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: old == callsign.placeholderValue ? 0 : old.count)
+        callsign.typeText(clear + name + "\n")
+        hold(1)
+    }
+
+    /// A teammate's marker on the map: PresenceOverlayView labels it with the callsign (plus
+    /// ". Last known ..." once it goes stale, which still counts as on the map).
+    private func marker(_ callsign: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ OR label BEGINSWITH %@", callsign, callsign + ". ")).firstMatch
+    }
+
+    private func waitForMarkers(_ callsigns: [String], timeout: Double) -> Bool {
+        let map = app.frame
+        let onMap = NSPredicate { _, _ in
+            callsigns.allSatisfy { name in
+                let m = self.marker(name)
+                return m.exists && map.contains(CGPoint(x: m.frame.midX, y: m.frame.midY))
+            }
+        }
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: onMap, object: nil)], timeout: timeout) == .completed
+    }
+
+    /// Where `spot` is on screen, from a marker we can see at `fix` and the map scale (Web Mercator,
+    /// 256 pt tiles, as nudge() works it out). Good to a point or two over a few hundred metres.
+    private func screenPoint(of spot: (lat: Double, lon: Double), from frame: CGRect,
+                             at fix: (lat: Double, lon: Double)) -> CGPoint {
+        let mpp = 156_543.033_92 * cos(fix.lat * .pi / 180) / pow(2, teamV2Zoom)
+        let dE = (spot.lon - fix.lon) * 111_320 * cos(fix.lat * .pi / 180)
+        let dN = (spot.lat - fix.lat) * 110_574
+        return CGPoint(x: frame.midX + dE / mpp, y: frame.midY - dN / mpp)
+    }
+
+    /// RGB bytes of a 32 pt square of the screen around `point` (app coordinates).
+    private func patch(at point: CGPoint) -> [UInt8]? {
+        guard let image = app.screenshot().image.cgImage else { return nil }
+        let scale = CGFloat(image.width) / app.frame.width
+        let side = 32 * scale
+        let rect = CGRect(x: (point.x - app.frame.minX) * scale - side / 2,
+                          y: (point.y - app.frame.minY) * scale - side / 2, width: side, height: side)
+        guard let crop = image.cropping(to: rect.integral) else { return nil }
+        let w = crop.width, h = crop.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? pixels : nil
+    }
+
+    /// Mean absolute difference per channel, 0-255. Satellite imagery under a still camera stays put,
+    /// so anything over ~20 means something got drawn there.
+    private func patchDifference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 0 }
+        var total = 0, count = 0
+        for i in stride(from: 0, to: a.count, by: 4) {
+            for c in 0..<3 { total += abs(Int(a[i + c]) - Int(b[i + c])); count += 1 }
+        }
+        return Double(total) / Double(count)
+    }
+
+    /// The pin-plus button on the map: straight into the symbol builder, no menu (so no trial row).
+    private func quickAddSymbol() {
+        let add = button("Add symbol at crosshair")
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "No quick add button: \(app.debugDescription)")
+        filmTap(add)
+        hold(2)
+        tap("Save")
+        let editor = button("Close symbol editor")
+        if editor.waitForExistence(timeout: 2) && editor.isHittable { filmTap(editor) }
+        hold(1)
+    }
+
+    /// Waits for "Relay-reported sessions (n)" with a row per callsign under it, above the locations
+    /// section, and the code still off screen. Returns how many of them showed.
+    private func waitForMemberRows(_ callsigns: [String], code: String, timeout: Double) -> Int {
+        let header = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
+        let locations = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Shared map locations")).firstMatch
+        func row(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Message " + name, name + " · ")).firstMatch
+        }
+        func listed() -> [String] {
+            guard header.exists && header.isHittable else { return [] }
+            return callsigns.filter { name in
+                let r = row(name)
+                return r.exists && r.isHittable && r.frame.midY > header.frame.maxY
+                    && (!locations.exists || r.frame.midY < locations.frame.minY)
+            }
+        }
+        let all = NSPredicate { _, _ in
+            header.exists && header.label.contains("(\(callsigns.count))") && listed().count == callsigns.count
+                && !(self.codeRow(code).exists && self.codeRow(code).isHittable)
+        }
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: all, object: nil)], timeout: timeout)
+        return listed().count
+    }
+
     // MARK: - Shared steps
 
     /// Both header readouts are live: a fix (FROM ME) and a fetched terrain height (ELEV).
@@ -905,13 +1157,7 @@ final class FilmCaptureTests: XCTestCase {
         tap("Join / create room")
         if button("Enable & Join").waitForExistence(timeout: 3) { tap("Enable & Join") }
         hold(8)
-        let callsign = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Callsign")).firstMatch
-        XCTAssertTrue(callsign.waitForExistence(timeout: 20), "Did not join: \(app.debugDescription)")
-        callsign.tap()
-        let old = (callsign.value as? String) ?? ""
-        let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: old == callsign.placeholderValue ? 0 : old.count)
-        callsign.typeText(clear + "ALPHA\n")
-        hold(1)
+        setCallsign("ALPHA")
     }
 
     // MARK: - Launch

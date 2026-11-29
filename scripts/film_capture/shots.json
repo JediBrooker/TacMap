@@ -213,6 +213,90 @@
       "test": "testFilmV2GeoPdf",
       "airplaneAt": 0.0,
       "tapOffset": 0.0
+    },
+    "ios-v2-room": {
+      "device": "ios",
+      "test": "testFilmV2Room",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7765,
+        -122.4475
+      ]
+    },
+    "ios-v2-team": {
+      "device": "ios",
+      "test": "testFilmV2TeamIOS",
+      "airplaneAt": 0.0,
+      "tapOffset": 0.0,
+      "location": [
+        37.7765,
+        -122.4475
+      ],
+      "route": {
+        "points": [
+          [
+            37.7765,
+            -122.4475
+          ],
+          [
+            37.7767,
+            -122.4458
+          ],
+          [
+            37.7769,
+            -122.444
+          ]
+        ],
+        "speed": 3,
+        "after": 85
+      }
+    },
+    "android-v2-team": {
+      "device": "android",
+      "test": "filmTeamV2Android",
+      "airplaneAt": 0.0,
+      "startLag": 0.6,
+      "screenrecordLimit": 420,
+      "tapOffset": 0.0,
+      "location": [
+        37.7695,
+        -122.4395
+      ],
+      "companions": [
+        {
+          "callsign": "CHARLIE",
+          "location": [
+            37.7775,
+            -122.4415
+          ]
+        },
+        {
+          "callsign": "DELTA",
+          "location": [
+            37.7708,
+            -122.4482
+          ],
+          "walk": {
+            "points": [
+              [
+                37.7708,
+                -122.4482
+              ],
+              [
+                37.7698,
+                -122.4466
+              ],
+              [
+                37.7708,
+                -122.4452
+              ]
+            ],
+            "steps": 46,
+            "every": 1.0
+          }
+        }
+      ]
     }
   },
   "clips": {

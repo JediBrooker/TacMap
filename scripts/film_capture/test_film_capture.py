@@ -450,6 +450,9 @@ class RecordCommandTests(unittest.TestCase):
     def test_xcodebuild_build(self):
         self.assertEqual(xcodebuild_build_cmd("UDID"), ["xcodebuild", "build-for-testing"] + XCODE_COMMON)
 
+    def test_android_record_limit_per_take(self):
+        self.assertEqual(android_record_cmd("S", "/r.mp4", 300)[-2:], ["300", "/r.mp4"])
+
     def test_android_record(self):
         # screenrecord stops by itself at 180 s (the most older devices accept): explicit, and longer than any take
         self.assertEqual(android_record_cmd("emulator-5560", "/data/local/tmp/film-android-team.mp4"),
@@ -520,8 +523,11 @@ class RecordCommandTests(unittest.TestCase):
     def test_android_install(self):
         apk = "android/app/build/outputs/apk/debug/app-debug.apk"
         test_apk = "android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+        # then the film app gets compiled ahead of time, so a fresh install's first launch isn't JIT-only
         self.assertEqual(android_install_cmds("S", fresh=False),
-                         [["adb", "-s", "S", "install", "-r", apk], ["adb", "-s", "S", "install", "-r", test_apk]])
+                         [["adb", "-s", "S", "install", "-r", apk], ["adb", "-s", "S", "install", "-r", test_apk],
+                          ["adb", "-s", "S", "shell", "cmd", "package", "compile", "-m", "speed", "-f",
+                           "com.tacmap.film"]])
         self.assertEqual(android_install_cmds("S", fresh=True)[0], ["adb", "-s", "S", "uninstall", "com.tacmap.film"])
         self.assertEqual(android_install_cmds("S", fresh=True)[1:], android_install_cmds("S", fresh=False))
 
@@ -740,7 +746,10 @@ class RecordHelperTests(unittest.TestCase):
         ios_team = swift.split("func testFilmTeamIOS()")[1].split("    func ")[0]
         self.assertIn("launchSatellite(camera: teamCamera)", ios_team)
         android_team = kotlin.split("fun filmTeamAndroid()")[1].split("    fun ")[0]
-        self.assertIn("launch(camera = TEAM_CAMERA, online = true)", android_team)
+        # the recorded take is online; only an unrecorded named companion skips the imagery
+        self.assertIn("launch(camera = TEAM_CAMERA, online = !unseen)", android_team)
+        self.assertIn('val unseen = args.containsKey("filmCallsign") && args.getString("filmCompanion") == "true"',
+                      android_team)
         self.assertIn('L10n.text("Satellite (Esri)")', android_team)
 
     def test_shots_name_real_harness_tests(self):
@@ -1215,6 +1224,155 @@ class DryRunTests(unittest.TestCase):
         p = self.dry("--ios-udid", "UDID", "--only", "android-team", check=False)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("--android-serial", p.stderr)
+
+    def test_team_pair_brings_charlie_and_delta_first(self):
+        out = self.dry("--ios-udid", "I", "--android-serial", "emulator-5560",
+                       "--extra-serials", "emulator-5562", "emulator-5564",
+                       "--only", "android-v2-team", "ios-v2-team").stdout
+        shots = json.loads((self.d / "shots.json").read_text())
+        charlie, delta = shots["recordings"]["android-v2-team"]["companions"]
+        bravo = shots["recordings"]["android-v2-team"]["location"]
+        self.assertInOrder(out, "emulator-5560 emu avd name", "emulator-5562 emu avd name",
+                           "emulator-5564 emu avd name", "./gradlew :app:assembleDebug")
+        for serial in ("emulator-5560", "emulator-5562", "emulator-5564"):
+            self.assertIn(f"+ adb -s {serial} install -r android/app/build/outputs/apk/debug/app-debug.apk", out)
+            self.assertIn(f"+ adb -s {serial} reverse tcp:8794 tcp:8794", out)
+        self.assertIn(f"+ adb -s emulator-5562 emu geo fix {charlie['location'][1]} {charlie['location'][0]}", out)
+        self.assertIn(f"+ adb -s emulator-5564 emu geo fix {delta['location'][1]} {delta['location'][0]}", out)
+        self.assertIn(f"+ adb -s emulator-5560 emu geo fix {bravo[1]} {bravo[0]}", out)
+        self.assertInOrder(out, "emulator-5562 shell am instrument", "filmCallsign CHARLIE",
+                           "emulator-5564 shell am instrument", "filmCallsign DELTA",
+                           "head start", "screenrecord", "recordVideo",
+                           "#filmTeamV2Android", "20 s head start", "/testFilmV2TeamIOS",
+                           "+ adb -s emulator-5562 shell am force-stop com.tacmap.film",
+                           "+ adb -s emulator-5564 shell am force-stop com.tacmap.film")
+        self.assertIn("DELTA walks", out)
+        # API 36's screenrecord takes more than 180 s, and four phones need it
+        self.assertIn("screenrecord --bit-rate 12000000 --time-limit 420 /data/local/tmp/film-android-v2-team.mp4", out)
+        # the ones standing still keep hearing their fix, so a late listener still gets one
+        self.assertInOrder(out, "head start", "BRAVO stays put", "screenrecord")
+        self.assertIn("CHARLIE stays put", out)
+        self.assertEqual(out.count("teamCode '<room code>'"), 3)
+        self.assertEqual(out.count("filmCompanion true"), 2)
+        self.assertNotIn("filmCallsign BRAVO", out)
+        self.assertNotRegex(out, r"com\.tacmap(?![.\w])")  # only ever com.tacmap.film
+
+    def test_team_pair_needs_two_more_film_emulators(self):
+        p = self.dry("--ios-udid", "I", "--android-serial", "emulator-5560",
+                     "--only", "android-v2-team", "ios-v2-team", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--extra-serials", p.stderr)
+        same = self.dry("--ios-udid", "I", "--android-serial", "S", "--extra-serials", "T", "S",
+                        "--only", "android-v2-team", "ios-v2-team", check=False)
+        self.assertNotEqual(same.returncode, 0)
+        self.assertIn("distinct film emulator serials", same.stderr)
+
+    def test_extra_serials_still_refused_for_solo_takes(self):
+        p = self.dry("--ios-udid", "I", "--android-serial", "S", "--extra-serials", "T", "U",
+                     "--only", "ios-v2-room", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--extra-serials", p.stderr)
+
+    def test_room_take_is_ios_only_with_a_fix(self):
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-room").stdout
+        self.assertInOrder(out, "simctl privacy UDID grant location com.tacticalmaps.app",
+                           "simctl location UDID set ", "simctl io UDID recordVideo",
+                           "TEST_RUNNER_FILM_ROOM_FILE=", "/testFilmV2Room")
+        self.assertNotIn("adb", out)
+
+
+class TeamV2Tests(unittest.TestCase):
+    """Task 6: the room take, then a four member team (two recorded phones, CHARLIE and DELTA unrecorded)."""
+
+    def setUp(self):
+        self.shots = json.loads((HERE / "shots.json").read_text())
+
+    def test_runner_gives_up_on_a_hung_unchecked_command(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertIsNone(Runner(False).run(["sleep", "5"], check=False, timeout=0.2))
+        self.assertIn("gave up after 0.2 s: sleep 5", err.getvalue())
+        with self.assertRaises(subprocess.TimeoutExpired):
+            Runner(False).run(["sleep", "5"], timeout=0.2)
+
+    def test_android_geo_cmd_puts_longitude_first(self):
+        # adb's geo fix is <longitude> <latitude>, the other way round from shots.json
+        self.assertEqual(record.android_geo_cmd("emulator-5562", 37.7775, -122.442),
+                         ["adb", "-s", "emulator-5562", "emu", "geo", "fix", "-122.442", "37.7775"])
+
+    def test_team_pair_runs_android_first(self):
+        self.assertIn(("android-v2-team", "ios-v2-team"), record.TOGETHER)
+        self.assertEqual(plan_groups(["ios-v2-room", "ios-v2-team", "android-v2-team"], android=True),
+                         [[("ios-v2-room", True)], [("android-v2-team", True), ("ios-v2-team", True)]])
+
+    def test_room_and_team_takes_use_the_room(self):
+        for rec in ("ios-v2-room", "ios-v2-team", "android-v2-team"):
+            self.assertIn(rec, record.ROOM_TAKES)
+        self.assertEqual(android_args("android-v2-team", "3:X")["teamCode"], "3:X")
+
+    def test_walk_fixes_step_along_the_route(self):
+        fixes = record.walk_fixes([[37.0, -122.0], [37.0, -122.01], [37.01, -122.01]], 5)
+        self.assertEqual(fixes[0], (37.0, -122.0))
+        self.assertEqual(fixes[-1], (37.01, -122.01))
+        self.assertEqual(len(fixes), 9)  # 4 steps a leg, the corner only once
+        self.assertEqual(fixes[4], (37.0, -122.01))
+        self.assertAlmostEqual(fixes[2][1], -122.005)
+        with self.assertRaises(ValueError):
+            record.walk_fixes([[37.0, -122.0]], 5)
+
+    def test_shots_place_four_members_near_the_camera(self):
+        recs = self.shots["recordings"]
+        self.assertEqual((recs["ios-v2-room"]["device"], recs["ios-v2-room"]["test"]), ("ios", "testFilmV2Room"))
+        self.assertEqual((recs["ios-v2-team"]["device"], recs["ios-v2-team"]["test"]), ("ios", "testFilmV2TeamIOS"))
+        self.assertEqual((recs["android-v2-team"]["device"], recs["android-v2-team"]["test"]),
+                         ("android", "filmTeamV2Android"))
+        for rec in ("ios-v2-room", "ios-v2-team", "android-v2-team"):
+            self.assertEqual(len(recs[rec]["location"]), 2, rec)
+        route = recs["ios-v2-team"]["route"]
+        self.assertEqual(route["points"][0], recs["ios-v2-team"]["location"])
+        companions = recs["android-v2-team"]["companions"]
+        self.assertEqual([c["callsign"] for c in companions], ["CHARLIE", "DELTA"])
+        self.assertEqual(sum("walk" in c for c in companions), 1)  # one of them walks
+        spots = [recs["ios-v2-team"]["location"], recs["android-v2-team"]["location"]]
+        spots += [c["location"] for c in companions]
+        for lat, lon in spots:  # a few hundred metres from the team camera, so all four are in frame
+            self.assertLess(abs(lat - 37.774), 0.006)
+            self.assertLess(abs(lon + 122.445), 0.006)
+        self.assertEqual(len({tuple(s) for s in spots}), 4)
+
+    def test_harness_marks_the_team_moments(self):
+        root = HERE.parents[1]
+        swift = (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
+        kotlin = (root / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
+        room = swift.split("func testFilmV2Room()")[1].split("\n    func ")[0]
+        self.assertIn('"code-hidden"', room)
+        team = swift.split("func testFilmV2TeamIOS()")[1].split("\n    func ")[0]
+        for name in ("peer-visible", "team-visible", "symbol-sent", "symbol-arrived", "e2e-visible"):
+            self.assertIn(f'"{name}"', team)
+        android = kotlin.split("fun filmTeamV2Android()")[1].split("\n    fun ")[0]
+        for name in ("peer-visible", "team-visible", "symbol-arrived", "symbol-sent"):
+            self.assertIn(f'"{name}"', android)
+        self.assertIn('L10n.text("Satellite (Esri)")', android)
+        self.assertIn("Mission payload content is end-to-end encrypted.", swift)
+
+    def test_team_cameras_and_spots_agree(self):
+        # the iPhone finds BRAVO's symbol at bravoSpot from BRAVO's marker at bravoFix, so those have to be
+        # the Android camera's centre and the Android emulator's geo fix
+        root = HERE.parents[1]
+        swift = (root / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
+        kotlin = (root / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
+        ios_cam = re.search(r'teamV2Camera = "([^"]+)"', swift).group(1).split(",")
+        android_cam = re.search(r'TEAM_V2_CAMERA = "([^"]+)"', kotlin).group(1).split(",")
+        spot = re.search(r"bravoSpot = \(lat: ([-\d.]+), lon: ([-\d.]+)\)", swift).groups()
+        fix = re.search(r"bravoFix = \(lat: ([-\d.]+), lon: ([-\d.]+)\)", swift).groups()
+        zoom = re.search(r"teamV2Zoom = ([\d.]+)", swift).group(1)
+        self.assertEqual([float(v) for v in android_cam[:2]], [float(v) for v in spot])
+        self.assertEqual(float(android_cam[2]), float(ios_cam[2]))
+        self.assertEqual(float(ios_cam[2]), float(zoom))
+        self.assertEqual([float(v) for v in fix], self.shots["recordings"]["android-v2-team"]["location"])
+        # the Android test stops itself before its longer recorder does
+        limit_ms = int(re.search(r"TEAM_V2_LIMIT_MS = ([\d_]+)L", kotlin).group(1).replace("_", ""))
+        self.assertLess(limit_ms, self.shots["recordings"]["android-v2-team"]["screenrecordLimit"] * 1000)
 
 
 @unittest.skipUnless(PdfReader, "pypdf not installed")

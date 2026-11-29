@@ -11,7 +11,7 @@ dedicated `TacMap_Film_API_36` emulator. Then `trim.py` cuts them into the commi
 | `strip_georef.py` | makes the metadata-free copy of the GeoPDF for the paper shot |
 | `trim.py` | cuts raw takes into `video/website-film/public/clips/` plus `manifest.json` |
 | `ios/TacticalMapsUITests/FilmCaptureTests.swift` | iOS harness, one test per take |
-| `android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt` | Android harness: `filmSignal`, `filmTeamAndroid` |
+| `android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt` | Android harness: `filmSignal`, `filmTeamAndroid`, `filmTeamV2Android` |
 
 Everything in this runbook stays in the ignored `ios/build/film-captures/`:
 raw takes, fixtures and the room code. Never commit any
@@ -34,8 +34,23 @@ avdmanager create avd -n TacMap_Film_API_36 -d pixel_7 \
 emulator -avd TacMap_Film_API_36 -port 5560 -no-snapshot -dns-server 8.8.8.8,8.8.4.4 &
 ```
 
-Delete both film devices once the film is done (`xcrun simctl delete <UDID>`,
-`avdmanager delete avd -n TacMap_Film_API_36`).
+The team takes (`ios-room-arrivals`, and `android-v2-team`/`ios-v2-team`) need two more
+film emulators for CHARLIE and DELTA, made the same way with 4 GB and 4 cores (2 GB
+ones ANR'd in v1), on ports 5562 and 5564:
+
+```sh
+for n in TacMap_Film_API_36_B TacMap_Film_API_36_C; do
+  avdmanager create avd -n $n -d pixel_7 -k "system-images;android-36;google_apis_playstore;arm64-v8a"
+  sed -i '' -e 's/^hw.ramSize=.*/hw.ramSize=4096/' -e 's/^hw.cpu.ncore=.*/hw.cpu.ncore=4/' ~/.android/avd/$n.avd/config.ini
+done
+unsetopt BG_NICE  # see "v2 room and team takes": niced, App Napped emulators were far too slow
+emulator -avd TacMap_Film_API_36_B -port 5562 -no-window -no-snapshot -no-boot-anim -dns-server 8.8.8.8,8.8.4.4 &
+emulator -avd TacMap_Film_API_36_C -port 5564 -no-window -no-snapshot -no-boot-anim -dns-server 8.8.8.8,8.8.4.4 &
+```
+
+`record.py` checks each `--extra-serials` emulator's AVD name before it touches it.
+Delete all the film devices once the film is done (`xcrun simctl delete <UDID>`,
+`avdmanager delete avd -n TacMap_Film_API_36`, `_B`, `_C`).
 
 `record.py` builds with Xcode's default DerivedData and asks
 `xcodebuild -showBuildSettings` where the app is, so nothing is built inside the repo.
@@ -390,6 +405,95 @@ that clip and keep the rest of `manifest.json` as it is:
 python3 scripts/film_capture/trim.py --app-version "<iOS and Android versions>" --only rescue
 ```
 
+### v2 room and team takes
+
+Online satellite basemap, a simulated fix for every phone, the local relay up
+and a fresh room (`--new-room`). Two runs, because every iOS run erases the
+film simulator:
+
+```sh
+python3 scripts/film_capture/record.py --new-room
+python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-room
+python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial emulator-5560 \
+  --extra-serials emulator-5562 emulator-5564 --fresh-install --only android-v2-team ios-v2-team
+```
+
+`ios-v2-room` (ch 2): Unit Sync, the empty join form (`sheet-open`), the room
+name, then the code is typed (`code-shown`), Join / create, Enable & Join (the
+app's own sharing consent), Connected, callsign ALPHA (`joined`). It then
+scrolls the sheet until the code row is off the top (`code-hidden`), closes
+to the map and holds on the blue Unit Sync indicator (`room-live`). Nothing
+between `code-shown` and `code-hidden` may be used: cut from the name being
+typed straight to the scrolled sheet or the map.
+
+The team pair (ch 3a-3c) runs four real app installs. `record.py` first puts
+CHARLIE and DELTA (the `companions` of `android-v2-team` in shots.json) on the
+two `--extra-serials` emulators: `adb emu geo fix` at each one's spot, then
+`filmTeamAndroid` with `filmCompanion` and `filmCallsign`, unrecorded, which
+joins and holds 10 min. Unrecorded, they skip the satellite imagery (the AVDs
+draw it in software, so that's CPU back for the recorded phones). They get a 90 s
+head start, then DELTA starts walking (a geo fix a second along its `walk`,
+there and back), BRAVO's and CHARLIE's fixes get re-sent every 3 s so a late
+listener still hears them, and the two recorders start; BRAVO's test gets the
+usual 20 s head start on the iPhone's, and the iPhone walks its `route` from
+`after` s. `android-v2-team` records for up to 420 s (`screenrecordLimit`:
+API 36's `screenrecord` isn't capped at 180 s), and `filmTeamV2Android` keeps
+itself under 410 s. When the pair is done the companions are force-stopped
+(given up on after 30 s). `--fresh-install` reinstalls `com.tacmap.film` on all
+three emulators, and every install is followed by
+`cmd package compile -m speed -f com.tacmap.film` so a first launch isn't
+JIT-only. With markers moving the map never really goes idle, so the team
+tests cut UiAutomator's idle wait to 0.5 s. Those two went in while the
+emulators were starved (below); they're cheap, so they stayed.
+
+**Use a fresh room for every team retake** (`--new-room` first). The relay
+keeps a room's symbols, so a retake in the same room starts with the last
+take's symbols already on the map and the arrival can't be seen (or detected).
+`ios-v2-room` doesn't care which room it gets.
+
+**Start the emulators at normal priority, headless.** zsh runs `&` jobs at
+nice 5 (`BG_NICE`), and a windowed emulator in the background gets App Napped
+on top of that (it showed as PRI 4): MainActivity took 85-100 s to draw and
+the takes timed out. `unsetopt BG_NICE` (or start them from a terminal tab)
+and `-no-window` brought it down to under a second:
+
+```sh
+unsetopt BG_NICE
+emulator -avd TacMap_Film_API_36 -port 5560 -no-window -no-snapshot -no-boot-anim \
+  -dns-server 8.8.8.8,8.8.4.4 -crash-report-mode never -no-metrics &
+```
+
+Check with `ps -o pid,pri,ni -p $(pgrep -d, -f qemu-system)`: NI should be 0.
+Run `record.py` the same way, and check `uptime` first: on 2026-11-29 another
+project's parallel UI tests (load ~900) starved the emulators until one
+crashed and the others stopped answering `adb shell`.
+
+The two cameras differ on purpose: the iPhone's `teamV2Camera` and Android's
+`TEAM_V2_CAMERA` are ~380 m apart at zoom 15 and each phone adds its symbol at
+its own crosshair, so the two symbols don't land on top of each other. Marks:
+
+- iPhone: `code-hidden` (joined, sheet closed), `peer-visible` (BRAVO's marker),
+  `team-visible` `{count: 4, where: map}` (BRAVO, CHARLIE, DELTA markers plus
+  its own dot), `symbol-sent` (a unit from the map's pin-plus button, no menu),
+  `symbol-arrived` (BRAVO's Point Last Seen, found by a pixel change at
+  `bravoSpot`, worked out from BRAVO's own marker), `code-shown` (logged just
+  before the menu opens to reopen Unit Sync),
+  `team-visible` `{count: 4, where: members}` (code scrolled away, three rows
+  under "Relay-reported sessions (3)"), `e2e-visible` (the whole encryption
+  statement on screen, code row gone), then a 4 s hold.
+- Android: `code-hidden`, `peer-visible` (ALPHA), `team-visible` (map),
+  `symbol-arrived` (ALPHA's unit), `symbol-sent` (a Search & Rescue Point Last
+  Seen from the pin-plus button), and, if there's time left in its 410 s,
+  `code-shown` (before the menu) then `team-visible` `{where: members}`. Then
+  it stays in the room up to 30 s more, so the iPhone's list still reads (3)
+  through its E2E hold. Nothing between a `code-shown` and the next
+  `code-hidden`/`team-visible` may be used, and the menu frames before it carry
+  the trial row anyway.
+
+The Android symbol editor's last row (Cancel / Place) sits under the gesture
+bar on the API 36 AVD, only its top ~20 px showing, so the harness presses that
+strip when the Place node has no visible bounds.
+
 ## 10. Clean up
 
 The film simulator's status bar was already cleared after the takes, and no
@@ -403,6 +507,9 @@ adb -s $SERIAL uninstall com.tacmap.film.test
 adb -s $SERIAL uninstall com.tacmap.film
 adb -s $SERIAL reverse --remove tcp:8794
 ```
+
+Do the same on `emulator-5562` and `emulator-5564` after the team takes, and
+shut those two down (`adb -s emulator-5562 emu kill`).
 
 ### Film three teammates joining
 

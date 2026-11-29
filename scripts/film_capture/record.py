@@ -8,8 +8,10 @@
 Per take: start the screen recorder, run the harness test, stop the recorder
 with SIGINT, then write <raw>/<rec>.mp4, <rec>.rec.json and <rec>.taps.json in
 the shape trim.py reads. ios-team and android-team are recorded together, the
-Android take started first; for ios-account the Android team test runs
-unrecorded so the room has a member. During android-signal the emulator goes
+Android take started first (same for ios-v2-team and android-v2-team, with
+CHARLIE and DELTA joined first on the --extra-serials emulators, unrecorded);
+for ios-account the Android team test runs unrecorded so the room has a
+member. During android-signal the emulator goes
 into airplane mode at airplaneAt s after startWall, and comes out of it after
 the take. startWall is host time: iOS when simctl says recording started,
 Android when screenrecord is launched. Android taps are moved from the device
@@ -61,15 +63,26 @@ ANDROID_TEST_APK = "android/app/build/outputs/apk/androidTest/debug/app-debug-an
 ANDROID_TAPS_DIR = "files/film-capture"
 ANDROID_FIXTURES_DIR = "files/film-fixtures"
 SCREENRECORD_LIMIT = 180  # seconds; the most older Android versions accept. FilmCaptureTest keeps takes shorter.
+# (a take can ask for more with shots.json "screenrecordLimit": the API 36 film AVDs take any length)
 RELAY_PORT = 8794  # the pinned local relay (README.md, Relay and room)
 GEOPDF = "USGS_SF_North.pdf"
 PAPER_PDF = "USGS_SF_North_paper.pdf"
 # Android first, with a head start (it selects satellite imagery and joins): its test is then waiting in the room
 # before the iPhone places the symbol, about 45-55 s after the iOS test starts.
-TOGETHER = [("android-team", "ios-team")]
+# Same for the v2 team pair: BRAVO is in the room and watching before ALPHA joins.
+TOGETHER = [("android-team", "ios-team"), ("android-v2-team", "ios-v2-team")]
 HEAD_START = 20  # seconds
 COMPANION = {"ios-account": "android-team"}  # unrecorded second member, so the room lists someone
-ROOM_TAKES = {"ios-team", "ios-account", "android-team"}
+ROOM_TAKES = {"ios-team", "ios-account", "android-team", "ios-v2-room", "ios-v2-team", "android-v2-team"}
+# The extra emulators (--extra-serials) are CHARLIE and DELTA, in that order. They join as unrecorded
+# members through the same companion path as ios-account's: filmTeamAndroid with filmCompanion and a
+# filmCallsign, which holds 10 min, so it outlasts the takes; record.py stops them afterwards.
+EXTRA_CALLSIGNS = ("CHARLIE", "DELTA")
+COMPANION_TEST = "android-team"
+# a take's shots.json "companions" get this long to launch, pick satellite and join before the recorders
+# start, so they're already on the map when the recorded phones look (40-120 s on the 4 GB film AVDs)
+COMPANION_HEAD_START = 90  # seconds
+FILM_AVDS = ("TacMap_Film_API_36", "TacMap_Film_API_36_B", "TacMap_Film_API_36_C")
 AIRPLANE_TAKES = {"android-signal"}
 # Imported-map demos are the only takes that need the GeoPDF fixture.
 IOS_GEOPDF_TAKES = {"ios-offline"}
@@ -214,9 +227,9 @@ def ios_fresh_install_cmds(udid, app):
     return [["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], ios_install_cmd(udid, app)]
 
 
-def android_record_cmd(serial, remote):
+def android_record_cmd(serial, remote, limit=SCREENRECORD_LIMIT):
     return ["adb", "-s", serial, "shell", "screenrecord", "--bit-rate", "12000000",
-            "--time-limit", str(SCREENRECORD_LIMIT), remote]
+            "--time-limit", str(limit), remote]
 
 
 def adb_instrument_cmd(serial, test, args):
@@ -244,9 +257,13 @@ def android_build_cmd():
 
 
 def android_install_cmds(serial, fresh):
+    """Uninstall (fresh only), install both APKs, then compile the film app ahead of time, so a fresh
+    install's first launch isn't JIT-only (three of them ANR'd at once on starved AVDs, 2026-11-29)."""
     first = [["adb", "-s", serial, "uninstall", ANDROID_FILM_PACKAGE]] if fresh else []
     return first + [["adb", "-s", serial, "install", "-r", ANDROID_APK],
-                    ["adb", "-s", serial, "install", "-r", ANDROID_TEST_APK]]
+                    ["adb", "-s", serial, "install", "-r", ANDROID_TEST_APK],
+                    ["adb", "-s", serial, "shell", "cmd", "package", "compile", "-m", "speed", "-f",
+                     ANDROID_FILM_PACKAGE]]
 
 
 def android_push_fixture_cmd(serial):
@@ -254,6 +271,11 @@ def android_push_fixture_cmd(serial):
     (docs/DEBUG_HOOKS.md)."""
     return ["adb", "-s", serial, "shell", "-T", "run-as", ANDROID_FILM_PACKAGE, "sh", "-c",
             f"'mkdir -p {ANDROID_FIXTURES_DIR} && cat > {ANDROID_FIXTURES_DIR}/{GEOPDF}'"]
+
+
+def android_geo_cmd(serial, lat, lon):
+    """Moves the emulator's GPS. adb wants longitude first, the other way round from shots.json."""
+    return ["adb", "-s", serial, "emu", "geo", "fix", _num(lon), _num(lat)]
 
 
 def android_reverse_cmd(serial):
@@ -311,6 +333,25 @@ def plan_groups(selected, android):
         groups.append(group)
         done.add(rec)
     return groups
+
+
+def walk_fixes(points, per_leg):
+    """Evenly spaced (lat, lon) fixes along the waypoints, per_leg to a leg counting both ends (each
+    corner once). A companion's walk sends one of these at a time."""
+    if len(points) < 2 or per_leg < 2:
+        raise ValueError("a walk needs two waypoints at least and two fixes a leg")
+    fixes = []
+    for (lat0, lon0), (lat1, lon1) in zip(points, points[1:]):
+        for k in range(per_leg - 1):
+            t = k / (per_leg - 1)
+            fixes.append((lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t))
+    fixes.append(tuple(points[-1]))
+    return fixes
+
+
+def team_companions(shots, recs):
+    """The shots.json "companions" of these takes (CHARLIE, DELTA), in order."""
+    return [c for rec in recs for c in shots["recordings"][rec].get("companions", [])]
 
 
 def parse_device_time(text):
@@ -407,7 +448,8 @@ class Runner:
     def note(self, text):
         print(f"# {text}", flush=True)
 
-    def run(self, cmd, cwd=ROOT, check=True, stdin_path=None, stdout_path=None):
+    def run(self, cmd, cwd=ROOT, check=True, stdin_path=None, stdout_path=None, timeout=None):
+        """With check=False a command that runs past `timeout` is given up on (None, and a warning)."""
         suffix = (f" < {stdin_path}" if stdin_path else "") + (f" > {stdout_path}" if stdout_path else "")
         self.show(cmd, cwd, suffix)
         if self.dry:
@@ -415,7 +457,12 @@ class Runner:
         fin = open(stdin_path, "rb") if stdin_path else None
         fout = open(stdout_path, "wb") if stdout_path else None
         try:
-            return subprocess.run(cmd, cwd=cwd, check=check, stdin=fin, stdout=fout)
+            return subprocess.run(cmd, cwd=cwd, check=check, stdin=fin, stdout=fout, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if check:
+                raise
+            print(f"warning: gave up after {timeout:g} s: {shlex.join(masked(cmd, self.hidden))}", file=sys.stderr)
+            return None
         finally:
             for f in (fin, fout):
                 if f:
@@ -559,9 +606,49 @@ class RouteCue:
             self.runner.run(["xcrun", "simctl", "location", self.udid, "clear"], check=False)
 
 
+class GeoWalk:
+    """An emulator's GPS during the team takes: one `adb emu geo fix` every `every` s along `fixes`, there
+    and back, from a thread, until stop(). A single fix just gets sent again and again, so an app that
+    only starts listening later still hears where it is. Quiet: it'd print a line a second otherwise."""
+
+    def __init__(self, runner, serial, callsign, fixes, every):
+        self.runner, self.serial, self.callsign = runner, serial, callsign
+        self.fixes, self.every = fixes, float(every)
+        self.done, self.thread = threading.Event(), None
+
+    @classmethod
+    def walking(cls, runner, serial, callsign, walk):
+        return cls(runner, serial, callsign, walk_fixes(walk["points"], int(walk.get("steps", 40))),
+                   walk.get("every", 1.0))
+
+    def start(self):
+        if len(self.fixes) > 1:
+            self.runner.note(f"{self.callsign} walks {len(self.fixes)} fixes there and back, one every "
+                             f"{self.every:g} s, until the takes end, e.g.:")
+        else:
+            self.runner.note(f"{self.callsign} stays put: the same fix again every {self.every:g} s:")
+        self.runner.show(android_geo_cmd(self.serial, *self.fixes[min(1, len(self.fixes) - 1)]))
+        if self.runner.dry:
+            return
+        self.thread = threading.Thread(target=self._walk, daemon=True)
+        self.thread.start()
+
+    def _walk(self):
+        path = self.fixes + self.fixes[-2:0:-1]
+        i = min(1, len(path) - 1)
+        while not self.done.wait(self.every):
+            subprocess.run(android_geo_cmd(self.serial, *path[i % len(path)]), capture_output=True)
+            i += 1
+
+    def stop(self):
+        self.done.set()
+        if self.thread:
+            self.thread.join(timeout=10)
+
+
 class AndroidRecorder:
-    def __init__(self, runner, serial, rec, raw, airplane_at=None):
-        self.runner, self.serial, self.rec, self.raw = runner, serial, rec, raw
+    def __init__(self, runner, serial, rec, raw, airplane_at=None, limit=SCREENRECORD_LIMIT):
+        self.runner, self.serial, self.rec, self.raw, self.limit = runner, serial, rec, raw, limit
         self.remote = f"/data/local/tmp/film-{rec}.mp4"
         self.cue = AirplaneCue(runner, serial, airplane_at) if airplane_at is not None else None
 
@@ -575,7 +662,7 @@ class AndroidRecorder:
             before = time.time()
             out = subprocess.run(clock, capture_output=True, text=True, check=True).stdout
             self.delta = clock_delta(before, parse_device_time(out), time.time())
-        cmd = android_record_cmd(self.serial, self.remote)
+        cmd = android_record_cmd(self.serial, self.remote, self.limit)
         self.runner.show(cmd, suffix=" &")
         self.runner.note("startWall = host time when screenrecord is launched")
         if not self.runner.dry:
@@ -645,6 +732,30 @@ def start_test(runner, args, shots, rec, recorded, team_code, *, serial=None, ca
     return rec, r["device"], log, out, subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
 
 
+def start_companions(runner, args, shots, companions, team_code):
+    """Puts CHARLIE and DELTA (args.extra_serials) at their spots and starts them joining the room,
+    unrecorded. Returns [(serial, started test)] for stop_companions."""
+    started = []
+    for c, serial in zip(companions, args.extra_serials or []):
+        lat, lon = c["location"]
+        runner.run(android_geo_cmd(serial, lat, lon))
+        started.append((serial, start_test(runner, args, shots, COMPANION_TEST, False, team_code,
+                                           serial=serial, callsign=c["callsign"])))
+    return started
+
+
+def stop_companions(runner, guests):
+    """Film app closed on each guest emulator, then its instrument process reaped."""
+    for serial, guest in guests:
+        # a starved emulator can sit on this for minutes (2026-11-29, host load ~900), so don't wait forever
+        runner.run(["adb", "-s", serial, "shell", "am", "force-stop", ANDROID_FILM_PACKAGE], check=False, timeout=30)
+        if guest is not None:
+            if guest[-1].poll() is None:
+                guest[-1].terminate()
+            guest[-1].wait()
+            guest[-2].close()
+
+
 def capture_arrivals(runner, args, shots):
     # A new room and cue directory prevent a previous session from appearing
     # before the opening shot. Each guest joins through the ordinary app UI.
@@ -660,7 +771,7 @@ def capture_arrivals(runner, args, shots):
         host = start_test(runner, stage, shots, "ios-room-arrivals", True, code)
         guests = []
         try:
-            for name, serial in zip(("BRAVO", "CHARLIE", "DELTA"), [args.android_serial, *args.extra_serials]):
+            for name, serial in zip(("BRAVO", *EXTRA_CALLSIGNS), [args.android_serial, *args.extra_serials]):
                 cue = stage.room.parent / ("admit-" + name)
                 runner.note(f"wait for ALPHA's roster cue before {name} joins")
                 if not runner.dry:
@@ -681,13 +792,7 @@ def capture_arrivals(runner, args, shots):
                     host[-1].terminate()
                     host[-1].wait()
                 host[-2].close()
-            for serial, guest in guests:
-                runner.run(["adb", "-s", serial, "shell", "am", "force-stop", ANDROID_FILM_PACKAGE], check=False)
-                if guest is not None:
-                    if guest[-1].poll() is None:
-                        guest[-1].terminate()
-                    guest[-1].wait()
-                    guest[-2].close()
+            stop_companions(runner, guests)
 
 
 def record_group(runner, args, shots, group, team_code):
@@ -701,7 +806,37 @@ def record_group(runner, args, shots, group, team_code):
             runner.run(["xcrun", "simctl", "privacy", args.ios_udid, "grant", "location", IOS_BUNDLE])
             runner.run(ios_location_cmd(args.ios_udid, lat, lon))
         else:
-            runner.run(["adb", "-s", args.android_serial, "emu", "geo", "fix", str(lon), str(lat)])
+            runner.run(android_geo_cmd(args.android_serial, lat, lon))
+    # CHARLIE and DELTA go first and get a head start, so they're on the map when the recorders start
+    companions = team_companions(shots, [rec for rec, _ in group])
+    guests, walks = [], []
+    try:
+        if companions:
+            runner.note(f"{' and '.join(c['callsign'] for c in companions)} join unrecorded, on "
+                        f"{', '.join(args.extra_serials or [])}")
+            guests = start_companions(runner, args, shots, companions, team_code)
+            runner.note(f"give them a {COMPANION_HEAD_START} s head start, so they're in the room and on the "
+                        "map before the recorders start")
+            if not runner.dry:
+                time.sleep(COMPANION_HEAD_START)
+            # everyone else's GPS keeps getting its fix, so a marker never waits on a change of position
+            still = [(rec, args.android_serial, "BRAVO") for rec, _ in group
+                     if shots["recordings"][rec]["device"] == "android" and "location" in shots["recordings"][rec]]
+            for rec, serial, name in still:
+                walks.append(GeoWalk(runner, serial, name, [tuple(shots["recordings"][rec]["location"])], 3))
+            for c, serial in zip(companions, args.extra_serials or []):
+                walks.append(GeoWalk.walking(runner, serial, c["callsign"], c["walk"]) if "walk" in c
+                             else GeoWalk(runner, serial, c["callsign"], [tuple(c["location"])], 3))
+            for walk in walks:
+                walk.start()
+        return _record_takes(runner, args, shots, group, team_code)
+    finally:
+        for walk in walks:
+            walk.stop()
+        stop_companions(runner, guests)
+
+
+def _record_takes(runner, args, shots, group, team_code):
     recorders = []
     for rec, recorded in group:
         runner.note(rec if recorded else f"{rec}: runs unrecorded, as the second member of the room")
@@ -709,7 +844,8 @@ def record_group(runner, args, shots, group, team_code):
             r = shots["recordings"][rec]
             recorder = (IOSRecorder(runner, args.ios_udid, rec, args.raw) if r["device"] == "ios"
                         else AndroidRecorder(runner, args.android_serial, rec, args.raw,
-                                             airplane_at=r["airplaneAt"] if rec in AIRPLANE_TAKES else None))
+                                             airplane_at=r["airplaneAt"] if rec in AIRPLANE_TAKES else None,
+                                             limit=r.get("screenrecordLimit", SCREENRECORD_LIMIT)))
             if not runner.dry:
                 for stale in (f"{rec}.rec.json", f"{rec}.taps.json"):
                     (args.raw / stale).unlink(missing_ok=True)
@@ -870,7 +1006,8 @@ def main(argv=None):
                          "(offline --dry-run only; refused on real runs)")
     ap.add_argument("--android-serial", help="the existing emulator, e.g. emulator-5560")
     ap.add_argument("--extra-serials", "--room-guest-serial", nargs=2, metavar=("CHARLIE", "DELTA"),
-                    help="two dedicated film emulators that join after BRAVO in ios-room-arrivals")
+                    help="two more dedicated film emulators (TacMap_Film_API_36_B, _C): they join after BRAVO "
+                         "in ios-room-arrivals, and as unrecorded members for the v2 team takes")
     ap.add_argument("--only", nargs="+", metavar="REC",
                     help="recordings from shots.json (default: all for the given devices)")
     ap.add_argument("--fresh-install", action="store_true",
@@ -907,11 +1044,14 @@ def main(argv=None):
     shots = json.loads(args.shots.read_text())
     chosen = selection(ap, args, shots)
     arrivals = "ios-room-arrivals" in chosen
-    if arrivals and (not args.android_serial or not args.extra_serials
-                     or len({args.android_serial, *args.extra_serials}) != 3):
-        ap.error("ios-room-arrivals needs three distinct film emulator serials via --android-serial and --extra-serials")
-    if args.extra_serials and not arrivals:
-        ap.error("--extra-serials requires the ios-room-arrivals take")
+    # CHARLIE and DELTA: the arrivals roster, or a team take's shots.json "companions"
+    extras = arrivals or bool(team_companions(shots, chosen))
+    if extras and (not args.android_serial or not args.extra_serials
+                   or len({args.android_serial, *args.extra_serials}) != 3):
+        ap.error("ios-room-arrivals and the v2 team takes need three distinct film emulator serials via "
+                 "--android-serial and --extra-serials (CHARLIE, DELTA)")
+    if args.extra_serials and not extras:
+        ap.error("--extra-serials is only for ios-room-arrivals and the v2 team takes")
     groups = plan_groups(chosen, android=bool(args.android_serial))
     preflight(args, shots, groups)
     takes = [(rec, recorded) for g in groups for rec, recorded in g]
@@ -938,10 +1078,9 @@ def main(argv=None):
             sys.exit("xcodebuild -showBuildSettings failed: can't find the built app")
         else:
             ios_app = app_path_from_build_settings(settings)
-    android_serials = [args.android_serial, *args.extra_serials] if arrivals else ([args.android_serial] if android else [])
-    film_avds = ("TacMap_Film_API_36", "TacMap_Film_API_36_B", "TacMap_Film_API_36_C")
-    for serial, expected in zip(android_serials, film_avds):
-        if arrivals or "android" in located_devices:
+    android_serials = [args.android_serial, *args.extra_serials] if extras else ([args.android_serial] if android else [])
+    for serial, expected in zip(android_serials, FILM_AVDS):
+        if extras or "android" in located_devices:
             avd = runner.capture(["adb", "-s", serial, "emu", "avd", "name"], expected)
             if not avd or avd.splitlines()[0].strip() != expected:
                 sys.exit(f"The team take requires {expected} on {serial}")
@@ -955,16 +1094,18 @@ def main(argv=None):
             runner.run(cmd, check=False)  # only cosmetic: a take with the tip on screen gets trimmed
         if any(r in IOS_FILES_TAKES for r, _ in takes):
             seed_files(runner, args)
-    fixes = [("-122.445", "37.774"), ("-122.443", "37.775"), ("-122.447", "37.773")]
-    for serial, (lon, lat) in zip(android_serials, fixes):
+    fixes = [(37.774, -122.445), (37.775, -122.443), (37.773, -122.447)]  # arrivals: BRAVO, CHARLIE, DELTA
+    for serial, (lat, lon) in zip(android_serials, fixes):
         for cmd in android_install_cmds(serial, fresh=args.fresh_install):
-            runner.run(cmd, check="uninstall" not in cmd)  # the film app may not be installed yet
+            # only the installs must work: the film app may not be there to uninstall, and the compile only
+            # makes the first launch quicker
+            runner.run(cmd, check=cmd[3] == "install")
         if serial == args.android_serial and "android-signal" in chosen:
             runner.run(android_push_fixture_cmd(serial), stdin_path=args.fixtures / GEOPDF)
         if arrivals or any(r in ROOM_TAKES and shots["recordings"][r]["device"] == "android" for r, _ in takes):
             runner.run(android_reverse_cmd(serial))
         if arrivals:
-            runner.run(["adb", "-s", serial, "emu", "geo", "fix", lon, lat])
+            runner.run(android_geo_cmd(serial, lat, lon))
 
     failed = []
     try:
