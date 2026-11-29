@@ -24,7 +24,7 @@ final class FilmCaptureTests: XCTestCase {
     // v2 takes. the track camera frames shots.json's ios-v2-track route (Pacific Heights, ~400 m)
     private let trackCamera = "37.7895,-122.4357,16"
     private let terrainCamera = "37.754,-122.453,14" // Twin Peaks + Mount Sutro, both ridges on screen
-    private let ringsCamera = "37.770,-122.447,13.5" // the 1.5 km ring just fits, big enough to read
+    private let ringsCamera = "37.770,-122.447,14" // 13.5 left the rings thin and pale; at 14 the 1.5 km ring fills the width
     // v2 team takes. ALPHA's camera; BRAVO's (FilmCaptureTest.TEAM_V2_CAMERA) is centred on bravoSpot,
     // ~380 m SE, so each phone's symbol lands where the other one can see it, not on top of the other's.
     // Zoom 15 so the four members (shots.json, a few hundred metres apart) and their labels read
@@ -359,9 +359,9 @@ final class FilmCaptureTests: XCTestCase {
         hold(3) // let the setting save before the app gets killed (1 s wasn't enough)
     }
 
-    /// Ch 4b: start a track, record.py walks shots.json's route at 6 m/s, stop. The iOS app
-    /// doesn't draw recorded tracks on the map (it only keeps them for GPX export), so the
-    /// result on screen is the user dot at the end of the walk and the REC pill's point count.
+    /// Ch 4b: start a track, record.py walks shots.json's route at 6 m/s, stop. The app draws
+    /// the live trail (magenta, while the Drawings layer is on, which it is by default on a
+    /// fresh install) and keeps it after Stop. The whole ~400 m walk fits the zoom 16 frame.
     func testFilmV2Track() throws {
         launchSatellite(camera: trackCamera)
         waitForReadout()

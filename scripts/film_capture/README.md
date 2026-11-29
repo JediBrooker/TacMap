@@ -330,15 +330,18 @@ python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-symbols io
 python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-v2-heatmap ios-v2-sight
 ```
 
-Rings retake (pending, with the track retake): the 2026-11-29 take at zoom 13.5
-has thin, pale dashed rings that are hard to read on satellite, with earlier
-drawings at the top of the frame. Retake in a fresh session as above, zoomed in
-further (about 14, so the 1.5 km ring fills the width), and check that the rings
-read clearly on the contact sheet before keeping it.
+Rings and track retakes (2026-11-29, second pass): the rings take is at zoom 14 now,
+so the 1.5 km ring fills the width of the portrait frame and the blue dashed rings read
+clearly on satellite (the first take at 13.5 was thin and pale, with earlier drawings at
+the top of the frame). It still has to run first in a fresh session, before any drawings
+or symbols exist. The range labels on the rings are small, so don't rely on them.
 
-The iOS app doesn't draw a recorded track on the map (it keeps it for GPX
-export), so `ios-v2-track` shows the user dot walking and the REC pill counting
-points. The heat map has no accessibility element either: the test compares
+The app draws the recorded track as a live trail now (magenta with a white and black
+halo, from PR #74). It shows while the Drawings layer is on, which is the default on a
+fresh install, and stays on the map after Stop. `ios-v2-track` shows it growing along the
+walk, with the REC pill counting points; the whole ~400 m route fits the zoom 16 frame.
+
+The heat map has no accessibility element: the test compares
 screenshots and waits for the map to get much more colourful.
 
 ### v2 import takes (iOS)
