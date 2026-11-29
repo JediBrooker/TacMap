@@ -14,11 +14,12 @@ const VIDEO_STYLE: React.CSSProperties = {display: 'block', width: '100%', heigh
 
 /** The screen video (or a held frame of it) plus taps. Never zoomed: small stuff gets a callout card instead. */
 const ScreenLayer: React.FC<{
-  clip: ClipEntry; frame: number; fps: number; tapDiameter: number; freeze?: boolean; opacity?: number;
-}> = ({clip, frame, fps, tapDiameter, freeze = false, opacity = 1}) => (
+  clip: ClipEntry; frame: number; fps: number; tapDiameter: number; startFrame?: number; freeze?: boolean; opacity?: number;
+}> = ({clip, frame, fps, tapDiameter, startFrame = 0, freeze = false, opacity = 1}) => (
   <div style={{position: 'absolute', inset: 0, opacity}}>
-    <ClipVideo clip={clip} freezeAt={freeze ? frame : undefined} style={VIDEO_STYLE} />
-    {!freeze && <TapCircles taps={clip.taps} frame={frame} fps={fps} diameter={tapDiameter} />}
+    <ClipVideo clip={clip} startFrame={startFrame} freezeAt={freeze ? frame : undefined} style={VIDEO_STYLE} />
+    {/* taps are in clip time, so they get the clip offset too */}
+    {!freeze && <TapCircles taps={clip.taps} frame={frame + startFrame} fps={fps} diameter={tapDiameter} />}
   </div>
 );
 
@@ -27,12 +28,13 @@ const ScreenLayer: React.FC<{
  * drop shadow. It's flat on purpose, no 3D at all. The screen plays `clip` at the clip's own aspect.
  * The phone is laid out at `height * pose.scale` (not CSS-scaled), so a scale of 1 is pixel-identical every time.
  * While `held` is set and `screenOpacity` < 1, the held frame sits under the screen and the clip fades in over it.
+ * `startFrame` is the shot's clipStartFrame.
  */
 export const Phone: React.FC<{
   clip: ClipEntry; height: number; pose: Pose; opacity?: number; frame?: number; fps?: number;
-  held?: HeldFrame | null; screenOpacity?: number;
+  held?: HeldFrame | null; screenOpacity?: number; startFrame?: number;
 }> = ({
-  clip, height: baseHeight, pose, opacity = 1, frame = 0, fps = 30, held = null, screenOpacity = 1,
+  clip, height: baseHeight, pose, opacity = 1, frame = 0, fps = 30, held = null, screenOpacity = 1, startFrame = 0,
 }) => {
   const height = baseHeight * pose.scale;
   const r = screenRectFor(clip.size, height);
@@ -59,10 +61,12 @@ export const Phone: React.FC<{
         }}>
           <div style={{width: r.width, height: r.height, borderRadius: r.radius, overflow: 'hidden', position: 'relative'}}>
             {crossfading && (
-              <ScreenLayer clip={held.clip} frame={held.frame} fps={fps} tapDiameter={tapDiameter} freeze />
+              <ScreenLayer
+                clip={held.clip} frame={held.frame} startFrame={held.startFrame} fps={fps} tapDiameter={tapDiameter} freeze
+              />
             )}
             <ScreenLayer
-              clip={clip} frame={frame} fps={fps} tapDiameter={tapDiameter}
+              clip={clip} frame={frame} fps={fps} tapDiameter={tapDiameter} startFrame={startFrame}
               opacity={crossfading ? screenOpacity : 1}
             />
           </div>

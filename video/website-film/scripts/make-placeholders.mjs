@@ -19,19 +19,19 @@ if (!hasDrawtext) console.log('ffmpeg has no drawtext filter, placeholders will 
 const images = ['hud.jpg', 'layers.jpg', 'symbols.jpg', 'unit-sync.jpg'];
 const secondsPerBeat = 60 / boards[0].bpm;
 
-// One clip per id, long enough for the longest shot (in either cut) that uses it.
+// One clip per id, long enough for the latest point any shot (in either cut) plays it to: clipStart + shot length.
 const longest = new Map();
 for (const sb of boards)
   for (const shot of sb.shots)
-    for (const id of shot.clips) longest.set(id, Math.max(longest.get(id) ?? 0, shot.beats));
+    for (const id of shot.clips) longest.set(id, Math.max(longest.get(id) ?? 0, (shot.clipStart ?? 0) + shot.beats * secondsPerBeat));
 
 mkdirSync(out, {recursive: true});
 const clips = {};
 let n = 0;
-for (const [id, beats] of longest) {
+for (const [id, seconds] of longest) {
     const device = id.endsWith('-android') ? 'android' : 'ios';
     const [w, h] = device === 'android' ? [1080, 2400] : [1080, 2340];
-    const duration = Math.round((beats * secondsPerBeat + 0.5) * FPS) / FPS;
+    const duration = Math.round((seconds + 0.5) * FPS) / FPS;
     const frames = Math.round(duration * FPS);
     const vf = [
       `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase`,

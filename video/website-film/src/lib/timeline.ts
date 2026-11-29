@@ -32,11 +32,21 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
       }
     }
 
+    const clipStart = spec.clipStart ?? 0;
+    if (!Number.isFinite(clipStart) || clipStart < 0) {
+      throw new TimelineError(`shot "${spec.id}" has clipStart ${clipStart}; must be 0 or more`);
+    }
+    if (spec.kind === 'end' && clipStart !== 0) throw new TimelineError(`shot "${spec.id}" has no clip to start into`);
+    const clipStartFrame = Math.round(clipStart * sb.fps);
+    // the shot plays clip time clipStart .. clipStart + shot length, so the clip has to last that long.
+    // checked in frames, the same rounding the renderer uses
     const shotSeconds = spec.beats * secondsPerBeat;
+    const needFrames = clipStartFrame + (end - from);
     spec.clips.forEach((name, i) => {
-      if (clipEntries[i].duration < shotSeconds) {
+      if (Math.round(clipEntries[i].duration * sb.fps) < needFrames) {
+        const fromText = clipStart ? ` from ${clipStart.toFixed(2)} s` : '';
         throw new TimelineError(
-          `clip "${name}" is ${clipEntries[i].duration.toFixed(2)} s; shot "${spec.id}" needs ${shotSeconds.toFixed(2)} s`,
+          `clip "${name}" is ${clipEntries[i].duration.toFixed(2)} s; shot "${spec.id}" needs ${shotSeconds.toFixed(2)} s${fromText}`,
         );
       }
     });
@@ -45,7 +55,7 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
     const caption = captions[captionKey];
     if (caption === undefined) throw new TimelineError(`no caption for shot "${spec.id}"`);
 
-    shots.push({...spec, from, durationInFrames: end - from, caption, clipEntries});
+    shots.push({...spec, from, durationInFrames: end - from, caption, clipEntries, clipStartFrame});
   }
 
   const totalFrames = shots.reduce((n, s) => n + s.durationInFrames, 0);

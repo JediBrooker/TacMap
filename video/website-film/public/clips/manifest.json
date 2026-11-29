@@ -9,7 +9,7 @@
         1080,
         2346
       ],
-      "duration": 6.133,
+      "duration": 7.133,
       "placeholder": false,
       "cuts": [
         0.9,
@@ -35,7 +35,7 @@
       "source": {
         "recordedAt": "2026-11-28T16:03:40Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "room": {
@@ -45,7 +45,7 @@
         1080,
         2346
       ],
-      "duration": 6.633,
+      "duration": 7.233,
       "placeholder": false,
       "cuts": [
         3.02
@@ -65,7 +65,7 @@
       "source": {
         "recordedAt": "2026-11-28T23:51:20Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "team-live-ios": {
@@ -173,7 +173,7 @@
         1080,
         2346
       ],
-      "duration": 9.433,
+      "duration": 10.233,
       "placeholder": false,
       "cuts": [
         6.025
@@ -188,7 +188,7 @@
       "source": {
         "recordedAt": "2026-11-29T03:16:30Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "heatmap": {
@@ -198,7 +198,7 @@
         1080,
         2346
       ],
-      "duration": 5.6,
+      "duration": 6.6,
       "placeholder": false,
       "cuts": [
         1.1,
@@ -220,7 +220,7 @@
       "source": {
         "recordedAt": "2026-11-28T16:13:01Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "sight": {
@@ -270,7 +270,7 @@
         1080,
         2346
       ],
-      "duration": 5.2,
+      "duration": 6.1,
       "placeholder": false,
       "cuts": [
         3.4
@@ -295,7 +295,7 @@
       "source": {
         "recordedAt": "2026-11-29T03:15:30Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "drawings": {
@@ -520,7 +520,7 @@
         1080,
         2346
       ],
-      "duration": 5.633,
+      "duration": 6.533,
       "placeholder": false,
       "cuts": [
         1.325,
@@ -541,7 +541,7 @@
       "source": {
         "recordedAt": "2026-11-28T23:10:43Z",
         "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
       }
     },
     "team-live-android": {

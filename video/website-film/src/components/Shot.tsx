@@ -30,15 +30,18 @@ export const Shot: React.FC<{
 
   return (
     <AbsoluteFill>
-      <Glow clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} held={held} screenOpacity={screenOpacity} />
+      <Glow
+        clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} held={held} screenOpacity={screenOpacity}
+        startFrame={shot.clipStartFrame}
+      />
       <Phone
         clip={clip} height={L.phoneHeight} pose={pose} opacity={opacity} frame={frame} fps={fps}
-        held={held} screenOpacity={screenOpacity}
+        held={held} screenOpacity={screenOpacity} startFrame={shot.clipStartFrame}
       />
       {callout && (
         <CalloutCard
           clip={clip} rect={callout.visible.rect} box={calloutBox(layout, callout.visible.rect, clip.size, false)}
-          opacity={callout.opacity * opacity} translateY={callout.translateY}
+          opacity={callout.opacity * opacity} translateY={callout.translateY} startFrame={shot.clipStartFrame}
         />
       )}
       <Caption text={shot.caption} box={L.caption} {...captionFrames(shot.durationInFrames)} />

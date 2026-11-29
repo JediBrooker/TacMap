@@ -8,15 +8,16 @@
   ],
   "posterShot": "team-live",
   "music": {
-    "file": "music/one-cool-minute-excerpt.m4a",
+    "file": "music/one-cool-minute-full.m4a",
     "licence": "music/LICENCE.md",
-    "offsetSeconds": 0
+    "offsetSeconds": 0,
+    "fadeOutSeconds": 4
   },
   "shots": [
     {
       "id": "symbols",
       "kind": "phone",
-      "beats": 12,
+      "beats": 14,
       "clips": [
         "symbols"
       ],
@@ -25,7 +26,7 @@
     {
       "id": "room",
       "kind": "phone",
-      "beats": 13,
+      "beats": 14,
       "clips": [
         "room"
       ],
@@ -59,21 +60,55 @@
         "encryption-ios",
         "encryption-android"
       ],
-      "callouts": []
+      "callouts": [
+        {
+          "at": 2.5,
+          "hold": 1.4,
+          "rect": [
+            0.07,
+            0.13,
+            0.53,
+            0.235
+          ],
+          "device": "ios"
+        },
+        {
+          "at": 4.3,
+          "hold": 1.7,
+          "rect": [
+            0.07,
+            0.775,
+            0.84,
+            0.06
+          ],
+          "device": "ios"
+        }
+      ]
     },
     {
       "id": "readout",
       "kind": "phone",
-      "beats": 18,
+      "beats": 20,
       "clips": [
         "readout"
       ],
-      "callouts": []
+      "callouts": [
+        {
+          "at": 1.2,
+          "hold": 8.2,
+          "rect": [
+            0.025,
+            0.068,
+            0.95,
+            0.094
+          ]
+        }
+      ]
     },
     {
       "id": "track",
       "kind": "phone",
-      "beats": 18,
+      "beats": 20,
       "clips": [
         "track"
       ],
@@ -82,7 +117,7 @@
     {
       "id": "heatmap",
       "kind": "phone",
-      "beats": 11,
+      "beats": 13,
       "clips": [
         "heatmap"
       ],
@@ -91,16 +126,27 @@
     {
       "id": "sight",
       "kind": "phone",
-      "beats": 22,
+      "beats": 19,
       "clips": [
         "sight"
       ],
-      "callouts": []
+      "callouts": [
+        {
+          "at": 5.0,
+          "hold": 3.6,
+          "rect": [
+            0.035,
+            0.632,
+            0.93,
+            0.042
+          ]
+        }
+      ]
     },
     {
       "id": "rings",
       "kind": "phone",
-      "beats": 10,
+      "beats": 12,
       "clips": [
         "rings"
       ],
@@ -109,7 +155,7 @@
     {
       "id": "drawings",
       "kind": "phone",
-      "beats": 22,
+      "beats": 20,
       "clips": [
         "drawings"
       ],
@@ -118,16 +164,27 @@
     {
       "id": "paper",
       "kind": "phone",
-      "beats": 40,
+      "beats": 36,
       "clips": [
         "paper"
       ],
-      "callouts": []
+      "callouts": [
+        {
+          "at": 16.0,
+          "hold": 1.4,
+          "rect": [
+            0.2,
+            0.846,
+            0.6,
+            0.036
+          ]
+        }
+      ]
     },
     {
       "id": "geopdf",
       "kind": "phone",
-      "beats": 11,
+      "beats": 13,
       "clips": [
         "geopdf"
       ],

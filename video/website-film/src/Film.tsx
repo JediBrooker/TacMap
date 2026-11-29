@@ -8,7 +8,7 @@ import type {LayoutKind} from './lib/layout';
 import {loopSeamOpacity, musicVolume} from './lib/motion';
 import fullBoard from './data/storyboard-full.json';
 import teaserBoard from './data/storyboard-teaser.json';
-import type {TimelineShot, Timeline} from './lib/types';
+import type {Storyboard, TimelineShot, Timeline} from './lib/types';
 
 export type Layout = LayoutKind;
 export type Cut = 'full' | 'teaser';
@@ -38,18 +38,20 @@ const LoopSeam: React.FC = () => {
 };
 
 /**
- * The soundtrack. The film still reads fine muted, this just sits under it. The offset is into the
- * committed excerpt, picked so the 16 s phrase start lands on a shot cut. The other phrase starts don't line up with cuts.
+ * The soundtrack, one excerpt per cut (each storyboard's `music`). The film still reads fine muted, this just
+ * sits under it. Both excerpts start on the track's first beat (offset 0). In the teaser the 16 s and 32 s
+ * phrase starts land on shot cuts; the full demo fades out slowly under its end card.
  */
 const Soundtrack: React.FC<{cut: Cut}> = ({cut}) => {
   const {fps, durationInFrames} = useVideoConfig();
-  const {music} = cut === 'full' ? fullBoard : teaserBoard;
+  const music = ((cut === 'full' ? fullBoard : teaserBoard) as Storyboard).music;
   if (!music) return null;
+  const outFrames = music.fadeOutSeconds ? Math.round(music.fadeOutSeconds * fps) : undefined;
   return (
     <Audio
       src={staticFile(music.file)}
       trimBefore={Math.round(music.offsetSeconds * fps)}
-      volume={f => musicVolume(f, durationInFrames)}
+      volume={f => musicVolume(f, durationInFrames, outFrames)}
     />
   );
 };

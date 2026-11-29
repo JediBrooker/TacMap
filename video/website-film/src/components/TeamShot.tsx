@@ -52,7 +52,7 @@ export const TeamShot: React.FC<{
       {phones.map(p => (
         <Glow
           key={p.clip.device} clip={p.clip} height={L.phoneHeight} pose={p.pose} opacity={p.opacity}
-          held={p.held} screenOpacity={p.screenOpacity}
+          held={p.held} screenOpacity={p.screenOpacity} startFrame={shot.clipStartFrame}
         />
       ))}
       {/* Android under the iPhone: in tall the two overlap for the first half of the ease, and the Android
@@ -60,14 +60,14 @@ export const TeamShot: React.FC<{
       {[...phones].reverse().map(p => (
         <Phone
           key={p.clip.device} clip={p.clip} height={L.phoneHeight} pose={p.pose} opacity={p.opacity}
-          frame={frame} fps={fps} held={p.held} screenOpacity={p.screenOpacity}
+          frame={frame} fps={fps} held={p.held} screenOpacity={p.screenOpacity} startFrame={shot.clipStartFrame}
         />
       ))}
       {callout && (
         <CalloutCard
           clip={calloutClip} rect={callout.visible.rect}
           box={calloutBox(layout, callout.visible.rect, calloutClip.size, true, calloutDevice)}
-          opacity={callout.opacity * exit} translateY={callout.translateY}
+          opacity={callout.opacity * exit} translateY={callout.translateY} startFrame={shot.clipStartFrame}
         />
       )}
       <Caption text={shot.caption} box={T.caption} {...teamCaptionFrames(shot.durationInFrames, fromTeam, toTeam)} />

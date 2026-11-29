@@ -22,7 +22,8 @@ const FADE_Y = `linear-gradient(to bottom, transparent, #000 ${EDGE}, #000 calc(
  */
 export const Glow: React.FC<{
   clip: ClipEntry; height: number; pose: Pose; opacity?: number; held?: HeldFrame | null; screenOpacity?: number;
-}> = ({clip, height, pose, opacity = 1, held = null, screenOpacity = 1}) => {
+  startFrame?: number;
+}> = ({clip, height, pose, opacity = 1, held = null, screenOpacity = 1, startFrame = 0}) => {
   const r = screenRectFor(clip.size, height * pose.scale);
   const w = r.width * SCALE;
   const h = r.height * SCALE;
@@ -34,8 +35,10 @@ export const Glow: React.FC<{
   return (
     <AbsoluteFill style={{WebkitMaskImage: FADE_X, maskImage: FADE_X}}>
       <AbsoluteFill style={{WebkitMaskImage: FADE_Y, maskImage: FADE_Y}}>
-        {crossfading && <ClipVideo clip={held.clip} freezeAt={held.frame} style={style(1 - screenOpacity)} />}
-        <ClipVideo clip={clip} style={style(crossfading ? screenOpacity : 1)} />
+        {crossfading && (
+          <ClipVideo clip={held.clip} startFrame={held.startFrame} freezeAt={held.frame} style={style(1 - screenOpacity)} />
+        )}
+        <ClipVideo clip={clip} startFrame={startFrame} style={style(crossfading ? screenOpacity : 1)} />
       </AbsoluteFill>
     </AbsoluteFill>
   );

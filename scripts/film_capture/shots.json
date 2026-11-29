@@ -317,7 +317,7 @@
         {
           "recording": "ios-v2-symbols",
           "from": 231.6,
-          "to": 233.5,
+          "to": 234.5,
           "speed": 1.0
         }
       ],
@@ -334,7 +334,7 @@
         {
           "recording": "ios-v2-room",
           "from": 81.0,
-          "to": 84.7,
+          "to": 85.3,
           "speed": 1.0
         }
       ],
@@ -434,7 +434,7 @@
         {
           "recording": "ios-v2-track",
           "from": 156.0,
-          "to": 159.5,
+          "to": 160.3,
           "speed": 1.0
         }
       ],
@@ -463,7 +463,7 @@
         {
           "recording": "ios-v2-heatmap",
           "from": 62.7,
-          "to": 64.8,
+          "to": 65.8,
           "speed": 1.0
         }
       ],
@@ -497,7 +497,7 @@
         {
           "recording": "ios-v2-rings",
           "from": 50.6,
-          "to": 52.5,
+          "to": 53.4,
           "speed": 1.0
         }
       ],
@@ -614,7 +614,7 @@
         {
           "recording": "ios-v2-geopdf",
           "from": 42.3,
-          "to": 44.8,
+          "to": 45.7,
           "speed": 1.0
         }
       ],

@@ -33,22 +33,22 @@ const omit = (c: Captions, key: string): Captions => {
 describe('buildTimeline', () => {
   test('full storyboard builds within its range', () => {
     const t = buildTimeline(sb, manifest10s, en);
-    expect(t.totalFrames).toBe(245 * 15);
+    expect(t.totalFrames).toBe(249 * 15);
     expect(t.shots.map(s => s.id)).toEqual(['symbols', 'room', 'team-live', 'team-updates', 'encryption', 'readout', 'track',
       'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf', 'end']);
-    expect(t.shots[1].from).toBe(12 * 15);
+    expect(t.shots[1].from).toBe(14 * 15);
   });
   test('teaser storyboard builds within its range', () => {
     const t = buildTimeline(teaser, manifest10s, en);
-    expect(t.totalFrames).toBe(66 * 15);
+    expect(t.totalFrames).toBe(74 * 15);
     expect(t.shots.map(s => s.id)).toEqual(['t-symbols', 't-team', 't-encryption', 't-heatmap', 't-sight', 't-paper', 'end']);
     expect(t.shots[1].caption).toBe('See your team, live.');
   });
   test('range comes from the storyboard', () =>
     expect(() => buildTimeline({...teaser, durationRange: [60, 70]}, manifest10s, en))
-      .toThrow('film "teaser" is 33.0 s; must be 60–70 s'));
+      .toThrow('film "teaser" is 37.0 s; must be 60–70 s'));
   test('non-integer frames per beat round cumulatively', () => {
-    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(245 * 30 * 60 / 118));
+    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(249 * 30 * 60 / 118));
   });
   test('shots carry no side, the phone has one place', () => {
     for (const s of buildTimeline(sb, manifest10s, en).shots) expect(Object.keys(s)).not.toContain('prevSide');
@@ -61,8 +61,8 @@ describe('buildTimeline', () => {
   test('unknown clip', () => expect(() => buildTimeline(withClip('paper', 'nope'), manifest10s, en))
     .toThrow('unknown clip "nope" in shot "paper"'));
   test('clip too short', () => expect(() => buildTimeline(sb, withDuration('paper', 3.2), en))
-    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 20.00 s'));
-  test('film too long', () => expect(() => buildTimeline(withBeats('end', 70), manifest10s, en))
+    .toThrow('clip "paper" is 3.20 s; shot "paper" needs 18.00 s'));
+  test('film too long', () => expect(() => buildTimeline(withBeats('end', 66), manifest10s, en))
     .toThrow('film "full" is 150.5 s; must be 120–150 s'));
   test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'track')))
     .toThrow('no caption for shot "track"'));
@@ -73,4 +73,41 @@ describe('buildTimeline', () => {
   });
   test('team shot needs one ios and one android clip', () => expect(() =>
     buildTimeline(sb, withDevice('team-live-android', 'ios'), en)).toThrow('shot "team-live" needs one ios and one android clip'));
+});
+
+const withClipStart = (board: Storyboard, shot: string, clipStart: number): Storyboard =>
+  ({...board, shots: board.shots.map(s => (s.id === shot ? {...s, clipStart} : s))});
+
+describe('clipStart', () => {
+  test('defaults to 0 and comes through in frames', () => {
+    const t = buildTimeline(sb, manifest10s, en);
+    expect(t.shots.every(s => s.clipStartFrame === 0)).toBe(true);
+    const moved = buildTimeline(withClipStart(sb, 'paper', 2.5), manifest10s, en);
+    expect(moved.shots.find(s => s.id === 'paper')!.clipStartFrame).toBe(75);
+  });
+  test('the teaser starts some shots into their clips', () => {
+    const t = buildTimeline(teaser, manifest10s, en);
+    expect(t.shots.find(s => s.id === 't-paper')!.clipStartFrame).toBe(Math.round(12.5 * 30));
+  });
+  test('the clip has to last from clipStart to the end of the shot', () => {
+    // paper is 18 s here, so a 20 s clip leaves exactly 2 s to start into
+    expect(() => buildTimeline(withClipStart(sb, 'paper', 2), withDuration('paper', 20), en)).not.toThrow();
+    expect(() => buildTimeline(withClipStart(sb, 'paper', 2.1), withDuration('paper', 20), en))
+      .toThrow('clip "paper" is 20.00 s; shot "paper" needs 18.00 s from 2.10 s');
+  });
+  test('a team shot checks both clips from the same clipStart', () => {
+    // team-live is 9 s; android is the short one
+    expect(() => buildTimeline(withClipStart(sb, 'team-live', 2), withDuration('team-live-android', 10), en))
+      .toThrow('clip "team-live-android" is 10.00 s; shot "team-live" needs 9.00 s from 2.00 s');
+  });
+  test('negative or non-numbers are refused', () => {
+    expect(() => buildTimeline(withClipStart(sb, 'paper', -0.5), manifest10s, en))
+      .toThrow('shot "paper" has clipStart -0.5; must be 0 or more');
+    expect(() => buildTimeline(withClipStart(sb, 'paper', Number.NaN), manifest10s, en))
+      .toThrow('shot "paper" has clipStart NaN; must be 0 or more');
+  });
+  test('the end card has no clip to start into', () => {
+    expect(() => buildTimeline(withClipStart(sb, 'end', 1), manifest10s, en))
+      .toThrow('shot "end" has no clip to start into');
+  });
 });

@@ -176,38 +176,72 @@ describe('calloutBox', () => {
   });
 });
 
+/**
+ * Everything wrong with a storyboard's callouts, as readable strings. Empty means fine. A function rather than
+ * inline expects so the test can also feed it boards that should fail.
+ */
+function calloutProblems(sb: Storyboard): string[] {
+  const problems: string[] = [];
+  const secondsPerBeat = 60 / sb.bpm;
+  for (const s of sb.shots) {
+    const at = `${sb.id}/${s.id}`;
+    if (!Array.isArray(s.callouts)) { problems.push(`${at}: callouts is not an array`); continue; }
+    if (Object.keys(s).includes('pushIns')) problems.push(`${at}: still has pushIns`);
+    if (s.kind === 'end' && s.callouts.length) problems.push(`${at}: the end card can't have callouts`);
+    const frames = Math.round(s.beats * secondsPerBeat * sb.fps);
+    // team shots may open or close the chapter, so stay off the phones' ease too
+    const lead = s.kind === 'team' ? Math.max(CROSSFADE_FRAMES, TEAM_EASE_FRAMES) : CROSSFADE_FRAMES;
+    const tail = s.kind === 'team' ? TEAM_EASE_FRAMES : 0;
+    const sorted = [...s.callouts].sort((a, b) => a.at - b.at);
+    sorted.forEach((c, i) => {
+      const where = `${at} callout at ${c.at}`;
+      const [x, y, w, h] = c.rect;
+      if (Math.min(x, y) < 0 || w <= 0 || h <= 0 || x + w > 1 || y + h > 1) problems.push(`${where}: rect off the screen`);
+      if (!(c.hold > 0)) problems.push(`${where}: hold must be > 0`);
+      if (c.at * sb.fps < lead) problems.push(`${where}: starts before frame ${lead}`);
+      if ((c.at + c.hold) * sb.fps + CALLOUT_FRAMES > frames - tail) problems.push(`${where}: still up after the shot ends`);
+      if (s.kind === 'phone' && c.device !== undefined) problems.push(`${where}: a phone shot callout can't pick a device`);
+      const next = sorted[i + 1];
+      if (next && (c.at + c.hold) * sb.fps + CALLOUT_FRAMES > next.at * sb.fps) problems.push(`${where}: overlaps the next`);
+      const device = c.device ?? 'ios';
+      for (const kind of KINDS) {
+        try { calloutBox(kind, c.rect, sizeOf(device), s.kind === 'team', device); }
+        catch { problems.push(`${where}: no room for the card in ${kind}`); }
+      }
+    });
+  }
+  return problems;
+}
+
 describe('storyboard callouts', () => {
   const boards = [fullJson, teaserJson] as unknown as Storyboard[];
   test('every callout lies inside its shot, one at a time, on screen, with room for its card', () => {
-    for (const sb of boards) {
-      const secondsPerBeat = 60 / sb.bpm;
-      for (const s of sb.shots) {
-        expect(Array.isArray(s.callouts), `${sb.id}/${s.id}`).toBe(true);
-        expect(Object.keys(s), `${sb.id}/${s.id}`).not.toContain('pushIns');
-        if (s.kind === 'end') expect(s.callouts).toEqual([]);
-        const frames = Math.round(s.beats * secondsPerBeat * sb.fps);
-        // team shots may open or close the chapter, so stay off the phones' ease too
-        const lead = s.kind === 'team' ? Math.max(CROSSFADE_FRAMES, TEAM_EASE_FRAMES) : CROSSFADE_FRAMES;
-        const tail = s.kind === 'team' ? TEAM_EASE_FRAMES : 0;
-        const sorted = [...s.callouts].sort((a, b) => a.at - b.at);
-        sorted.forEach((c, i) => {
-          const where = `${sb.id}/${s.id} callout at ${c.at}`;
-          const [x, y, w, h] = c.rect;
-          expect(Math.min(x, y), where).toBeGreaterThanOrEqual(0);
-          expect(w, where).toBeGreaterThan(0);
-          expect(h, where).toBeGreaterThan(0);
-          expect(x + w, where).toBeLessThanOrEqual(1);
-          expect(y + h, where).toBeLessThanOrEqual(1);
-          expect(c.hold, where).toBeGreaterThan(0);
-          expect(c.at * sb.fps, where).toBeGreaterThanOrEqual(lead);
-          expect((c.at + c.hold) * sb.fps + CALLOUT_FRAMES, where).toBeLessThanOrEqual(frames - tail);
-          if (s.kind === 'phone') expect(c.device, where).toBeUndefined();
-          const next = sorted[i + 1];
-          if (next) expect((c.at + c.hold) * sb.fps + CALLOUT_FRAMES, `${where} overlaps the next`).toBeLessThanOrEqual(next.at * sb.fps);
-          const device = c.device ?? 'ios';
-          for (const kind of KINDS) expect(() => calloutBox(kind, c.rect, sizeOf(device), s.kind === 'team', device), where).not.toThrow();
-        });
-      }
-    }
+    for (const sb of boards) expect(calloutProblems(sb), sb.id).toEqual([]);
+  });
+
+  test('the check does catch bad callouts', () => {
+    const base = fullJson as unknown as Storyboard;
+    const withCallouts = (id: string, callouts: Callout[]): Storyboard =>
+      ({...base, shots: base.shots.map(s => (s.id === id ? {...s, callouts} : s))});
+    const r = (x: number, y: number, w: number, h: number): Rect => [x, y, w, h];
+    // readout is a 20 beat (10 s) phone shot
+    expect(calloutProblems(withCallouts('readout', [{at: 1, hold: 1, rect: r(0.5, 0.9, 0.6, 0.05)}])))
+      .toEqual(['full/readout callout at 1: rect off the screen']);
+    expect(calloutProblems(withCallouts('readout', [{at: 9, hold: 1, rect: r(0.1, 0.1, 0.5, 0.05)}])))
+      .toEqual(['full/readout callout at 9: still up after the shot ends']);
+    expect(calloutProblems(withCallouts('readout', [{at: 0.1, hold: 1, rect: r(0.1, 0.1, 0.5, 0.05)}])))
+      .toEqual(['full/readout callout at 0.1: starts before frame 8']);
+    expect(calloutProblems(withCallouts('readout', [
+      {at: 1, hold: 2, rect: r(0.1, 0.1, 0.5, 0.05)}, {at: 3, hold: 1, rect: r(0.1, 0.5, 0.5, 0.05)},
+    ]))).toEqual(['full/readout callout at 1: overlaps the next']);
+    expect(calloutProblems(withCallouts('readout', [{at: 1, hold: 1, rect: r(0, 0, 1, 1)}])))
+      .toEqual(['full/readout callout at 1: no room for the card in wide', 'full/readout callout at 1: no room for the card in tall']);
+    expect(calloutProblems(withCallouts('readout', [{at: 1, hold: 1, rect: r(0.1, 0.1, 0.5, 0.05), device: 'android'}])))
+      .toEqual(['full/readout callout at 1: a phone shot callout can\'t pick a device']);
+    expect(calloutProblems(withCallouts('end', [{at: 1, hold: 1, rect: r(0.1, 0.1, 0.5, 0.05)}])))
+      .toContain('full/end: the end card can\'t have callouts');
+    // encryption is a team shot that closes the chapter, so its last 15 frames are off limits too
+    expect(calloutProblems(withCallouts('encryption', [{at: 5, hold: 1.2, rect: r(0.1, 0.1, 0.4, 0.05), device: 'ios'}])))
+      .toEqual(['full/encryption callout at 5: still up after the shot ends']);
   });
 });

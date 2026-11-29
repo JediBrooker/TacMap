@@ -54,9 +54,9 @@ const clip = (device: 'ios' | 'android'): ClipEntry => ({
   file: `clips/${device}.mp4`, device, size: device === 'ios' ? [1080, 2340] : [1080, 2400], duration: 30,
   placeholder: true, cuts: [], taps: [], source: null,
 });
-const shot = (kind: TimelineShot['kind'], clips: ClipEntry[], durationInFrames = 240): TimelineShot => ({
+const shot = (kind: TimelineShot['kind'], clips: ClipEntry[], durationInFrames = 240, clipStartFrame = 0): TimelineShot => ({
   id: kind, kind, beats: durationInFrames / 15, clips: clips.map(c => c.file), callouts: [], from: 0,
-  durationInFrames, caption: '', clipEntries: clips,
+  durationInFrames, caption: '', clipEntries: clips, clipStartFrame,
 });
 
 test('the held frame is the previous shot\'s last frame on the same device', () => {
@@ -64,9 +64,17 @@ test('the held frame is the previous shot\'s last frame on the same device', () 
   const android = clip('android');
   expect(heldFrame(null, 'ios')).toBeNull();
   expect(heldFrame(shot('end', []), 'ios')).toBeNull();
-  expect(heldFrame(shot('phone', [ios], 240), 'ios')).toEqual({clip: ios, frame: 239});
+  expect(heldFrame(shot('phone', [ios], 240), 'ios')).toEqual({clip: ios, frame: 239, startFrame: 0});
   expect(heldFrame(shot('phone', [ios], 240), 'android')).toBeNull();
-  expect(heldFrame(shot('team', [ios, android], 180), 'android')).toEqual({clip: android, frame: 179});
+  expect(heldFrame(shot('team', [ios, android], 180), 'android')).toEqual({clip: android, frame: 179, startFrame: 0});
+});
+
+test('a held frame from a shot that started into its clip keeps that offset', () => {
+  const ios = clip('ios');
+  // shot played clip frames 60..299, so its last frame on screen was clip frame 299
+  const held = heldFrame(shot('phone', [ios], 240, 60), 'ios');
+  expect(held).toEqual({clip: ios, frame: 239, startFrame: 60});
+  expect(held!.startFrame + held!.frame).toBe(299);
 });
 
 test('team phones: the iPhone starts at the single phone place, the pair ends side by side', () => {
@@ -108,4 +116,8 @@ test('music fades in over 15 frames and out over the last 45', () => {
   expect(musicVolume(1559 - 45, 1560)).toBe(1);
   expect(musicVolume(1559 - 22.5, 1560)).toBeCloseTo(0.5);
   expect(musicVolume(1559, 1560)).toBe(0);
+  // a cut can ask for a longer fade-out
+  expect(musicVolume(1559 - 120, 1560, 120)).toBe(1);
+  expect(musicVolume(1559 - 60, 1560, 120)).toBeCloseTo(0.5);
+  expect(musicVolume(1559, 1560, 120)).toBe(0);
 });

@@ -61,8 +61,11 @@ export function screenCrossfade(frame: number, _durationInFrames: number): numbe
   return clamp01(frame / CROSSFADE_FRAMES);
 }
 
-/** A still frame of the previous shot's clip, shown under the incoming screen while it crossfades. */
-export interface HeldFrame { clip: ClipEntry; frame: number }
+/**
+ * A still frame of the previous shot's clip, shown under the incoming screen while it crossfades. `frame` is
+ * shot-relative like everything else, `startFrame` is that shot's clipStartFrame, so the clip frame is the sum.
+ */
+export interface HeldFrame { clip: ClipEntry; frame: number; startFrame: number }
 
 /**
  * The previous shot's last frame on `device`, or null if there's nothing to crossfade from (first shot,
@@ -72,7 +75,7 @@ export function heldFrame(prev: TimelineShot | null, device: Device): HeldFrame 
   if (!prev || prev.kind === 'end') return null;
   const clip = prev.clipEntries.find(c => c.device === device);
   if (!clip) return null;
-  return {clip, frame: prev.durationInFrames - 1};
+  return {clip, frame: prev.durationInFrames - 1, startFrame: prev.clipStartFrame ?? 0};
 }
 
 /** Frames the phone takes to fade away before the end card, so it isn't a hard cut to an empty frame. */
@@ -97,9 +100,12 @@ export function loopSeamOpacity(frame: number, totalFrames: number): number {
 const MUSIC_IN_FRAMES = 15;
 const MUSIC_OUT_FRAMES = 45;
 
-/** Music gain 0..1: a short fade-in (the track's first beat is abrupt) and a 45 frame fade-out to silence on the last frame. */
-export function musicVolume(frame: number, totalFrames: number): number {
+/**
+ * Music gain 0..1: a short fade-in (the track's first beat is abrupt) and a fade-out to silence on the last
+ * frame, 45 frames unless the cut asks for a longer one (the full demo fades under its end card).
+ */
+export function musicVolume(frame: number, totalFrames: number, outFrames = MUSIC_OUT_FRAMES): number {
   const fadeIn = clamp01(frame / MUSIC_IN_FRAMES);
-  const fadeOut = clamp01((totalFrames - 1 - frame) / MUSIC_OUT_FRAMES);
+  const fadeOut = clamp01((totalFrames - 1 - frame) / outFrames);
   return Math.min(fadeIn, fadeOut);
 }
