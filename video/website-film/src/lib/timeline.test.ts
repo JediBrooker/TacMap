@@ -42,7 +42,7 @@ describe('buildTimeline', () => {
     const t = buildTimeline(teaser, manifest10s, en);
     expect(t.totalFrames).toBe(74 * 15);
     expect(t.shots.map(s => s.id)).toEqual(['t-symbols', 't-team', 't-encryption', 't-heatmap', 't-sight', 't-paper', 'end']);
-    expect(t.shots[1].caption).toBe('See your team, live.');
+    expect(t.shots[1].caption).toBe('Unit Sync · Shared Locations');
   });
   test('range comes from the storyboard', () =>
     expect(() => buildTimeline({...teaser, durationRange: [60, 70]}, manifest10s, en))

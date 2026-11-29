@@ -9,27 +9,27 @@ import type {Storyboard} from '../lib/types';
 const captions = en as Record<string, string>;
 const boards = [fullBoard, teaserBoard] as unknown as Storyboard[];
 
-test('en captions are the exact approved strings', () => {
+test('the on-screen labels name the demonstrated features', () => {
   expect(en).toEqual({
-    symbols: 'Your plan, on the map.',
-    room: 'Start a team room in seconds.',
-    'team-live': 'See your team, live.',
-    'team-updates': 'Add it once. Everyone sees it.',
-    encryption: 'End-to-end encrypted.',
-    readout: 'MGRS, lat/long or UTM.',
-    track: "Record where you've been.",
-    heatmap: 'Read the terrain at a glance.',
-    sight: 'See what you can see.',
-    rings: 'Range rings in a tap.',
-    drawings: 'Draw the plan.',
-    paper: 'Any paper map, calibrated.',
-    geopdf: 'GeoPDFs just work.',
-    't-symbols': 'Your plan, on the map.',
-    't-team': 'See your team, live.',
-    't-encryption': 'End-to-end encrypted.',
-    't-heatmap': 'Read the terrain at a glance.',
-    't-sight': 'See what you can see.',
-    't-paper': 'Any paper map, calibrated.',
+    symbols: 'NATO APP-6 Symbology',
+    room: 'Unit Sync · Team Rooms',
+    'team-live': 'Unit Sync · Shared Locations',
+    'team-updates': 'Unit Sync · Symbol Sharing',
+    encryption: 'End-to-End Encryption',
+    readout: 'Coordinate Formats',
+    track: 'Track Recording',
+    heatmap: 'Terrain Heat-map',
+    sight: 'Elevation Profile',
+    rings: 'Range Rings',
+    drawings: 'Drawings',
+    paper: 'PDF Calibration',
+    geopdf: 'GeoPDF Import',
+    't-symbols': 'NATO APP-6 Symbology',
+    't-team': 'Unit Sync · Shared Locations',
+    't-encryption': 'End-to-End Encryption',
+    't-heatmap': 'Terrain Heat-map',
+    't-sight': 'Elevation Profile',
+    't-paper': 'PDF Calibration',
     tagline: 'Offline field maps. Pay once.',
   });
 });
