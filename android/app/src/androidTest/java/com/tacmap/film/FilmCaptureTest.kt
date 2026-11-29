@@ -181,6 +181,7 @@ class FilmCaptureTest {
         device.pressBack()
         waitFor(By.text(L10n.text("Online basemap")), 30_000)
         hold(2_000)
+        mark("code-shown") // the join below puts the code on screen until code-hidden
         joinRoom(code)
         check(!codeOnScreen(code)) { "The join code is still on screen after closing Unit Sync" }
         mark("code-hidden")

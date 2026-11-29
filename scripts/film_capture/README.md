@@ -207,6 +207,23 @@ wall-clock marks in `<rec>.taps.json` (`room-closed` in `ios-team` and
 that span must start after both phones' `room-closed`. `android-team` also
 marks `symbol-arrived`.
 
+**No join code in any log either.** XCUITest prints every query (predicate
+included) and every `typeText` into the xcodebuild log, so the iOS harness
+never puts the code in either: the code row is found by the start of its label
+(`label BEGINSWITH "Unit room code"`), and the code goes into the join field
+from the film sim's pasteboard. For the room takes `record.py` runs
+`xcrun simctl pbcopy $UDID` with the code on stdin once the recorders are up
+(shown as `< (room code)`), and empties it again after the tests; the harness
+pastes (edit menu Paste, then a long press, then cmd-V) and checks the field
+holds the code without printing either value. After every group `record.py`
+scrubs anything shaped like a join code out of the take logs in `raw/` and fails
+the run if it had to. To scrub older logs by hand, and to check:
+
+```sh
+python3 scripts/film_capture/record.py --scrub-logs
+python3 -m unittest discover -s scripts/film_capture -p 'test_*.py' -k take_logs
+```
+
 Each `ios-team` take adds a symbol at the same point. Before a retake, delete
 the last take's symbol on the iPhone (or start a new session: every run erases the simulator), or the
 new one lands on top of it and its arrival can't be seen.
@@ -258,6 +275,22 @@ happen if the video started at least that much after `startWall`.
 `trim.py` reads raw takes with `-fflags +igndts`. `simctl` writes junk dts,
 and a single duplicate pts is enough for ffmpeg to time a whole take by those
 dts instead (the 2026-11-28 `ios-team` came out up to 16 s off its taps).
+
+So every iOS take now gets swapped for a CFR 30 fps copy timed by those pts
+right after it's recorded: simctl's file is kept as `<rec>.orig.mp4`, and
+`rec.json` gets `dtsLag` (how far its dts trailed its pts) and `timebase`.
+Video time doesn't move (pts was already the pipeline's clock, and it's the one
+that matches the taps), but now plain ffmpeg, QuickTime and anything else read
+the same times as `trim.py` and the marks. Measured 2026-11-29: `ios-v2-team`'s
+dts trailed by 4.10 s, and read without `+igndts` the whole take showed 4.07 s
+early (BRAVO's PLS at 126.10 instead of 130.17, the home screen at 163.00
+instead of 167.07), which is the "marks 3-3.5 s behind the video" a review
+saw. Read by pts its 12 taps react a median 0.08 s after their logged time.
+Takes from before this need the copy made offline (no devices):
+
+```sh
+python3 scripts/film_capture/record.py --normalise-ios ios-v2-team ios-v2-rings
+```
 
 `ios-team` and `android-team` record at the same time. The Android test starts
 first, 20 s ahead of the iOS test: it selects satellite imagery, joins as BRAVO and

@@ -1280,6 +1280,32 @@ class DryRunTests(unittest.TestCase):
                            "TEST_RUNNER_FILM_ROOM_FILE=", "/testFilmV2Room")
         self.assertNotIn("adb", out)
 
+    def test_room_takes_paste_the_code_never_type_it(self):
+        # XCUITest prints whatever typeText types, so the code goes on the film sim's pasteboard instead
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-room").stdout
+        self.assertInOrder(out, "simctl io UDID recordVideo", "+ xcrun simctl pbcopy UDID < (room code)",
+                           "/testFilmV2Room", "+ xcrun simctl pbcopy UDID < (nothing)")
+        self.assertNotIn("pbcopy", self.dry("--ios-udid", "UDID", "--only", "ios-v2-heatmap").stdout)
+
+    def test_ios_takes_get_a_cfr_copy_and_a_log_check(self):
+        raw = self.d / "raw"
+        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-room").stdout
+        self.assertInOrder(out, "/testFilmV2Room", "SIGINT the recorder",
+                           f"+ ffprobe -v error -select_streams v -show_entries packet=pts_time,dts_time -of csv=p=0 "
+                           f"{raw}/ios-v2-room.mp4",
+                           f"+ mv {raw}/ios-v2-room.mp4 {raw}/ios-v2-room.orig.mp4",
+                           f"+ ffmpeg -v error -y -fflags +igndts -i {raw}/ios-v2-room.orig.mp4 -vf fps=30",
+                           f"{raw}/ios-v2-room.rec.json",
+                           "check the take's logs for the room code")
+
+    def test_normalise_existing_takes_offline(self):
+        raw = self.d / "raw"
+        out = self.dry("--normalise-ios", "ios-v2-team", "ios-v2-rings").stdout
+        self.assertInOrder(out, f"+ mv {raw}/ios-v2-team.mp4 {raw}/ios-v2-team.orig.mp4",
+                           f"-i {raw}/ios-v2-team.orig.mp4", f"+ mv {raw}/ios-v2-rings.mp4")
+        self.assertNotIn("xcodebuild", out)
+        self.assertNotIn("simctl", out)
+
 
 class TeamV2Tests(unittest.TestCase):
     """Task 6: the room take, then a four member team (two recorded phones, CHARLIE and DELTA unrecorded)."""
@@ -1294,6 +1320,58 @@ class TeamV2Tests(unittest.TestCase):
         self.assertIn("gave up after 0.2 s: sleep 5", err.getvalue())
         with self.assertRaises(subprocess.TimeoutExpired):
             Runner(False).run(["sleep", "5"], timeout=0.2)
+
+    def test_room_code_is_pasted_from_the_sim_pasteboard(self):
+        self.assertEqual(record.ios_pbcopy_cmd("U"), ["xcrun", "simctl", "pbcopy", "U"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            Runner(True).run(["xcrun", "simctl", "pbcopy", "U"], input_text="3:ABCDEFGHJKMNPQRS")
+        self.assertNotIn("ABCDEFGHJKMNPQRS", out.getvalue())
+        self.assertIn("< (room code)", out.getvalue())
+
+    def test_scrub_room_codes(self):
+        text = "Find the 3:ABCDEFGHJKMNPQRS Button\nType '3:ZZZZZZZZZZZZZZZZ\\n'\nnothing here 3:abc\n"
+        clean, n = record.scrub_room_codes(text, ["3:ABCDEFGHJKMNPQRS"])
+        self.assertEqual(n, 2)  # the given code, and anything else shaped like one
+        self.assertNotIn("ABCDEFGHJKMNPQRS", clean)
+        self.assertNotIn("ZZZZZZZZZZZZZZZZ", clean)
+        self.assertIn("3:abc", clean)
+        self.assertEqual(record.scrub_room_codes("clean", ["3:ABCDEFGHJKMNPQRS"]), ("clean", 0))
+
+    def test_dts_lag_from_ffprobe_packets(self):
+        # simctl's dts trail its pts by seconds: a player that times frames by dts shows every event that
+        # much early (the 2026-11-29 ios-v2-team: 4.1 s)
+        packets = "0.000000,-4.096667\n22.363333,18.230000\n22.333333,18.236667\nN/A,N/A\n167.485000,163.388333\n"
+        self.assertAlmostEqual(record.dts_lag(packets), 4.1, places=1)
+        self.assertEqual(record.dts_lag(""), 0.0)
+
+    def test_ios_normalise_cmd_reads_pts_and_writes_cfr(self):
+        cmd = record.ios_normalise_cmd("/r/a.orig.mp4", "/r/a.mp4")
+        self.assertEqual(cmd[:7], ["ffmpeg", "-v", "error", "-y", "-fflags", "+igndts", "-i"])
+        self.assertEqual(cmd[7], "/r/a.orig.mp4")
+        self.assertIn("fps=30", cmd)
+        self.assertEqual(cmd[-1], "/r/a.mp4")
+
+    def test_harness_never_puts_the_code_in_a_query_or_typeText(self):
+        swift = (HERE.parents[1] / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
+        self.assertNotRegex(swift, r'label CONTAINS %@", code')
+        self.assertNotRegex(swift, r"typeText\(code")
+        self.assertIn('"label BEGINSWITH %@", "Unit room code"', swift)
+        kotlin = (HERE.parents[1] / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
+        # both team tests flag the opening join, where the code is on screen
+        ios_team = swift.split("func testFilmV2TeamIOS()")[1].split("\n    func ")[0]
+        self.assertLess(ios_team.index('mark("code-shown")'), ios_team.index("try openRoom()"))
+        android_team = kotlin.split("fun filmTeamV2Android()")[1].split("\n    fun ")[0]
+        self.assertLess(android_team.index('mark("code-shown")'), android_team.index("joinRoom(code)"))
+
+    @unittest.skipUnless((record.FILM / "raw").is_dir(), "no local takes")
+    def test_take_logs_hold_no_room_code(self):
+        # run after any take: no log in the ignored capture folder may carry a join code
+        room = record.FILM / "room.private"
+        codes = [room.read_text().strip()] if room.exists() else []
+        leaks = [str(p) for p in record.FILM.glob("raw*/*.log")
+                 if record.scrub_room_codes(p.read_text(errors="replace"), codes)[1]]
+        self.assertEqual(leaks, [], "room code in take logs (python3 scripts/film_capture/record.py --scrub-logs)")
 
     def test_android_geo_cmd_puts_longitude_first(self):
         # adb's geo fix is <longitude> <latitude>, the other way round from shots.json

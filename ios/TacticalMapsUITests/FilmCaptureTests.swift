@@ -201,7 +201,7 @@ final class FilmCaptureTests: XCTestCase {
             if members.exists && members.frame.minY < app.frame.minY + app.frame.height * 0.3 { break }
             sheetScroll()
         }
-        XCTAssertTrue(members.exists, "No member list: \(app.debugDescription)")
+        XCTAssertTrue(members.exists, "No member list") // no dump: the sheet (and its code row) is open
         waitUntil("NOT (label CONTAINS '(0)')", members, timeout: 90, "Nobody else in the room: is the Android emulator in it?")
         mark("members") // framed on the members, code scrolled away
         hold(5)
@@ -216,9 +216,7 @@ final class FilmCaptureTests: XCTestCase {
         let header = app.staticTexts.matching(NSPredicate(
             format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
         let roomFile = try setting("FILM_ROOM_FILE", default: "room.private")
-        let code = try String(contentsOfFile: roomFile, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let codeRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", code)).firstMatch
+        let codeRow = self.codeRow()
         for _ in 0..<10 {
             if header.isHittable && header.frame.midY < app.frame.height * 0.55 && !codeRow.isHittable { break }
             sheetScroll()
@@ -747,15 +745,14 @@ final class FilmCaptureTests: XCTestCase {
         let name = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH[c] %@", "Room name")).firstMatch
         let field = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Unit join code")).firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 10) && field.exists,
-                      "No join form (is the fresh app already in a room?): \(app.debugDescription)")
+                      "No join form (is the fresh app already in a room?)") // no dump, the sheet's open
         mark("sheet-open") // the empty join form, no code anywhere yet
         hold(2)
         filmTap(name)
         name.typeText("FIELD TEAM")
         hold(1.5)
         mark("code-shown") // from here the code is on screen until code-hidden
-        filmTap(field)
-        field.typeText(code + "\n")
+        pasteCode(into: field, matching: code)
         if app.keyboards.count > 0 { app.swipeDown(); hold(1) }
         tap("Join / create room")
         if button("Enable & Join").waitForExistence(timeout: 3) { tap("Enable & Join") }
@@ -764,13 +761,13 @@ final class FilmCaptureTests: XCTestCase {
         XCTAssertTrue(connected.waitForExistence(timeout: 45), "Never connected: is the relay up?")
         setCallsign("ALPHA")
         mark("joined")
-        scrollPastCode(code)
+        scrollPastCode()
         mark("code-hidden")
         hold(2)
         tap("Done")
         let indicator = app.staticTexts["Unit Sync"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 10), "No Unit Sync indicator on the map")
-        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is still on screen")
+        XCTAssertFalse(codeRow().exists && codeRow().isHittable, "The code is still on screen")
         mark("room-live")
         hold(3)
     }
@@ -779,14 +776,14 @@ final class FilmCaptureTests: XCTestCase {
     /// room on the extra emulators. Join as ALPHA (setup, cut), wait for the team on the map, add a unit
     /// at the crosshair, wait for BRAVO's symbol, then Unit Sync: the member list and the E2E statement.
     func testFilmV2TeamIOS() throws {
-        let code = try roomCode()
         launchSatellite(camera: teamV2Camera)
         waitForReadout()
+        mark("code-shown") // the join below puts the code on screen until code-hidden
         try openRoom()
         close()
         XCTAssertTrue(app.staticTexts["Unit Sync"].waitForExistence(timeout: 10),
                       "Not connected after joining (no Unit Sync indicator)")
-        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is still on screen")
+        XCTAssertFalse(codeRow().exists && codeRow().isHittable, "The code is still on screen")
         mark("code-hidden")
 
         // BRAVO started first, but its first launch on a busy film AVD can take a minute and a half
@@ -818,8 +815,8 @@ final class FilmCaptureTests: XCTestCase {
 
         mark("code-shown") // before the menu: the sheet opens at the top, code row and all
         menu("Unit Sync")
-        scrollPastCode(code)
-        let count = waitForMemberRows(teammates, code: code, timeout: 30)
+        scrollPastCode()
+        let count = waitForMemberRows(teammates, timeout: 30)
         XCTAssertEqual(count, teammates.count, "Unit Sync doesn't list the whole team (\(count) of \(teammates.count))")
         marks.append(["name": "team-visible", "wall": Date().timeIntervalSince1970, "count": count + 1,
                       "where": "members"])
@@ -835,7 +832,7 @@ final class FilmCaptureTests: XCTestCase {
         }
         XCTAssertTrue(statement.exists && statement.isHittable, "No E2E statement on screen")
         XCTAssertEqual(statement.label, e2eStatement, "The E2E statement reads differently")
-        XCTAssertFalse(codeRow(code).exists && codeRow(code).isHittable, "The code is back on screen")
+        XCTAssertFalse(codeRow().exists && codeRow().isHittable, "The code is back on screen")
         mark("e2e-visible")
         hold(4)
     }
@@ -847,15 +844,38 @@ final class FilmCaptureTests: XCTestCase {
         return code
     }
 
-    /// The joined sheet's code row (its label is "Unit room code <code>"). Never printed.
-    private func codeRow(_ code: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", code)).firstMatch
+    /// The joined sheet's code row, by the start of its label ("Unit room code <code>"). Never by the
+    /// code itself: XCUITest prints every query into the xcodebuild log, predicate and all.
+    private func codeRow() -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Unit room code")).firstMatch
+    }
+
+    /// Puts the join code in `field` from the film sim's pasteboard (record.py puts it there with simctl
+    /// pbcopy): typeText would print it in the log. Edit menu Paste, then a long press, then cmd-V. The
+    /// check compares values without ever printing either.
+    private func pasteCode(into field: XCUIElement, matching code: String) {
+        filmTap(field)
+        hold(1)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        for attempt in 0..<3 where (field.value as? String) != code {
+            switch attempt {
+            case 0: field.tap() // a second tap on the focused field brings the edit menu up
+            case 1: field.press(forDuration: 1.0)
+            default: field.typeKey("v", modifierFlags: .command)
+            }
+            if attempt < 2 && paste.waitForExistence(timeout: 3) && paste.isHittable { paste.tap() }
+            if allow.waitForExistence(timeout: 1) { allow.tap() }
+            hold(1)
+        }
+        XCTAssertTrue((field.value as? String) == code, "The join code didn't paste (is it on the sim's pasteboard?)")
+        field.typeText("\n")
     }
 
     /// Slow scrolls until the code row has gone off the top of the sheet, under the nav bar and past it
     /// (iOS 26 blurs what's under the bar rather than hiding it, so under isn't enough).
-    private func scrollPastCode(_ code: String) {
-        let row = codeRow(code)
+    private func scrollPastCode() {
+        let row = codeRow()
         let bar = app.navigationBars["Unit Sync"]
         func gone() -> Bool {
             guard row.exists else { return true }
@@ -950,7 +970,7 @@ final class FilmCaptureTests: XCTestCase {
 
     /// Waits for "Relay-reported sessions (n)" with a row per callsign under it, above the locations
     /// section, and the code still off screen. Returns how many of them showed.
-    private func waitForMemberRows(_ callsigns: [String], code: String, timeout: Double) -> Int {
+    private func waitForMemberRows(_ callsigns: [String], timeout: Double) -> Int {
         let header = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
         let locations = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Shared map locations")).firstMatch
         func row(_ name: String) -> XCUIElement {
@@ -967,7 +987,7 @@ final class FilmCaptureTests: XCTestCase {
         }
         let all = NSPredicate { _, _ in
             header.exists && header.label.contains("(\(callsigns.count))") && listed().count == callsigns.count
-                && !(self.codeRow(code).exists && self.codeRow(code).isHittable)
+                && !(self.codeRow().exists && self.codeRow().isHittable)
         }
         _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: all, object: nil)], timeout: timeout)
         return listed().count
@@ -1142,16 +1162,16 @@ final class FilmCaptureTests: XCTestCase {
         menu("Unit Sync")
         let leave = button("Leave room")
         if leave.waitForExistence(timeout: 3) {
-            if app.buttons.matching(NSPredicate(format: "label CONTAINS %@", code)).firstMatch.exists { return }
+            let row = codeRow() // already in a room: stay if it's this one (label compared here, never queried)
+            if row.exists && row.label.hasSuffix(code) { return }
             leave.tap()
             hold(1)
         }
         let name = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH[c] %@", "Room name")).firstMatch
         if name.waitForExistence(timeout: 5) { name.tap(); name.typeText("FIELD TEAM") }
         let field = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Unit join code")).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
-        field.tap()
-        field.typeText(code + "\n")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "No join code field") // no dump: sheet's open
+        pasteCode(into: field, matching: code)
         // The keyboard can sit on top of the join row (as in ScreenshotTests).
         if app.keyboards.count > 0 { app.swipeDown(); hold(1) }
         tap("Join / create room")
