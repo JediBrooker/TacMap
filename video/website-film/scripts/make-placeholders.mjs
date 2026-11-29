@@ -17,7 +17,6 @@ const FPS = 30;
 const hasDrawtext = execFileSync('ffmpeg', ['-hide_banner', '-filters']).toString().includes(' drawtext ');
 if (!hasDrawtext) console.log('ffmpeg has no drawtext filter, placeholders will have no id label');
 const images = ['hud.jpg', 'layers.jpg', 'symbols.jpg', 'unit-sync.jpg'];
-const android = new Set(['signal', 'team-android']);
 const secondsPerBeat = 60 / boards[0].bpm;
 
 // One clip per id, long enough for the longest shot (in either cut) that uses it.
@@ -30,7 +29,7 @@ mkdirSync(out, {recursive: true});
 const clips = {};
 let n = 0;
 for (const [id, beats] of longest) {
-    const device = android.has(id) ? 'android' : 'ios';
+    const device = id.endsWith('-android') ? 'android' : 'ios';
     const [w, h] = device === 'android' ? [1080, 2400] : [1080, 2340];
     const duration = Math.round((beats * secondsPerBeat + 0.5) * FPS) / FPS;
     const frames = Math.round(duration * FPS);

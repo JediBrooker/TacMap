@@ -16,7 +16,7 @@
     {
       "id": "symbols",
       "kind": "phone",
-      "beats": 16,
+      "beats": 12,
       "clips": [
         "symbols"
       ],
@@ -25,7 +25,7 @@
     {
       "id": "room",
       "kind": "phone",
-      "beats": 14,
+      "beats": 13,
       "clips": [
         "room"
       ],
@@ -36,8 +36,8 @@
       "kind": "team",
       "beats": 18,
       "clips": [
-        "team-ios",
-        "team-android"
+        "team-live-ios",
+        "team-live-android"
       ],
       "callouts": []
     },
@@ -46,8 +46,8 @@
       "kind": "team",
       "beats": 22,
       "clips": [
-        "team-ios",
-        "team-android"
+        "team-updates-ios",
+        "team-updates-android"
       ],
       "callouts": []
     },
@@ -56,8 +56,8 @@
       "kind": "team",
       "beats": 14,
       "clips": [
-        "team-ios",
-        "team-android"
+        "encryption-ios",
+        "encryption-android"
       ],
       "callouts": []
     },
@@ -82,7 +82,7 @@
     {
       "id": "heatmap",
       "kind": "phone",
-      "beats": 16,
+      "beats": 11,
       "clips": [
         "heatmap"
       ],
@@ -100,7 +100,7 @@
     {
       "id": "rings",
       "kind": "phone",
-      "beats": 14,
+      "beats": 10,
       "clips": [
         "rings"
       ],
@@ -127,7 +127,7 @@
     {
       "id": "geopdf",
       "kind": "phone",
-      "beats": 16,
+      "beats": 11,
       "clips": [
         "geopdf"
       ],

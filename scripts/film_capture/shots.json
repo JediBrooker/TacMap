@@ -300,125 +300,170 @@
     }
   },
   "clips": {
-    "signal": {
-      "segments": [
-        {
-          "recording": "android-signal",
-          "from": 16.8,
-          "to": 23.8,
-          "speed": 1.0
-        }
-      ],
-      "alignWith": null
-    },
-    "offline": {
-      "segments": [
-        {
-          "recording": "ios-offline",
-          "from": 19.0,
-          "to": 25.0,
-          "speed": 1.0
-        }
-      ],
-      "alignWith": null
-    },
-    "paper": {
-      "segments": [
-        {
-          "recording": "ios-paper",
-          "from": 76.1,
-          "to": 81.4,
-          "speed": 3.0
-        },
-        {
-          "recording": "ios-paper",
-          "from": 89.5,
-          "to": 93.5,
-          "speed": 2.5
-        },
-        {
-          "recording": "ios-paper",
-          "from": 98.1,
-          "to": 101.3,
-          "speed": 1.0
-        }
-      ],
-      "alignWith": null
-    },
     "symbols": {
       "segments": [
         {
-          "recording": "ios-symbols",
-          "from": 21.6,
-          "to": 32.4,
-          "speed": 4.0
+          "recording": "ios-v2-symbols",
+          "from": 213.0,
+          "to": 214.5,
+          "speed": 1.5
         },
         {
-          "recording": "ios-symbols",
-          "from": 45.6,
-          "to": 57.6,
-          "speed": 4.0
-        }
-      ],
-      "alignWith": null
-    },
-    "rescue": {
-      "segments": [
-        {
-          "recording": "ios-rescue",
-          "from": 26.4,
-          "to": 36.9,
-          "speed": 7.0
+          "recording": "ios-v2-symbols",
+          "from": 220.7,
+          "to": 231.6,
+          "speed": 3.0
         },
         {
-          "recording": "ios-rescue",
-          "from": 50.4,
-          "to": 55.2,
-          "speed": 6.0
-        },
-        {
-          "recording": "ios-rescue",
-          "from": 55.2,
-          "to": 57.9,
+          "recording": "ios-v2-symbols",
+          "from": 231.6,
+          "to": 233.5,
           "speed": 1.0
         }
       ],
       "alignWith": null
     },
-    "night": {
+    "room": {
       "segments": [
         {
-          "recording": "ios-night",
-          "from": 13.4,
-          "to": 19.1,
-          "speed": 1.0
-        }
-      ],
-      "alignWith": null
-    },
-    "team-ios": {
-      "segments": [
-        {
-          "recording": "ios-team",
-          "from": 80.3,
-          "to": 86.1,
-          "speed": 2.0
+          "recording": "ios-v2-room",
+          "from": 49.0,
+          "to": 56.8,
+          "speed": 2.5
         },
         {
-          "recording": "ios-team",
-          "from": 86.1,
-          "to": 90.6,
+          "recording": "ios-v2-room",
+          "from": 81.0,
+          "to": 84.7,
           "speed": 1.0
         }
       ],
       "alignWith": null
     },
-    "account": {
+    "team-live-ios": {
       "segments": [
         {
-          "recording": "ios-account",
-          "from": 87.8,
-          "to": 92.9,
+          "recording": "ios-v2-team",
+          "from": 100.3,
+          "to": 109.5,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "team-live-android": {
+      "segments": [],
+      "recording": "android-v2-team",
+      "alignWith": "team-live-ios"
+    },
+    "team-updates-ios": {
+      "segments": [
+        {
+          "recording": "ios-v2-team",
+          "from": 109.5,
+          "to": 114.4,
+          "speed": 1.0
+        },
+        {
+          "recording": "ios-v2-team",
+          "from": 114.4,
+          "to": 129.4,
+          "speed": 5.0
+        },
+        {
+          "recording": "ios-v2-team",
+          "from": 129.4,
+          "to": 133.8,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "team-updates-android": {
+      "segments": [],
+      "recording": "android-v2-team",
+      "alignWith": "team-updates-ios"
+    },
+    "encryption-ios": {
+      "segments": [
+        {
+          "recording": "ios-v2-team",
+          "from": 155.8,
+          "to": 158.3,
+          "speed": 1.5
+        },
+        {
+          "recording": "ios-v2-team",
+          "from": 159.4,
+          "to": 165.2,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "encryption-android": {
+      "segments": [],
+      "recording": "android-v2-team",
+      "alignWith": "encryption-ios"
+    },
+    "readout": {
+      "segments": [
+        {
+          "recording": "ios-v2-readout",
+          "from": 46.6,
+          "to": 51.8,
+          "speed": 1.5
+        },
+        {
+          "recording": "ios-v2-readout",
+          "from": 51.8,
+          "to": 58.9,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "track": {
+      "segments": [
+        {
+          "recording": "ios-v2-track",
+          "from": 82.5,
+          "to": 156.0,
+          "speed": 12.0
+        },
+        {
+          "recording": "ios-v2-track",
+          "from": 156.0,
+          "to": 159.5,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "heatmap": {
+      "segments": [
+        {
+          "recording": "ios-v2-heatmap",
+          "from": 46.6,
+          "to": 47.8,
+          "speed": 1.0
+        },
+        {
+          "recording": "ios-v2-heatmap",
+          "from": 52.9,
+          "to": 54.4,
+          "speed": 1.0
+        },
+        {
+          "recording": "ios-v2-heatmap",
+          "from": 58.0,
+          "to": 59.4,
+          "speed": 1.0
+        },
+        {
+          "recording": "ios-v2-heatmap",
+          "from": 62.7,
+          "to": 64.8,
           "speed": 1.0
         }
       ],
@@ -427,24 +472,153 @@
     "sight": {
       "segments": [
         {
-          "recording": "ios-sight",
-          "from": 16.8,
-          "to": 22.8,
-          "speed": 4.0
+          "recording": "ios-v2-sight",
+          "from": 82.8,
+          "to": 92.6,
+          "speed": 2.5
         },
         {
-          "recording": "ios-sight",
-          "from": 26.5,
-          "to": 33.0,
-          "speed": 1.5
+          "recording": "ios-v2-sight",
+          "from": 92.6,
+          "to": 100.35,
+          "speed": 1.0
         }
       ],
       "alignWith": null
     },
-    "team-android": {
-      "segments": [],
-      "recording": "android-team",
-      "alignWith": "team-ios"
+    "rings": {
+      "segments": [
+        {
+          "recording": "ios-v2-rings",
+          "from": 43.6,
+          "to": 50.6,
+          "speed": 2.0
+        },
+        {
+          "recording": "ios-v2-rings",
+          "from": 50.6,
+          "to": 52.5,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "drawings": {
+      "segments": [
+        {
+          "recording": "ios-v2-drawings",
+          "from": 47.85,
+          "to": 59.5,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-drawings",
+          "from": 69.4,
+          "to": 81.0,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-drawings",
+          "from": 87.75,
+          "to": 95.0,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-drawings",
+          "from": 95.0,
+          "to": 99.8,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "paper": {
+      "segments": [
+        {
+          "recording": "ios-v2-paper",
+          "from": 20.6,
+          "to": 32.3,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 32.3,
+          "to": 35.4,
+          "speed": 2.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 50.8,
+          "to": 57.85,
+          "speed": 3.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 60.5,
+          "to": 65.7,
+          "speed": 2.5
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 87.6,
+          "to": 96.6,
+          "speed": 8.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 96.95,
+          "to": 102.6,
+          "speed": 8.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 105.6,
+          "to": 114.9,
+          "speed": 8.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 115.6,
+          "to": 121.6,
+          "speed": 8.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 132.5,
+          "to": 150.5,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-paper",
+          "from": 167.4,
+          "to": 172.6,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
+    },
+    "geopdf": {
+      "segments": [
+        {
+          "recording": "ios-v2-geopdf",
+          "from": 22.5,
+          "to": 33.9,
+          "speed": 8.0
+        },
+        {
+          "recording": "ios-v2-geopdf",
+          "from": 33.9,
+          "to": 42.3,
+          "speed": 4.0
+        },
+        {
+          "recording": "ios-v2-geopdf",
+          "from": 42.3,
+          "to": 44.8,
+          "speed": 1.0
+        }
+      ],
+      "alignWith": null
     }
   },
   "fixtures": {

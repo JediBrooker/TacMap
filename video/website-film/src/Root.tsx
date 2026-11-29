@@ -22,14 +22,12 @@ const calculateMetadata: CalculateMetadataFunction<FilmProps> = async ({props}) 
 const Wide: React.FC<FilmProps> = p => <Film timeline={p.timeline} layout="wide" cut={p.cut} />;
 const Tall: React.FC<FilmProps> = p => <Film timeline={p.timeline} layout="tall" cut={p.cut} />;
 
-// Default footage is placeholder for now: the committed real manifest is still the v1 clip set,
-// so it can't build the v2 timelines. Task 7 puts 'real' back once the new clips land.
 const make = (id: string, cut: FilmProps['cut'], layout: FilmProps['layout']) => (
   <Composition
     id={id} component={layout === 'wide' ? Wide : Tall}
     width={layout === 'wide' ? 1920 : 1080} height={layout === 'wide' ? 1080 : 1350}
     fps={30} durationInFrames={1440}
-    defaultProps={{footage: 'placeholder', layout, cut} satisfies FilmProps}
+    defaultProps={{footage: 'real', layout, cut} satisfies FilmProps}
     calculateMetadata={calculateMetadata}
   />
 );

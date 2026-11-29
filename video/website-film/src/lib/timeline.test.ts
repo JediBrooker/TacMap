@@ -7,10 +7,11 @@ import en from '../data/captions/en.json';
 
 const sb = fullJson as unknown as Storyboard;
 const teaser = teaserJson as unknown as Storyboard;
-const names = ['symbols', 'room', 'team-ios', 'team-android', 'readout', 'track', 'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf'];
+const names = ['symbols', 'room', 'team-live-ios', 'team-live-android', 'team-updates-ios', 'team-updates-android',
+  'encryption-ios', 'encryption-android', 'readout', 'track', 'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf'];
 const entry = (name: string, duration = 30): ClipEntry => ({
   file: `clips/${name}.mp4`,
-  device: name === 'team-android' ? 'android' : 'ios',
+  device: name.endsWith('-android') ? 'android' : 'ios',
   size: [1080, 2340], duration, placeholder: true, cuts: [], taps: [], source: null,
 });
 const manifest10s: ClipManifest = {
@@ -32,10 +33,10 @@ const omit = (c: Captions, key: string): Captions => {
 describe('buildTimeline', () => {
   test('full storyboard builds within its range', () => {
     const t = buildTimeline(sb, manifest10s, en);
-    expect(t.totalFrames).toBe(264 * 15);
+    expect(t.totalFrames).toBe(245 * 15);
     expect(t.shots.map(s => s.id)).toEqual(['symbols', 'room', 'team-live', 'team-updates', 'encryption', 'readout', 'track',
       'heatmap', 'sight', 'rings', 'drawings', 'paper', 'geopdf', 'end']);
-    expect(t.shots[1].from).toBe(16 * 15);
+    expect(t.shots[1].from).toBe(12 * 15);
   });
   test('teaser storyboard builds within its range', () => {
     const t = buildTimeline(teaser, manifest10s, en);
@@ -47,7 +48,7 @@ describe('buildTimeline', () => {
     expect(() => buildTimeline({...teaser, durationRange: [60, 70]}, manifest10s, en))
       .toThrow('film "teaser" is 33.0 s; must be 60–70 s'));
   test('non-integer frames per beat round cumulatively', () => {
-    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(264 * 30 * 60 / 118));
+    expect(buildTimeline({...sb, bpm: 118}, manifest10s, en).totalFrames).toBe(Math.round(245 * 30 * 60 / 118));
   });
   test('shots carry no side, the phone has one place', () => {
     for (const s of buildTimeline(sb, manifest10s, en).shots) expect(Object.keys(s)).not.toContain('prevSide');
@@ -61,8 +62,8 @@ describe('buildTimeline', () => {
     .toThrow('unknown clip "nope" in shot "paper"'));
   test('clip too short', () => expect(() => buildTimeline(sb, withDuration('paper', 3.2), en))
     .toThrow('clip "paper" is 3.20 s; shot "paper" needs 20.00 s'));
-  test('film too long', () => expect(() => buildTimeline(withBeats('end', 60), manifest10s, en))
-    .toThrow('film "full" is 155.0 s; must be 120–150 s'));
+  test('film too long', () => expect(() => buildTimeline(withBeats('end', 70), manifest10s, en))
+    .toThrow('film "full" is 150.5 s; must be 120–150 s'));
   test('missing caption', () => expect(() => buildTimeline(sb, manifest10s, omit(en, 'track')))
     .toThrow('no caption for shot "track"'));
   test('team shots take callouts now, one per device', () => {
@@ -71,5 +72,5 @@ describe('buildTimeline', () => {
     expect(buildTimeline(ok, manifest10s, en).shots[2].callouts).toHaveLength(1);
   });
   test('team shot needs one ios and one android clip', () => expect(() =>
-    buildTimeline(sb, withDevice('team-android', 'ios'), en)).toThrow('shot "team-live" needs one ios and one android clip'));
+    buildTimeline(sb, withDevice('team-live-android', 'ios'), en)).toThrow('shot "team-live" needs one ios and one android clip'));
 });

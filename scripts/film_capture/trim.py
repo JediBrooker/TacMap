@@ -25,6 +25,8 @@ FPS = 30
 
 
 XFADE_FRAMES = 6  # 0.2 s at 30 fps
+# Remotion re-encodes for the final renders anyway, so 23 is plenty and keeps the repo clips small
+CRF = 23
 
 
 def _seg_len(s):
@@ -297,7 +299,7 @@ def main(argv=None):
         for u in used:
             cmd += input_args(raw / f"{u}.mp4")
         cmd += ["-filter_complex", ffmpeg_filter(segs, idx), "-map", "[out]", "-an", "-r", str(FPS),
-                "-fps_mode", "cfr", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-fps_mode", "cfr", "-c:v", "libx264", "-crf", str(CRF), "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart", str(dest)]
         subprocess.run(cmd, check=True)
         expected, probed = output_duration(segs), _probe_duration(dest, "v:0")
@@ -307,7 +309,7 @@ def main(argv=None):
         taps = clip_taps(taps_by_rec[rec], video_start(meta[rec], recs[rec]), recs[rec].get("tapOffset", 0.0), rec, segs)
         manifest["clips"][cid] = {
             "file": f"clips/{cid}.mp4", "device": recs[rec]["device"], "size": _probe_size(dest),
-            "duration": round(output_duration(segs), 3), "placeholder": False,
+            "duration": round(probed, 3), "placeholder": False,
             "cuts": [round(t, 3) for t in cut_times(segs)], "taps": taps,
             "source": {"recordedAt": datetime.fromtimestamp(meta[rec]["startWall"], timezone.utc)
                        .strftime("%Y-%m-%dT%H:%M:%SZ"),

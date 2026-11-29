@@ -27,8 +27,8 @@
       "kind": "team",
       "beats": 12,
       "clips": [
-        "team-ios",
-        "team-android"
+        "team-live-ios",
+        "team-live-android"
       ],
       "callouts": []
     },
@@ -37,7 +37,7 @@
       "kind": "phone",
       "beats": 8,
       "clips": [
-        "room"
+        "encryption-ios"
       ],
       "callouts": []
     },

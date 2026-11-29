@@ -2,71 +2,6 @@
   "version": 1,
   "fps": 30,
   "clips": {
-    "signal": {
-      "file": "clips/signal.mp4",
-      "device": "android",
-      "size": [
-        1080,
-        2400
-      ],
-      "duration": 7.0,
-      "placeholder": false,
-      "cuts": [],
-      "taps": [],
-      "source": {
-        "recordedAt": "2026-11-28T10:43:21Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
-      }
-    },
-    "offline": {
-      "file": "clips/offline.mp4",
-      "device": "ios",
-      "size": [
-        1080,
-        2346
-      ],
-      "duration": 6.0,
-      "placeholder": false,
-      "cuts": [],
-      "taps": [],
-      "source": {
-        "recordedAt": "2026-11-28T10:32:59Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
-      }
-    },
-    "paper": {
-      "file": "clips/paper.mp4",
-      "device": "ios",
-      "size": [
-        1080,
-        2346
-      ],
-      "duration": 6.567,
-      "placeholder": false,
-      "cuts": [
-        1.767,
-        3.367
-      ],
-      "taps": [
-        {
-          "t": 0.447,
-          "x": 0.15151515440507368,
-          "y": 0.23291492861185115
-        },
-        {
-          "t": 1.351,
-          "x": 0.7272727272727273,
-          "y": 0.2792887029288703
-        }
-      ],
-      "source": {
-        "recordedAt": "2026-11-28T10:33:27Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
-      }
-    },
     "symbols": {
       "file": "clips/symbols.mp4",
       "device": "ios",
@@ -74,168 +9,218 @@
         1080,
         2346
       ],
-      "duration": 5.7,
+      "duration": 6.133,
       "placeholder": false,
       "cuts": [
-        2.7
+        0.9,
+        4.333
       ],
       "taps": [
         {
-          "t": 0.29,
+          "t": 1.861,
           "x": 0.5,
-          "y": 0.3657601115760111
+          "y": 0.6753835425383543
         },
         {
-          "t": 1.324,
+          "t": 3.133,
           "x": 0.8746212121212122,
           "y": 0.1192468619246862
         },
         {
-          "t": 2.321,
-          "x": 0.8723484848484849,
-          "y": 0.1087866108786611
-        },
-        {
-          "t": 3.152,
-          "x": 0.22,
-          "y": 0.4
-        },
-        {
-          "t": 3.489,
-          "x": 0.5,
-          "y": 0.35
-        },
-        {
-          "t": 3.826,
-          "x": 0.78,
-          "y": 0.4
-        },
-        {
-          "t": 4.448,
-          "x": 0.8731060606060607,
-          "y": 0.897489539748954
-        }
-      ],
-      "source": {
-        "recordedAt": "2026-11-28T10:35:15Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
-      }
-    },
-    "rescue": {
-      "file": "clips/rescue.mp4",
-      "device": "ios",
-      "size": [
-        1080,
-        2346
-      ],
-      "duration": 5.0,
-      "placeholder": false,
-      "cuts": [
-        1.5,
-        2.3
-      ],
-      "taps": [
-        {
-          "t": 0.19,
-          "x": 0.8102272727272727,
-          "y": 0.5676429567642958
-        },
-        {
-          "t": 0.668,
-          "x": 0.5,
-          "y": 0.7815550800147915
-        },
-        {
-          "t": 1.307,
-          "x": 0.625,
-          "y": 0.7231520223152023
-        },
-        {
-          "t": 1.57,
-          "x": 0.8746212121212122,
-          "y": 0.1192468619246862
-        },
-        {
-          "t": 2.231,
+          "t": 4.352,
           "x": 0.8723484848484849,
           "y": 0.1087866108786611
         }
       ],
       "source": {
-        "recordedAt": "2026-11-28T12:08:37Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "7021ddc7c68138d62045bb6ed6b466fe8b769082"
+        "recordedAt": "2026-11-28T16:03:40Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
       }
     },
-    "night": {
-      "file": "clips/night.mp4",
+    "room": {
+      "file": "clips/room.mp4",
       "device": "ios",
       "size": [
         1080,
         2346
       ],
-      "duration": 5.7,
-      "placeholder": false,
-      "cuts": [],
-      "taps": [
-        {
-          "t": 1.218,
-          "x": 0.07272727272727272,
-          "y": 0.35704323570432356
-        }
-      ],
-      "source": {
-        "recordedAt": "2026-11-28T10:36:14Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
-      }
-    },
-    "team-ios": {
-      "file": "clips/team-ios.mp4",
-      "device": "ios",
-      "size": [
-        1080,
-        2346
-      ],
-      "duration": 7.4,
+      "duration": 6.633,
       "placeholder": false,
       "cuts": [
-        2.9
+        3.02
       ],
       "taps": [
         {
-          "t": 1.325,
+          "t": 2.055,
           "x": 0.5,
-          "y": 0.3657601115760111
+          "y": 0.32112970711297073
         },
         {
-          "t": 3.536,
-          "x": 0.8746212121212122,
-          "y": 0.1192468619246862
+          "t": 4.52,
+          "x": 0.8723484848484849,
+          "y": 0.1087866108786611
         }
       ],
       "source": {
-        "recordedAt": "2026-11-28T10:50:50Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
+        "recordedAt": "2026-11-28T23:51:20Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
       }
     },
-    "account": {
-      "file": "clips/account.mp4",
+    "team-live-ios": {
+      "file": "clips/team-live-ios.mp4",
       "device": "ios",
       "size": [
         1080,
         2346
       ],
-      "duration": 5.1,
+      "duration": 9.2,
       "placeholder": false,
       "cuts": [],
+      "taps": [
+        {
+          "t": 6.583,
+          "x": 0.07727272727272727,
+          "y": 0.3089260808926081
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "team-updates-ios": {
+      "file": "clips/team-updates-ios.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 11.9,
+      "placeholder": false,
+      "cuts": [
+        4.8,
+        7.6
+      ],
+      "taps": [
+        {
+          "t": 1.786,
+          "x": 0.8746212121212122,
+          "y": 0.1087866108786611
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "encryption-ios": {
+      "file": "clips/encryption-ios.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 7.267,
+      "placeholder": false,
+      "cuts": [
+        1.567
+      ],
       "taps": [],
       "source": {
-        "recordedAt": "2026-11-28T11:11:22Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "readout": {
+      "file": "clips/readout.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 10.367,
+      "placeholder": false,
+      "cuts": [
+        3.367
+      ],
+      "taps": [
+        {
+          "t": 3.671,
+          "x": 0.1106060606060606,
+          "y": 0.12168758716875872
+        },
+        {
+          "t": 7.118,
+          "x": 0.12613636363636363,
+          "y": 0.11785216178521617
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-28T16:10:18Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "track": {
+      "file": "clips/track.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 9.433,
+      "placeholder": false,
+      "cuts": [
+        6.025
+      ],
+      "taps": [
+        {
+          "t": 7.554,
+          "x": 0.5003787878787879,
+          "y": 0.1846234309623431
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-29T03:16:30Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "heatmap": {
+      "file": "clips/heatmap.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 5.6,
+      "placeholder": false,
+      "cuts": [
+        1.1,
+        2.4,
+        3.6
+      ],
+      "taps": [
+        {
+          "t": 2.959,
+          "x": 0.8863636363636364,
+          "y": 0.4292189679218968
+        },
+        {
+          "t": 3.713,
+          "x": 0.8723484848484849,
+          "y": 0.1087866108786611
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-28T16:13:01Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
       }
     },
     "sight": {
@@ -245,56 +230,405 @@
         1080,
         2346
       ],
-      "duration": 5.833,
+      "duration": 11.5,
       "placeholder": false,
       "cuts": [
-        1.5
+        3.82
       ],
       "taps": [
         {
-          "t": 0.056,
+          "t": 0.138,
           "x": 0.2,
           "y": 0.52
         },
         {
-          "t": 0.869,
+          "t": 1.416,
           "x": 0.5,
           "y": 0.7207112970711297
         },
         {
-          "t": 1.333,
+          "t": 2.15,
           "x": 0.8,
           "y": 0.47
         },
         {
-          "t": 1.55,
+          "t": 3.842,
           "x": 0.6704545454545454,
           "y": 0.8985355648535565
         }
       ],
       "source": {
-        "recordedAt": "2026-11-28T10:40:11Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
+        "recordedAt": "2026-11-28T16:14:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
       }
     },
-    "team-android": {
-      "file": "clips/team-android.mp4",
+    "rings": {
+      "file": "clips/rings.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 5.2,
+      "placeholder": false,
+      "cuts": [
+        3.4
+      ],
+      "taps": [
+        {
+          "t": 0.049,
+          "x": 0.5,
+          "y": 0.55
+        },
+        {
+          "t": 1.635,
+          "x": 0.5,
+          "y": 0.7712691771269178
+        },
+        {
+          "t": 3.443,
+          "x": 0.8303030303030304,
+          "y": 0.1087866108786611
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-29T03:15:30Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "drawings": {
+      "file": "clips/drawings.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 11.833,
+      "placeholder": false,
+      "cuts": [
+        2.812,
+        5.512,
+        7.125
+      ],
+      "taps": [
+        {
+          "t": 0.807,
+          "x": 0.31136363636363634,
+          "y": 0.5723500697350069
+        },
+        {
+          "t": 1.264,
+          "x": 0.2,
+          "y": 0.36
+        },
+        {
+          "t": 1.606,
+          "x": 0.5,
+          "y": 0.31
+        },
+        {
+          "t": 1.946,
+          "x": 0.8,
+          "y": 0.36
+        },
+        {
+          "t": 2.583,
+          "x": 0.8731060606060609,
+          "y": 0.897489539748954
+        },
+        {
+          "t": 2.952,
+          "x": 0.31136363636363634,
+          "y": 0.6333682008368201
+        },
+        {
+          "t": 3.409,
+          "x": 0.3,
+          "y": 0.47
+        },
+        {
+          "t": 3.752,
+          "x": 0.56,
+          "y": 0.44
+        },
+        {
+          "t": 4.095,
+          "x": 0.64,
+          "y": 0.57
+        },
+        {
+          "t": 4.436,
+          "x": 0.34,
+          "y": 0.6
+        },
+        {
+          "t": 5.066,
+          "x": 0.8731060606060609,
+          "y": 0.897489539748954
+        },
+        {
+          "t": 6.249,
+          "x": 0.31136363636363634,
+          "y": 0.5113319386331939
+        },
+        {
+          "t": 6.708,
+          "x": 0.2,
+          "y": 0.72
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-28T16:16:49Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "paper": {
+      "file": "clips/paper.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 20.533,
+      "placeholder": false,
+      "cuts": [
+        2.825,
+        4.175,
+        6.325,
+        8.205,
+        9.13,
+        9.636,
+        10.599,
+        11.149,
+        15.449
+      ],
+      "taps": [
+        {
+          "t": 0.993,
+          "x": 0.6954545454545454,
+          "y": 0.9456066945606695
+        },
+        {
+          "t": 2.833,
+          "x": 0.17575757575757575,
+          "y": 0.2755404463040447
+        },
+        {
+          "t": 4.293,
+          "x": 0.5000000000000001,
+          "y": 0.960384176492963
+        },
+        {
+          "t": 5.417,
+          "x": 0.39090909090909093,
+          "y": 0.8807531380753139
+        },
+        {
+          "t": 6.4,
+          "x": 0.5,
+          "y": 0.1372036262203626
+        },
+        {
+          "t": 6.849,
+          "x": 0.15151515440507368,
+          "y": 0.23291492861185115
+        },
+        {
+          "t": 7.943,
+          "x": 0.7272727272727273,
+          "y": 0.2792887029288703
+        },
+        {
+          "t": 8.85,
+          "x": 0.39090909090909093,
+          "y": 0.8807531380753139
+        },
+        {
+          "t": 9.216,
+          "x": 0.5,
+          "y": 0.1372036262203626
+        },
+        {
+          "t": 9.244,
+          "x": 0.15151515440507368,
+          "y": 0.23291492861185115
+        },
+        {
+          "t": 9.587,
+          "x": 0.7272727272727273,
+          "y": 0.2792887029288703
+        },
+        {
+          "t": 10.313,
+          "x": 0.39090909090909093,
+          "y": 0.8807531380753139
+        },
+        {
+          "t": 10.683,
+          "x": 0.5,
+          "y": 0.1372036262203626
+        },
+        {
+          "t": 10.717,
+          "x": 0.15151515440507368,
+          "y": 0.23291492861185115
+        },
+        {
+          "t": 11.061,
+          "x": 0.7272727272727273,
+          "y": 0.2792887029288703
+        },
+        {
+          "t": 11.365,
+          "x": 0.8549242539839311,
+          "y": 0.8138075313807531
+        },
+        {
+          "t": 12.259,
+          "x": 0.5000000000000001,
+          "y": 0.9304805375935082
+        },
+        {
+          "t": 13.23,
+          "x": 0.1590909090909091,
+          "y": 0.8807531380753139
+        },
+        {
+          "t": 14.777,
+          "x": 0.7272727272727273,
+          "y": 0.8807531380753139
+        },
+        {
+          "t": 15.381,
+          "x": 0.5,
+          "y": 0.5334728033472803
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-28T23:21:38Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "geopdf": {
+      "file": "clips/geopdf.mp4",
+      "device": "ios",
+      "size": [
+        1080,
+        2346
+      ],
+      "duration": 5.633,
+      "placeholder": false,
+      "cuts": [
+        1.325,
+        3.225
+      ],
+      "taps": [
+        {
+          "t": 1.417,
+          "x": 0.6954545454545454,
+          "y": 0.9456066945606695
+        },
+        {
+          "t": 3.048,
+          "x": 0.5000000000000001,
+          "y": 0.2755404463040447
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-28T23:10:43Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "team-live-android": {
+      "file": "clips/team-live-android.mp4",
       "device": "android",
       "size": [
         1080,
         2400
       ],
-      "duration": 7.4,
+      "duration": 9.2,
+      "placeholder": false,
+      "cuts": [],
+      "taps": [],
+      "source": {
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "team-updates-android": {
+      "file": "clips/team-updates-android.mp4",
+      "device": "android",
+      "size": [
+        1080,
+        2400
+      ],
+      "duration": 11.9,
       "placeholder": false,
       "cuts": [
-        2.9
+        4.8,
+        7.6
+      ],
+      "taps": [
+        {
+          "t": 4.854,
+          "x": 0.08333333333333333,
+          "y": 0.3179166666666667
+        },
+        {
+          "t": 5.265,
+          "x": 0.20092592592592592,
+          "y": 0.4820833333333333
+        },
+        {
+          "t": 5.794,
+          "x": 0.49907407407407406,
+          "y": 0.6725
+        },
+        {
+          "t": 6.168,
+          "x": 0.2361111111111111,
+          "y": 0.7970833333333334
+        },
+        {
+          "t": 7.767,
+          "x": 0.73,
+          "y": 0.9958333333333333
+        },
+        {
+          "t": 9.727,
+          "x": 0.8824074074074074,
+          "y": 0.8579166666666667
+        }
+      ],
+      "source": {
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+      }
+    },
+    "encryption-android": {
+      "file": "clips/encryption-android.mp4",
+      "device": "android",
+      "size": [
+        1080,
+        2400
+      ],
+      "duration": 7.267,
+      "placeholder": false,
+      "cuts": [
+        1.567
       ],
       "taps": [],
       "source": {
-        "recordedAt": "2026-11-28T10:50:50Z",
-        "appVersion": "iOS 3.1.2 (83), Android 3.1.3 (84)",
-        "commit": "98b08d64a2d9b995ce6d5e2fa4c9580e712cf333"
+        "recordedAt": "2026-11-29T03:05:13Z",
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
+        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
       }
     }
   }

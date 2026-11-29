@@ -23,10 +23,8 @@ describe('clip manifests', () => {
     }
   });
 
-  // The committed real manifest is still the v1 clip set until Task 7, so only the placeholders have to build.
-  const placeholder = 'placeholder-clips/manifest.json';
-  test.skipIf(!present.includes(placeholder))('placeholder manifest builds both timelines', () => {
-    const manifest = JSON.parse(readFileSync(resolve(publicDir, placeholder), 'utf8')) as ClipManifest;
+  test.each(present)('%s builds both timelines', rel => {
+    const manifest = JSON.parse(readFileSync(resolve(publicDir, rel), 'utf8')) as ClipManifest;
     expect(() => buildTimeline(fullJson as unknown as Storyboard, manifest, en)).not.toThrow();
     expect(() => buildTimeline(teaserJson as unknown as Storyboard, manifest, en)).not.toThrow();
   });
