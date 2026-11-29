@@ -9,9 +9,9 @@ version ships. Counts are Unicode characters (App Store limit 4,000, Google Play
 both take the `en-US` text. Releases before 3.0.1 are in
 [`../STORE_LISTING.md`](../STORE_LISTING.md).
 
-## 3.1.4 (build 85)
+## 3.1.4 (build 85, iOS build 86)
 
-Text on `release/3-1-4` (`docs/store/localizations/*.json`). Adds the Compass units setting (mils or degrees for the compass, the measure bearing and the grid-magnetic angle), requested by a user. Both platforms; the App Store text follows on from iOS 3.1.2, since 3.1.3 was Android only.
+Text on `release/3-1-4` (`docs/store/localizations/*.json`). iOS shipped as build 86: 85 was pulled from review to add the one fix for the Settings pickers keeping English labels after a live switch to Deutsch (no change to the notes). Adds the Compass units setting (mils or degrees for the compass, the measure bearing and the grid-magnetic angle), requested by a user. Both platforms; the App Store text follows on from iOS 3.1.2, since 3.1.3 was Android only.
 
 ### 3.1.4: App Store, English (597 / 4,000)
 
