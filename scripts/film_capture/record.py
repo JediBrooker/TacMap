@@ -148,12 +148,6 @@ def ios_route_cmd(udid, points, speed_mps):
             + [f"{_num(lat)},{_num(lon)}" for lat, lon in points])
 
 
-def ios_pbcopy_cmd(udid):
-    """The film sim's pasteboard, from stdin. The room takes paste the join code from here: XCUITest
-    prints everything typeText types (and every query) into the xcodebuild log."""
-    return ["xcrun", "simctl", "pbcopy", udid]
-
-
 def ios_packets_cmd(path):
     return ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,dts_time",
             "-of", "csv=p=0", str(path)]
@@ -508,21 +502,15 @@ class Runner:
     def note(self, text):
         print(f"# {text}", flush=True)
 
-    def run(self, cmd, cwd=ROOT, check=True, stdin_path=None, stdout_path=None, timeout=None, input_text=None):
-        """With check=False a command that runs past `timeout` is given up on (None, and a warning).
-        input_text goes to stdin and is never shown (it's only ever the room code, or nothing)."""
+    def run(self, cmd, cwd=ROOT, check=True, stdin_path=None, stdout_path=None, timeout=None):
+        """With check=False a command that runs past `timeout` is given up on (None, and a warning)."""
         suffix = (f" < {stdin_path}" if stdin_path else "") + (f" > {stdout_path}" if stdout_path else "")
-        if input_text is not None:
-            suffix += " < (room code)" if input_text else " < (nothing)"
         self.show(cmd, cwd, suffix)
         if self.dry:
             return None
         fin = open(stdin_path, "rb") if stdin_path else None
         fout = open(stdout_path, "wb") if stdout_path else None
         try:
-            if input_text is not None:
-                return subprocess.run(cmd, cwd=cwd, check=check, input=input_text.encode(), stdout=fout,
-                                      timeout=timeout)
             return subprocess.run(cmd, cwd=cwd, check=check, stdin=fin, stdout=fout, timeout=timeout)
         except subprocess.TimeoutExpired:
             if check:
@@ -590,7 +578,7 @@ class IOSRecorder:
 
     def finish(self):
         """False if the take has no taps.json: a skipped or crashed harness is a failed take, not a pass."""
-        lag = normalise_ios_take(self.runner, self.raw, self.rec)
+        normalised, lag = normalise_ios_take(self.runner, self.raw, self.rec)
         self.runner.note(f"write {self.raw / self.rec}.rec.json (startWall, device, size, tapLatency, dtsLag)")
         self.runner.note(f"move the taps in {self.rec}.taps.json {IOS_TAP_LATENCY:g} s later, to the touch")
         if self.runner.dry:
@@ -603,21 +591,30 @@ class IOSRecorder:
             return False
         # a fresh file every take (record_group deletes the old one first), so this never applies twice
         taps.write_text(json.dumps(shift_taps(json.loads(taps.read_text()), IOS_TAP_LATENCY), indent=2) + "\n")
-        return True
+        return normalised
 
 
 def normalise_ios_take(runner, raw, rec):
     """Swaps <rec>.mp4 for its CFR copy (ios_normalise_cmd), keeping simctl's file as <rec>.orig.mp4.
     Video time doesn't move: trim.py already read the raw take by pts (+igndts), and the copy is
-    timed by those pts. Returns the original's dts lag, or None if it was already done."""
+    timed by those pts. Returns (ok, lag): lag is the original's dts lag, None if there's nothing new to
+    say (already done, or it failed). A failed copy puts simctl's file back as <rec>.mp4."""
     mp4, orig = raw / f"{rec}.mp4", raw / f"{rec}.orig.mp4"
     if orig.exists() and not runner.dry:
-        runner.note(f"{rec}: already normalised ({orig.name} is there)")
-        return None
+        if mp4.exists():
+            runner.note(f"{rec}: already normalised ({orig.name} is there)")
+            return True, None
+        runner.run(["mv", str(orig), str(mp4)])  # an interrupted run: start again from simctl's file
     lag = dts_lag(runner.capture(ios_packets_cmd(mp4), ""))
     runner.run(["mv", str(mp4), str(orig)])
-    runner.run(ios_normalise_cmd(orig, mp4))
-    return lag
+    done = runner.run(ios_normalise_cmd(orig, mp4), check=False)
+    if done is not None and done.returncode != 0:
+        print(f"FAILED: {rec}: couldn't make the CFR copy (ffmpeg exit {done.returncode}); "
+              f"{rec}.mp4 is simctl's file again", file=sys.stderr)
+        runner.run(["rm", "-f", str(mp4)])
+        runner.run(["mv", str(orig), str(mp4)])
+        return False, None
+    return True, lag
 
 
 def normalised_meta(rec, lag):
@@ -857,7 +854,6 @@ def capture_arrivals(runner, args, shots):
         runner.hidden.append(code)
         if not runner.dry:
             stage.room.write_text(code)
-        runner.run(ios_pbcopy_cmd(args.ios_udid), input_text=code)  # openRoom pastes it
         host = start_test(runner, stage, shots, "ios-room-arrivals", True, code)
         guests = []
         try:
@@ -883,7 +879,6 @@ def capture_arrivals(runner, args, shots):
                     host[-1].wait()
                 host[-2].close()
             stop_companions(runner, guests)
-            runner.run(ios_pbcopy_cmd(args.ios_udid), input_text="", check=False)
 
 
 def record_group(runner, args, shots, group, team_code):
@@ -942,11 +937,6 @@ def _record_takes(runner, args, shots, group, team_code):
                     (args.raw / stale).unlink(missing_ok=True)
             recorder.start()
             recorders.append(recorder)
-    # the room takes paste the join code: on the film sim's pasteboard for the length of the tests
-    pasted = any(recorded and shots["recordings"][rec]["device"] == "ios" and rec in ROOM_TAKES
-                 for rec, recorded in group)
-    if pasted:
-        runner.run(ios_pbcopy_cmd(args.ios_udid), input_text=team_code)
     # a take with a route walks it while the test runs (the fix above is where the walk starts)
     walks = []
     for rec, recorded in group:
@@ -984,8 +974,6 @@ def _record_takes(runner, args, shots, group, team_code):
                 failed.append(rec)
                 print(f"FAILED: {rec} (see {log})", file=sys.stderr)
     finally:
-        if pasted:
-            runner.run(ios_pbcopy_cmd(args.ios_udid), input_text="", check=False)
         for walk in walks:
             walk.cancel()
         for recorder in recorders:
@@ -993,21 +981,36 @@ def _record_takes(runner, args, shots, group, team_code):
     for recorder in recorders:
         if not recorder.finish() and recorder.rec not in failed:
             failed.append(recorder.rec)
-    failed += check_take_logs(runner, args.raw, runner.hidden)
+    failed += check_take_logs(runner, args.raw, runner.hidden, expected_code_logs(group))
     return failed
 
 
-def check_take_logs(runner, raw, codes):
-    """Every log in raw/ scrubbed of join codes; a take whose log held one counts as failed (the logs
-    get scrubbed in place either way). Names the logs, never the code."""
-    runner.note("check the take's logs for the room code")
+def expected_code_logs(group):
+    """The logs a join code is allowed to turn up in: an iOS room take's xcodebuild log, where XCUITest
+    prints the one typeText that enters it."""
+    return {f"{rec}.xcodebuild.log" for rec, recorded in group
+            if rec.startswith("ios-") and (rec in ROOM_TAKES or rec == "ios-room-arrivals")}
+
+
+def check_take_logs(runner, raw, codes, expected=()):
+    """Scrubs every log in raw/ of join codes, in place. Failures (names only, never the code): a code in
+    a log it shouldn't be in, or one still there after the scrub. The expected typeText line in a room
+    take's xcodebuild log just gets scrubbed."""
+    runner.note("scrub the room code out of the take's logs")
     if runner.dry:
         return []
-    leaked = scrub_logs(sorted(raw.glob("*.log")), codes)
-    for log in leaked:
-        print(f"FAILED: {log.name} had the room code in it (scrubbed now): fix the harness before the next take",
-              file=sys.stderr)
-    return [f"{log.name} (room code)" for log in leaked]
+    logs = sorted(raw.glob("*.log"))
+    failed = []
+    for log in scrub_logs(logs, codes):
+        if log.name not in expected:
+            print(f"FAILED: {log.name} had the room code in it (scrubbed now): it shouldn't be there at all",
+                  file=sys.stderr)
+            failed.append(f"{log.name} (room code)")
+    for log in logs:
+        if log.exists() and scrub_room_codes(log.read_text(errors="replace"), codes)[1]:
+            print(f"FAILED: {log.name} still has the room code in it after scrubbing", file=sys.stderr)
+            failed.append(f"{log.name} (room code still there)")
+    return failed
 
 
 def seed_files(runner, args):
@@ -1150,14 +1153,19 @@ def main(argv=None):
         print(f"scrubbed {len(leaked)} of {len(logs)} logs" + "".join(f"\n  {p}" for p in leaked))
         return 0
     if args.normalise_ios:
+        bad = []
         for rec in args.normalise_ios:
-            lag = normalise_ios_take(runner, args.raw, rec)
+            ok, lag = normalise_ios_take(runner, args.raw, rec)
+            if not ok:
+                bad.append(rec)
             meta_path = args.raw / f"{rec}.rec.json"
             runner.note(f"add dtsLag and timebase to {meta_path}")
             if not args.dry_run and lag is not None:
                 meta = {**json.loads(meta_path.read_text()), **normalised_meta(rec, lag)}
                 meta_path.write_text(json.dumps(meta, indent=2) + "\n")
                 print(f"{rec}: dts trailed pts by {lag:.3f} s; {rec}.mp4 is now CFR 30 fps timed by pts")
+        if bad:
+            sys.exit("couldn't normalise: " + ", ".join(bad))
         return 0
 
     if args.new_room:

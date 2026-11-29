@@ -609,6 +609,34 @@ class FinishTests(unittest.TestCase):
         with mock.patch.object(record, "write_rec_json"), contextlib.redirect_stderr(err):
             return recorder.finish(), err.getvalue()
 
+    def test_failed_normalise_restores_the_take_and_finish_carries_on(self):
+        (self.raw / "ios-night.taps.json").write_text(json.dumps({"taps": [{"wall": 1010.0, "x": 0.5, "y": 0.5}],
+                                                                   "marks": []}))
+        runner = FakeRunner(effect=lambda cmd, out: 1 if cmd[0] == "ffmpeg" else 0)
+        rec = IOSRecorder(runner, "U", "ios-night", self.raw)
+        rec.start_wall = 1000.0
+        with mock.patch.object(record, "write_rec_json") as meta:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                ok = rec.finish()
+        self.assertFalse(ok)
+        self.assertIn("ios-night", err.getvalue())
+        mp4, orig = str(self.raw / "ios-night.mp4"), str(self.raw / "ios-night.orig.mp4")
+        cmds = [c for c in runner.cmds if c[0] in ("mv", "rm", "ffmpeg")]
+        self.assertEqual([c[0] for c in cmds], ["mv", "ffmpeg", "rm", "mv"])
+        self.assertEqual(cmds[-1], ["mv", orig, mp4])  # simctl's file back where it was
+        meta.assert_called_once()  # rec.json still written...
+        self.assertNotIn("dtsLag", meta.call_args.kwargs)  # ...without claiming a CFR copy
+        shifted = json.loads((self.raw / "ios-night.taps.json").read_text())["taps"][0]["wall"]
+        self.assertAlmostEqual(shifted, 1010.2)  # and the taps still moved to the touch
+
+    def test_leftover_orig_without_mp4_is_put_back_first(self):
+        (self.raw / "ios-night.orig.mp4").write_text("x")
+        runner = FakeRunner()
+        ok, lag = record.normalise_ios_take(runner, self.raw, "ios-night")
+        self.assertTrue(ok)
+        self.assertEqual(runner.cmds[0], ["mv", str(self.raw / "ios-night.orig.mp4"), str(self.raw / "ios-night.mp4")])
+
     def test_ios_without_taps_fails(self):
         rec = IOSRecorder(FakeRunner(), "U", "ios-night", self.raw)
         rec.start_wall = 1000.0
@@ -1280,12 +1308,14 @@ class DryRunTests(unittest.TestCase):
                            "TEST_RUNNER_FILM_ROOM_FILE=", "/testFilmV2Room")
         self.assertNotIn("adb", out)
 
-    def test_room_takes_paste_the_code_never_type_it(self):
-        # XCUITest prints whatever typeText types, so the code goes on the film sim's pasteboard instead
-        out = self.dry("--ios-udid", "UDID", "--only", "ios-v2-room").stdout
-        self.assertInOrder(out, "simctl io UDID recordVideo", "+ xcrun simctl pbcopy UDID < (room code)",
-                           "/testFilmV2Room", "+ xcrun simctl pbcopy UDID < (nothing)")
-        self.assertNotIn("pbcopy", self.dry("--ios-udid", "UDID", "--only", "ios-v2-heatmap").stdout)
+    def test_room_takes_never_touch_a_pasteboard(self):
+        # with Simulator's pasteboard sync on, the sim pasteboard is the Mac's (and Universal Clipboard's)
+        for rec in ("ios-v2-room", "ios-room-arrivals"):
+            args = ("--android-serial", "emulator-5560", "--extra-serials", "emulator-5562", "emulator-5564") \
+                if rec == "ios-room-arrivals" else ()
+            out = self.dry("--ios-udid", "UDID", *args, "--only", rec).stdout
+            self.assertNotIn("pbcopy", out)
+            self.assertNotIn("pbpaste", out)
 
     def test_ios_takes_get_a_cfr_copy_and_a_log_check(self):
         raw = self.d / "raw"
@@ -1296,7 +1326,7 @@ class DryRunTests(unittest.TestCase):
                            f"+ mv {raw}/ios-v2-room.mp4 {raw}/ios-v2-room.orig.mp4",
                            f"+ ffmpeg -v error -y -fflags +igndts -i {raw}/ios-v2-room.orig.mp4 -vf fps=30",
                            f"{raw}/ios-v2-room.rec.json",
-                           "check the take's logs for the room code")
+                           "scrub the room code out of the take's logs")
 
     def test_normalise_existing_takes_offline(self):
         raw = self.d / "raw"
@@ -1321,13 +1351,58 @@ class TeamV2Tests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             Runner(False).run(["sleep", "5"], timeout=0.2)
 
-    def test_room_code_is_pasted_from_the_sim_pasteboard(self):
-        self.assertEqual(record.ios_pbcopy_cmd("U"), ["xcrun", "simctl", "pbcopy", "U"])
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            Runner(True).run(["xcrun", "simctl", "pbcopy", "U"], input_text="3:ABCDEFGHJKMNPQRS")
-        self.assertNotIn("ABCDEFGHJKMNPQRS", out.getvalue())
-        self.assertIn("< (room code)", out.getvalue())
+    def test_no_pasteboard_anywhere(self):
+        for path in (HERE / "record.py", HERE.parents[1] / "ios/TacticalMapsUITests/FilmCaptureTests.swift"):
+            src = path.read_text()
+            for word in ("pbcopy", "pasteCode", "Allow Paste", "input_text"):
+                self.assertNotIn(word, src, f"{path.name} still has {word}")
+
+    def write_logs(self, raw, logs):
+        for name, text in logs.items():
+            (raw / name).write_text(text)
+
+    def check(self, logs, expected):
+        with tempfile.TemporaryDirectory() as d:
+            raw = Path(d)
+            self.write_logs(raw, logs)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                failed = record.check_take_logs(Runner(False), raw, ["3:ABCDEFGHJKMNPQRS"], expected)
+            texts = {p.name: p.read_text() for p in raw.glob("*.log")}
+        return failed, texts, err.getvalue()
+
+    def test_expected_scrub_of_the_xcodebuild_log_passes(self):
+        # typeText logs the code once in the room take's xcodebuild log: scrubbed, and the take is fine
+        failed, texts, err = self.check({"ios-v2-room.xcodebuild.log": "Type '3:ABCDEFGHJKMNPQRS\\n' into",
+                                         "android-v2-team.instrument.log": "OK (1 test)"},
+                                        {"ios-v2-room.xcodebuild.log"})
+        self.assertEqual(failed, [])
+        self.assertNotIn("ABCDEFGHJKMNPQRS", texts["ios-v2-room.xcodebuild.log"])
+        self.assertIn("<room code>", texts["ios-v2-room.xcodebuild.log"])
+        self.assertNotIn("ABCDEFGHJKMNPQRS", err)
+
+    def test_code_in_an_unexpected_log_fails(self):
+        failed, texts, err = self.check({"ios-v2-room.xcodebuild.log": "Type '3:ABCDEFGHJKMNPQRS'",
+                                         "android-v2-team.instrument.log": "teamCode 3:ABCDEFGHJKMNPQRS"},
+                                        {"ios-v2-room.xcodebuild.log"})
+        self.assertEqual(failed, ["android-v2-team.instrument.log (room code)"])
+        self.assertNotIn("ABCDEFGHJKMNPQRS", "".join(texts.values()))  # scrubbed all the same
+        self.assertNotIn("ABCDEFGHJKMNPQRS", err)
+        self.assertIn("android-v2-team.instrument.log", err)
+
+    def test_code_left_after_scrubbing_fails(self):
+        # a log that can't be scrubbed (written to again, say) still counts
+        with mock.patch.object(record, "scrub_logs", return_value=[]):
+            failed, _, _ = self.check({"ios-v2-room.xcodebuild.log": "Type '3:ABCDEFGHJKMNPQRS'"},
+                                      {"ios-v2-room.xcodebuild.log"})
+        self.assertEqual(failed, ["ios-v2-room.xcodebuild.log (room code still there)"])
+
+    def test_room_takes_expect_their_xcodebuild_log(self):
+        self.assertEqual(record.expected_code_logs([("ios-v2-room", True), ("ios-v2-heatmap", True)]),
+                         {"ios-v2-room.xcodebuild.log"})
+        self.assertEqual(record.expected_code_logs([("android-v2-team", True), ("ios-v2-team", True)]),
+                         {"ios-v2-team.xcodebuild.log"})
+        self.assertIn("ios-room-arrivals.xcodebuild.log", record.expected_code_logs([("ios-room-arrivals", True)]))
 
     def test_scrub_room_codes(self):
         text = "Find the 3:ABCDEFGHJKMNPQRS Button\nType '3:ZZZZZZZZZZZZZZZZ\\n'\nnothing here 3:abc\n"
@@ -1352,10 +1427,10 @@ class TeamV2Tests(unittest.TestCase):
         self.assertIn("fps=30", cmd)
         self.assertEqual(cmd[-1], "/r/a.mp4")
 
-    def test_harness_never_puts_the_code_in_a_query_or_typeText(self):
+    def test_harness_never_puts_the_code_in_a_query(self):
+        # typeText(code) is the one expected log line (record.py scrubs it); queries must not carry it
         swift = (HERE.parents[1] / "ios/TacticalMapsUITests/FilmCaptureTests.swift").read_text()
-        self.assertNotRegex(swift, r'label CONTAINS %@", code')
-        self.assertNotRegex(swift, r"typeText\(code")
+        self.assertNotRegex(swift, r'(CONTAINS|BEGINSWITH|ENDSWITH|==|LIKE|MATCHES)[^"]*%@", code')
         self.assertIn('"label BEGINSWITH %@", "Unit room code"', swift)
         kotlin = (HERE.parents[1] / "android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt").read_text()
         # both team tests flag the opening join, where the code is on screen

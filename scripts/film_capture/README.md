@@ -207,17 +207,13 @@ wall-clock marks in `<rec>.taps.json` (`room-closed` in `ios-team` and
 that span must start after both phones' `room-closed`. `android-team` also
 marks `symbol-arrived`.
 
-**No join code in any log either.** XCUITest prints every query (predicate
-included) and every `typeText` into the xcodebuild log, so the iOS harness
-never puts the code in either: the code row is found by the start of its label
-(`label BEGINSWITH "Unit room code"`), and the code goes into the join field
-from the film sim's pasteboard. For the room takes `record.py` runs
-`xcrun simctl pbcopy $UDID` with the code on stdin once the recorders are up
-(shown as `< (room code)`), and empties it again after the tests; the harness
-pastes (edit menu Paste, then a long press, then cmd-V) and checks the field
-holds the code without printing either value. After every group `record.py`
-scrubs anything shaped like a join code out of the take logs in `raw/` and fails
-the run if it had to. To scrub older logs by hand, and to check:
+**Join codes in logs.** The iOS harness finds the code row by the start of its
+label (`label BEGINSWITH "Unit room code"`), never by the code, since XCUITest
+prints every query. The one place the code shows up is the `Type '…'` line of
+the typeText that enters it, once in that take's raw xcodebuild log: `record.py`
+scrubs it in place after every group, and fails the run only if a code is still
+there afterwards or turns up in any other log (instrument logs, say). DerivedData's
+xcresult bundles may still hold it locally. To scrub older logs, and to check:
 
 ```sh
 python3 scripts/film_capture/record.py --scrub-logs

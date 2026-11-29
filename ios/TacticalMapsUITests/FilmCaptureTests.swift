@@ -752,7 +752,9 @@ final class FilmCaptureTests: XCTestCase {
         name.typeText("FIELD TEAM")
         hold(1.5)
         mark("code-shown") // from here the code is on screen until code-hidden
-        pasteCode(into: field, matching: code)
+        filmTap(field)
+        // XCUITest logs this one line with the code in it; record.py scrubs it out of the xcodebuild log
+        field.typeText(code + "\n")
         if app.keyboards.count > 0 { app.swipeDown(); hold(1) }
         tap("Join / create room")
         if button("Enable & Join").waitForExistence(timeout: 3) { tap("Enable & Join") }
@@ -845,31 +847,10 @@ final class FilmCaptureTests: XCTestCase {
     }
 
     /// The joined sheet's code row, by the start of its label ("Unit room code <code>"). Never by the
-    /// code itself: XCUITest prints every query into the xcodebuild log, predicate and all.
+    /// code itself: XCUITest prints every query into the xcodebuild log, predicate and all (the one
+    /// typeText that enters the code is the only line it may show up in, and record.py scrubs that).
     private func codeRow() -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Unit room code")).firstMatch
-    }
-
-    /// Puts the join code in `field` from the film sim's pasteboard (record.py puts it there with simctl
-    /// pbcopy): typeText would print it in the log. Edit menu Paste, then a long press, then cmd-V. The
-    /// check compares values without ever printing either.
-    private func pasteCode(into field: XCUIElement, matching code: String) {
-        filmTap(field)
-        hold(1)
-        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
-        for attempt in 0..<3 where (field.value as? String) != code {
-            switch attempt {
-            case 0: field.tap() // a second tap on the focused field brings the edit menu up
-            case 1: field.press(forDuration: 1.0)
-            default: field.typeKey("v", modifierFlags: .command)
-            }
-            if attempt < 2 && paste.waitForExistence(timeout: 3) && paste.isHittable { paste.tap() }
-            if allow.waitForExistence(timeout: 1) { allow.tap() }
-            hold(1)
-        }
-        XCTAssertTrue((field.value as? String) == code, "The join code didn't paste (is it on the sim's pasteboard?)")
-        field.typeText("\n")
     }
 
     /// Slow scrolls until the code row has gone off the top of the sheet, under the nav bar and past it
@@ -1171,7 +1152,8 @@ final class FilmCaptureTests: XCTestCase {
         if name.waitForExistence(timeout: 5) { name.tap(); name.typeText("FIELD TEAM") }
         let field = app.textFields.matching(NSPredicate(format: "placeholderValue ==[c] %@", "Unit join code")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "No join code field") // no dump: sheet's open
-        pasteCode(into: field, matching: code)
+        field.tap()
+        field.typeText(code + "\n") // logged by XCUITest, scrubbed by record.py
         // The keyboard can sit on top of the join row (as in ScreenshotTests).
         if app.keyboards.count > 0 { app.swipeDown(); hold(1) }
         tap("Join / create room")
