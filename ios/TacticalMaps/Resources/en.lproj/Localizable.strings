@@ -101,6 +101,11 @@
 "id.chat_replay_table_full" = "A message from a new unit session was blocked because this room's chat replay protection is full. Create a new join code to keep chatting with new sessions.";
 "id.common_ok" = "OK";
 "OK" = "OK";
+"id.compass_heading_degrees_a11y" = "%1$@, map heading %2$@ degrees, %3$@";
+"id.compass_units_degrees" = "Degrees (360°)";
+"id.compass_units_help" = "Chooses how the compass, the measure tool bearing and the grid-magnetic angle are shown. Mils is the default.";
+"id.compass_units_mils" = "Mils (6400)";
+"id.compass_units_title" = "Compass units";
 "id.coord_chip_hint" = "Coordinate format, %1$@. Tap to change.";
 "id.coord_chip_latlon" = "LAT/LON";
 "id.coord_chip_mgrs" = "MGRS";
@@ -380,6 +385,7 @@
 "id.tour_add_title" = "Place a Symbol";
 "id.tour_back" = "Back";
 "id.tour_compass_body" = "Shows which way the map faces, in mils. Tap it to turn the map back to north, or to follow the way you are facing.";
+"id.tour_compass_body_degrees" = "Shows which way the map faces, in degrees. Tap it to turn the map back to north, or to follow the way you are facing.";
 "id.tour_compass_title" = "Compass";
 "id.tour_edit_body" = "Tap a symbol or drawing to edit it, or hold and drag it to move it. You can replay this tour any time from About & Credits in the menu.";
 "id.tour_edit_title" = "Edit and Move";

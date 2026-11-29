@@ -158,18 +158,63 @@ def render(cfg_slide, W, H, src_dir, out_path):
 
     text_bottom = y
 
+    # --- callouts: magnified crops of the capture itself, in a row under the
+    # text. [x0, y0, x1, y1] boxes in raw capture pixels. for readouts that are
+    # the point of the slide but too small to read once the phone is shrunk
+    callouts = cfg_slide.get("callouts") or []
+    if callouts:
+        raw = Image.open(os.path.join(src_dir, cfg_slide["src"])).convert("RGB")
+        ch = int(H * 0.052)                       # crop height on the slide
+        pad = int(ch * 0.22)
+        gap = int(W * 0.03)
+        crops = [raw.crop(tuple(b)) for b in callouts]
+        crops = [c.resize((max(1, int(c.width * ch / c.height)), ch), Image.LANCZOS) for c in crops]
+        total = sum(c.width + 2 * pad for c in crops) + gap * (len(crops) - 1)
+        if total > W - 2 * margin:                # too wide, shrink the lot
+            k = (W - 2 * margin) / total
+            ch = int(ch * k); pad = int(pad * k); gap = int(gap * k)
+            crops = [c.resize((max(1, int(c.width * k)), ch), Image.LANCZOS) for c in crops]
+            total = sum(c.width + 2 * pad for c in crops) + gap * (len(crops) - 1)
+        cy = text_bottom + int(H * 0.022)
+        cx = (W - total) // 2
+        for c in crops:
+            cw = c.width + 2 * pad
+            d.rounded_rectangle([cx, cy, cx + cw, cy + ch + 2 * pad], radius=int(ch * 0.35),
+                                fill=(14, 17, 14), outline=accent, width=max(2, int(W * 0.0025)))
+            img.paste(rounded(c, int(ch * 0.12)), (cx + pad, cy + pad), rounded(c, int(ch * 0.12)))
+            cx += cw + gap
+        text_bottom = cy + ch + 2 * pad
+
     # --- device frame (bottom-anchored) ---
     shot = Image.open(os.path.join(src_dir, cfg_slide["src"])).convert("RGB")
+    # crop_bottom keeps only the top part of the capture (0..1 of its height),
+    # used to cut off something the sim shows but a real phone wouldnt. the
+    # phone then bleeds off the bottom of the canvas instead of floating
+    crop = cfg_slide.get("crop_bottom")
+    if crop:
+        shot = shot.crop((0, 0, shot.size[0], int(shot.size[1] * crop)))
     a = shot.size[1] / shot.size[0]            # height / width
     bottom_margin = int(H * 0.045)
     bezel = max(14, int(W * 0.013))
     phone_top_min = max(int(H * 0.30), text_bottom + int(H * 0.03))
-    avail_h = (H - bottom_margin) - phone_top_min
-    inner_w = min(int(W * 0.74), int((avail_h - 2 * bezel) / a))
-    inner_h = int(inner_w * a)
-    fw, fh = inner_w + 2 * bezel, inner_h + 2 * bezel
-    fx = (W - fw) // 2
-    fy = (H - bottom_margin) - fh
+    if crop:
+        overhang = int(H * 0.045)   # enough to push the rounded bottom corners off canvas
+        inner_w = min(int(W * 0.84), int((H + overhang - phone_top_min - bezel) / a))
+        inner_h = int(inner_w * a)
+        fw, fh = inner_w + 2 * bezel, inner_h + 2 * bezel
+        fx = (W - fw) // 2
+        fy = H + overhang - inner_h - bezel
+        if fy - phone_top_min > H * 0.12:
+            # crop too short to reach the bottom (ipad), a phone parked low
+            # with a hole above it looks broken. centre it as a framed card
+            fy = phone_top_min + ((H - bottom_margin) - phone_top_min - fh) // 2
+    else:
+        avail_h = (H - bottom_margin) - phone_top_min
+        inner_w = min(int(W * 0.74), int((avail_h - 2 * bezel) / a))
+        inner_h = int(inner_w * a)
+        fw, fh = inner_w + 2 * bezel, inner_h + 2 * bezel
+        fx = (W - fw) // 2
+        fy = (H - bottom_margin) - fh
 
     # soft drop shadow
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))

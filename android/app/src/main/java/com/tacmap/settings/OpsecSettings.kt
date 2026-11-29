@@ -62,6 +62,32 @@ enum class MapOrientationMode(private val displayNameKey: String) {
     }
 }
 
+/** Units for every bearing readout: compass chip, measure tool bearing and the
+ * G-M angle in the header. Persisted names are stable, keep them that way. */
+enum class BearingUnit {
+    MILS,
+    DEGREES;
+
+    /** resolved per read so a language switch shows up straight away */
+    val displayName: String
+        get() = when (this) {
+            MILS -> Messages.compassUnitsMils()
+            DEGREES -> Messages.compassUnitsDegrees()
+        }
+
+    val toggled: BearingUnit
+        get() = if (this == MILS) DEGREES else MILS
+
+    companion object {
+        /** [legacyGridMagneticMils] is the old G-M tap toggle. if someone already
+         *  flipped that to degrees they've told us what they want, so carry it
+         *  over rather than snapping them back to mils */
+        fun fromPersisted(value: String?, legacyGridMagneticMils: Boolean? = null): BearingUnit =
+            entries.firstOrNull { it.name == value }
+                ?: if (legacyGridMagneticMils == false) DEGREES else MILS
+    }
+}
+
 /** User-selected cadence for screen-off Unit Sync location updates. Persisting
  * minute values keeps the preference stable if enum names change. */
 enum class BackgroundUnitSyncInterval(val minutes: Int, private val displayNameKey: String) {
@@ -151,6 +177,16 @@ class OpsecSettings(context: Context) {
     )
     val mapOrientationMode: StateFlow<MapOrientationMode> = _mapOrientationMode.asStateFlow()
 
+    private val _bearingUnit = MutableStateFlow(
+        BearingUnit.fromPersisted(
+            prefs.getString(KEY_BEARING_UNIT, null),
+            legacyGridMagneticMils = context.applicationContext
+                .getSharedPreferences(LEGACY_LAYER_PREFS, Context.MODE_PRIVATE)
+                .all[LEGACY_KEY_GRID_MAGNETIC_MILS] as? Boolean,
+        )
+    )
+    val bearingUnit: StateFlow<BearingUnit> = _bearingUnit.asStateFlow()
+
     private val _keepScreenOn = MutableStateFlow(
         resolveKeepScreenOn(prefs.all)
     )
@@ -235,6 +271,13 @@ class OpsecSettings(context: Context) {
             key = KEY_MAP_ORIENTATION,
             mutate = { putString(KEY_MAP_ORIENTATION, value.name) },
             publish = { _mapOrientationMode.value = value },
+        )
+
+    fun setBearingUnit(value: BearingUnit): Boolean =
+        persist(
+            key = KEY_BEARING_UNIT,
+            mutate = { putString(KEY_BEARING_UNIT, value.name) },
+            publish = { _bearingUnit.value = value },
         )
 
     fun setKeepScreenOn(value: Boolean): Boolean = persistBoolean(
@@ -332,6 +375,10 @@ class OpsecSettings(context: Context) {
             "background_unit_sync_interval_minutes"
         private const val KEY_COORDINATE_TYPE = "primary_coordinate_type"
         private const val KEY_MAP_ORIENTATION = "map_orientation_mode"
+        private const val KEY_BEARING_UNIT = "bearing_unit"
+        /** where the G-M readout used to keep its own mils/degrees flag (LayerPrefs.LAYER_PREFS) */
+        private const val LEGACY_LAYER_PREFS = "layer_prefs"
+        private const val LEGACY_KEY_GRID_MAGNETIC_MILS = "gridMagneticMils"
         private const val KEY_RELAY = "relay_url"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         /** Also written by the night-mode instrumented test before launch. */

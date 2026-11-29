@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
 import com.tacmap.settings.BackgroundUnitSyncInterval
+import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.CoordinateDisplayType
 import com.tacmap.settings.MapOrientationMode
 import com.tacmap.settings.OpsecSettings
@@ -72,6 +73,7 @@ fun OpsecSettingsDialog(
     val backgroundUnitSyncInterval by opsec.backgroundUnitSyncInterval.collectAsState()
     val primaryCoordinateType by opsec.primaryCoordinateType.collectAsState()
     val mapOrientationMode by opsec.mapOrientationMode.collectAsState()
+    val bearingUnit by opsec.bearingUnit.collectAsState()
     val keepScreenOn by opsec.keepScreenOn.collectAsState()
     val nightMode by opsec.nightMode.collectAsState()
     val nightModeBrightness by opsec.nightModeBrightness.collectAsState()
@@ -162,6 +164,18 @@ fun OpsecSettingsDialog(
                     )
                 }
                 Caption(L10n.text("Chooses the large green coordinate shown at the top of the map."))
+
+                Text(Messages.compassUnitsTitle(), fontWeight = FontWeight.SemiBold)
+                Column(Modifier.selectableGroup()) {
+                    BearingUnit.entries.forEach { unit ->
+                        BearingUnitRow(
+                            selected = bearingUnit == unit,
+                            unit = unit,
+                            onSelect = { opsec.setBearingUnit(unit) },
+                        )
+                    }
+                }
+                Caption(Messages.compassUnitsHelp())
 
                 Text(L10n.text("Map orientation"), fontWeight = FontWeight.SemiBold)
                 Column(Modifier.selectableGroup()) {
@@ -296,6 +310,29 @@ private fun MapOrientationRow(
     ) {
         RadioButton(selected = selected, enabled = enabled, onClick = null)
         Text(mode.displayName, color = if (enabled) Color.Unspecified else Color.Gray)
+    }
+}
+
+@Composable
+private fun BearingUnitRow(
+    selected: Boolean,
+    unit: BearingUnit,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                onClick = onSelect,
+                role = Role.RadioButton,
+            )
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(unit.displayName)
     }
 }
 

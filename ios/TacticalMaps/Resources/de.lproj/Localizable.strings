@@ -101,6 +101,11 @@
 "id.chat_replay_table_full" = "Eine Nachricht aus einer neuen Sitzung einer Einheit wurde blockiert, weil der Wiedergabeschutz des Chats in diesem Raum voll ist. Erstelle einen neuen Beitrittscode, um weiter mit neuen Sitzungen zu chatten.";
 "id.common_ok" = "OK";
 "OK" = "OK";
+"id.compass_heading_degrees_a11y" = "%1$@, Kartenrichtung %2$@ Grad, %3$@";
+"id.compass_units_degrees" = "Grad (360°)";
+"id.compass_units_help" = "Legt fest, wie Kompass, Peilung im Messwerkzeug und Gitter-magnetischer Winkel angezeigt werden. Standard ist Strich.";
+"id.compass_units_mils" = "Strich (6400)";
+"id.compass_units_title" = "Kompasseinheiten";
 "id.coord_chip_hint" = "Koordinatenformat, %1$@. Tippen zum Wechseln.";
 "id.coord_chip_latlon" = "LAT/LON";
 "id.coord_chip_mgrs" = "MGRS";
@@ -380,6 +385,7 @@
 "id.tour_add_title" = "Symbol platzieren";
 "id.tour_back" = "Zurück";
 "id.tour_compass_body" = "Zeigt die Kartenausrichtung in Strich. Tippe darauf, um die Karte wieder nach Norden auszurichten oder deiner Blickrichtung folgen zu lassen.";
+"id.tour_compass_body_degrees" = "Zeigt die Kartenausrichtung in Grad. Tippe darauf, um die Karte wieder nach Norden auszurichten oder deiner Blickrichtung folgen zu lassen.";
 "id.tour_compass_title" = "Kompass";
 "id.tour_edit_body" = "Tippe auf ein Symbol oder eine Zeichnung, um es zu bearbeiten, oder halte es gedrückt und ziehe es, um es zu verschieben. Du kannst diese Tour jederzeit im Menü unter „Über TacMap und Mitwirkende“ erneut abspielen.";
 "id.tour_edit_title" = "Bearbeiten und verschieben";

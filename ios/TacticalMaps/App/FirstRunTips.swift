@@ -15,6 +15,13 @@ enum FirstRunTips {
         let body: String
     }
 
+    /// the tour says which unit the chip is in, so match what the user picked
+    private static var compassBody: String {
+        OpsecSettings.shared.bearingUnit == .degrees
+            ? Messages.tourCompassBodyDegrees()
+            : Messages.tourCompassBody()
+    }
+
     static var steps: [Step] {
         let content: [(TourTarget?, String, String)] = [
             (.crosshair, Messages.tourWelcomeTitle(), Messages.tourWelcomeBody()),
@@ -24,7 +31,7 @@ enum FirstRunTips {
             (.menu, Messages.tourMenuTitle(), Messages.tourMenuBody()),
             (.labels, Messages.tourLabelsTitle(), Messages.tourLabelsBody()),
             (.night, Messages.tourNightTitle(), Messages.tourNightBody()),
-            (.compass, Messages.tourCompassTitle(), Messages.tourCompassBody()),
+            (.compass, Messages.tourCompassTitle(), compassBody),
             (.lock, Messages.tourLockTitle(), Messages.tourLockBody()),
             (nil, Messages.tourEditTitle(), Messages.tourEditBody()),
         ]

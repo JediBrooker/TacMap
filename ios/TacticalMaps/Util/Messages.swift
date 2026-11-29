@@ -306,6 +306,21 @@ enum Messages {
     static func acknowledge() -> String {
         L10n.message("id.common_ok", fallback: "OK")
     }
+    static func compassHeadingDegreesA11y(_ mode: String, _ heading: String, _ reference: String) -> String {
+        L10n.message("id.compass_heading_degrees_a11y", fallback: "%1$@, map heading %2$@ degrees, %3$@", mode, heading, reference)
+    }
+    static func compassUnitsDegrees() -> String {
+        L10n.message("id.compass_units_degrees", fallback: "Degrees (360°)")
+    }
+    static func compassUnitsHelp() -> String {
+        L10n.message("id.compass_units_help", fallback: "Chooses how the compass, the measure tool bearing and the grid-magnetic angle are shown. Mils is the default.")
+    }
+    static func compassUnitsMils() -> String {
+        L10n.message("id.compass_units_mils", fallback: "Mils (6400)")
+    }
+    static func compassUnitsTitle() -> String {
+        L10n.message("id.compass_units_title", fallback: "Compass units")
+    }
     static func coordChipHint(_ format: String) -> String {
         L10n.message("id.coord_chip_hint", fallback: "Coordinate format, %1$@. Tap to change.", format)
     }
@@ -1268,6 +1283,9 @@ enum Messages {
     }
     static func tourCompassBody() -> String {
         L10n.message("id.tour_compass_body", fallback: "Shows which way the map faces, in mils. Tap it to turn the map back to north, or to follow the way you are facing.")
+    }
+    static func tourCompassBodyDegrees() -> String {
+        L10n.message("id.tour_compass_body_degrees", fallback: "Shows which way the map faces, in degrees. Tap it to turn the map back to north, or to follow the way you are facing.")
     }
     static func tourCompassTitle() -> String {
         L10n.message("id.tour_compass_title", fallback: "Compass")

@@ -77,6 +77,10 @@ struct TileMapContainer: UIViewRepresentable {
     /// moves the presence markers itself, so a loc frame never reruns
     /// updateUIView and never redraws the drawings.
     let presence: SyncPresenceModel?
+    /// Not an @ObservedObject on purpose, same reason as presence: a GPS fix
+    /// while recording only redraws the trail layer, the coordinator
+    /// subscribes to the points itself. nil just means no trail.
+    var trackRecorder: TrackRecorder? = nil
     var onPeerTap: (String) -> Void
     var onMutationError: (LocalizedMessage) -> Void
     var onEmptyMapLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
@@ -101,6 +105,7 @@ struct TileMapContainer: UIViewRepresentable {
         context.coordinator.editing.onPresenceTap = onPeerTap
         context.coordinator.editing.onEmptyMapLongPress = onEmptyMapLongPress
         context.coordinator.observePresence(presence)
+        context.coordinator.observeTrack(trackRecorder)
         return view
     }
 
@@ -126,6 +131,9 @@ struct TileMapContainer: UIViewRepresentable {
         let calibrating = calibration.isCalibrating
         let provisional = calibration.display?.isProvisional ?? true
         context.coordinator.syncPresenceVisibility(!calibrating)
+        // the trail rides with the Drawings toggle, and goes away while
+        // calibrating like every other overlay
+        context.coordinator.syncTrackVisibility(visibility.drawingsVisible && !calibrating)
         context.coordinator.updateOverlays(
             drawings: calibrating ? [] : DrawingVectorShapes.build(
                 drawings: drawingStore.visibleShapes,
@@ -213,6 +221,10 @@ struct TileMapContainer: UIViewRepresentable {
 
         /// The blue "you are here" dot (MKMapView drew this for free).
         private var userLocationView: UserLocationOverlayView?
+        private var trackView: TrackTrailOverlayView?
+        private var trackSink: AnyCancellable?
+        private weak var trackRecorder: TrackRecorder?
+        private var trackVisible = true
 
         /// Drawing decorations (tap dots, name pills, point pins) + interactive
         /// vertex-edit handles + the gesture layer that drives editing.
@@ -298,14 +310,16 @@ struct TileMapContainer: UIViewRepresentable {
             let heatmap = HeatmapOverlayView()
             let grid = MGRSGridOverlayView()
             let markers = CalibrationMarkersOverlayView()
+            let track = TrackTrailOverlayView()
             let drawings = DrawingsOverlayView()
             let decorations = DrawingDecorationsOverlayView()
             let handles = VertexHandlesOverlayView()
             let presence = PresenceOverlayView()
             let userLocation = UserLocationOverlayView()
             // Heatmap is a ground layer (just above the basemap), so it goes
-            // first; the user dot sits on top of everything.
-            for v in [heatmap, grid, markers, drawings, decorations, handles, presence, userLocation] as [UIView] {
+            // first; the user dot sits on top of everything. Track trail goes
+            // just under drawings so planned graphics stay readable over it.
+            for v in [heatmap, grid, markers, track, drawings, decorations, handles, presence, userLocation] as [UIView] {
                 v.frame = view.bounds
                 v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 view.addSubview(v)
@@ -319,6 +333,8 @@ struct TileMapContainer: UIViewRepresentable {
             handles.project = project
             presence.project = project
             userLocation.project = project
+            track.camera = { [weak view] in view?.camera }
+            trackView = track
             heatmapView = heatmap
             gridView = grid
             drawingsView = drawings
@@ -372,6 +388,7 @@ struct TileMapContainer: UIViewRepresentable {
             decorationsView?.reproject()
             handlesView?.reproject()
             heatmapView?.reproject()
+            trackView?.reproject()
             userLocationView?.reproject(metresPerPoint: view?.camera.metresPerPoint ?? 1)
             refreshGrid()
             // Heading Up changes only orientation. Re-starting the debounce on
@@ -448,6 +465,29 @@ struct TileMapContainer: UIViewRepresentable {
             guard visible != presenceVisible else { return }
             presenceVisible = visible
             presenceView?.update(peers: visible ? (presenceModel?.peers ?? [:]) : [:])
+        }
+
+        /// Track trail straight off the recorder, like presence. Points are
+        /// already in memory (and sealed on disk by the recorder), we only read.
+        @MainActor
+        func observeTrack(_ recorder: TrackRecorder?) {
+            trackSink = nil
+            trackRecorder = recorder
+            trackView?.update(points: recorder?.points ?? [], visible: trackVisible)
+            guard let recorder else { return }
+            trackSink = recorder.$points
+                .receive(on: RunLoop.main)
+                .sink { [weak self] points in
+                    guard let self else { return }
+                    self.trackView?.update(points: points, visible: self.trackVisible)
+                }
+        }
+
+        @MainActor
+        func syncTrackVisibility(_ visible: Bool) {
+            guard visible != trackVisible else { return }
+            trackVisible = visible
+            trackView?.update(points: trackRecorder?.points ?? [], visible: visible)
         }
 
         /// Position/toggle the blue user-location dot.

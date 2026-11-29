@@ -20656,5 +20656,105 @@
     "legacy": false,
     "accessor": "aboutNswDetail",
     "parameters": []
+  },
+  "compass_units_title": {
+    "en": "Compass units",
+    "de": "Kompasseinheiten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Settings heading for choosing whether bearings show in NATO mils or degrees.",
+    "legacy": false,
+    "accessor": "compassUnitsTitle",
+    "parameters": []
+  },
+  "compass_units_mils": {
+    "en": "Mils (6400)",
+    "de": "Strich (6400)",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Settings option: NATO mils, 6400 per circle. German uses Strich.",
+    "legacy": false,
+    "accessor": "compassUnitsMils",
+    "parameters": []
+  },
+  "compass_units_degrees": {
+    "en": "Degrees (360°)",
+    "de": "Grad (360°)",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Settings option: degrees, 360 per circle.",
+    "legacy": false,
+    "accessor": "compassUnitsDegrees",
+    "parameters": []
+  },
+  "compass_units_help": {
+    "en": "Chooses how the compass, the measure tool bearing and the grid-magnetic angle are shown. Mils is the default.",
+    "de": "Legt fest, wie Kompass, Peilung im Messwerkzeug und Gitter-magnetischer Winkel angezeigt werden. Standard ist Strich.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Settings footer under Compass units. Grid-magnetic angle is the G-M readout in the map header.",
+    "legacy": false,
+    "accessor": "compassUnitsHelp",
+    "parameters": []
+  },
+  "tour_compass_body_degrees": {
+    "en": "Shows which way the map faces, in degrees. Tap it to turn the map back to north, or to follow the way you are facing.",
+    "de": "Zeigt die Kartenausrichtung in Grad. Tippe darauf, um die Karte wieder nach Norden auszurichten oder deiner Blickrichtung folgen zu lassen.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Guided map tour step about the compass, shown when Compass units is set to degrees.",
+    "legacy": false,
+    "accessor": "tourCompassBodyDegrees",
+    "parameters": []
+  },
+  "compass_heading_degrees_a11y": {
+    "en": "{1}, map heading {2} degrees, {3}",
+    "de": "{1}, Kartenrichtung {2} Grad, {3}",
+    "platforms": [
+      "ios"
+    ],
+    "context": "VoiceOver label for the compass chip when showing degrees: orientation mode, heading, north reference.",
+    "legacy": false,
+    "accessor": "compassHeadingDegreesA11y",
+    "parameters": [
+      {
+        "name": "mode",
+        "type": "string"
+      },
+      {
+        "name": "heading",
+        "type": "string"
+      },
+      {
+        "name": "reference",
+        "type": "string"
+      }
+    ]
+  },
+  "compass_degrees_a11y": {
+    "en": ", compass, {1} degrees",
+    "de": ", Kompass, {1} Grad",
+    "platforms": [
+      "android"
+    ],
+    "context": "TalkBack suffix for the compass chip when showing degrees; appended after the orientation mode and north reference.",
+    "legacy": false,
+    "accessor": "compassDegreesA11y",
+    "parameters": [
+      {
+        "name": "heading",
+        "type": "string"
+      }
+    ]
   }
 }

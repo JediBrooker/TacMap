@@ -1,5 +1,6 @@
 package com.tacmap.map
 
+import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.MapOrientationMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,6 +20,18 @@ class CompassHeadingTest {
         assertEquals(4800, mapHeadingMils(-90.0))
         assertEquals(0, mapHeadingMils(360.0))
         assertEquals(0, mapHeadingMils(359.99))
+    }
+
+    @Test
+    fun headingFormatsAsZeroPaddedDegreesOrMils() {
+        assertEquals(0, mapHeadingDegrees(0.0))
+        assertEquals(270, mapHeadingDegrees(-90.0))
+        assertEquals(0, mapHeadingDegrees(359.6))
+        assertEquals("045°", formatBearing(45.4, BearingUnit.DEGREES))
+        assertEquals("000°", formatBearing(359.99, BearingUnit.DEGREES))
+        assertEquals("180°", formatBearing(180.0, BearingUnit.DEGREES))
+        assertEquals("3200", formatBearing(180.0, BearingUnit.MILS))
+        assertEquals("0000", formatBearing(359.99, BearingUnit.MILS))
     }
 
     @Test

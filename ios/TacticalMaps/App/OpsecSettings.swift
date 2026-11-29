@@ -111,6 +111,54 @@ enum MapOrientationMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Units for every bearing readout: compass chip, measure tool bearing and the
+/// G-M angle in the header. Raw values are persisted, keep them stable.
+enum BearingUnit: String, CaseIterable, Identifiable {
+    case mils
+    case degrees
+
+    static let defaultsKey = "display.bearingUnit"
+    /// the G-M readout had its own tap-to-flip before this setting existed
+    static let legacyGridMagneticMilsKey = "gridMagneticMils"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .mils: Messages.compassUnitsMils()
+        case .degrees: Messages.compassUnitsDegrees()
+        }
+    }
+
+    var toggled: BearingUnit { self == .mils ? .degrees : .mils }
+
+    static func stored(in defaults: UserDefaults = .standard) -> Self {
+        if let rawValue = defaults.string(forKey: defaultsKey),
+           let stored = Self(rawValue: rawValue) {
+            return stored
+        }
+        // someone who already flipped the old G-M readout to degrees has told
+        // us what they want, so carry that over instead of snapping back to mils
+        if defaults.object(forKey: legacyGridMagneticMilsKey) as? Bool == false {
+            return .degrees
+        }
+        return .mils
+    }
+
+    func persist(in defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: Self.defaultsKey)
+    }
+
+    /// Zero padded bearing for the compass chip and measure HUD.
+    /// mils "0800", degrees "045°". Both wrap a full circle back to zero.
+    func bearingString(for degrees: Double) -> String {
+        switch self {
+        case .mils: MapHeading.milsString(for: degrees)
+        case .degrees: MapHeading.degreesString(for: degrees)
+        }
+    }
+}
+
 /// User-selectable cadence for screen-off Unit Sync location sharing.
 /// Raw minute values are stable because they are persisted in UserDefaults.
 enum BackgroundUnitSyncInterval: Int, CaseIterable, Identifiable {
@@ -173,6 +221,7 @@ final class OpsecSettings: ObservableObject {
     @Published private(set) var relayURL: String
     @Published private(set) var coordinateDisplayFormat: CoordinateDisplayFormat
     @Published private(set) var mapOrientationMode: MapOrientationMode
+    @Published private(set) var bearingUnit: BearingUnit
     @Published private(set) var keepScreenOn: Bool
     @Published private(set) var nightMode: Bool
     @Published private(set) var nightModeBrightness: Double
@@ -213,6 +262,7 @@ final class OpsecSettings: ObservableObject {
         relayURL = relayResolution.endpoint
         coordinateDisplayFormat = CoordinateDisplayFormat.stored(in: defaults)
         mapOrientationMode = MapOrientationMode.stored(in: defaults)
+        bearingUnit = BearingUnit.stored(in: defaults)
         keepScreenOn = defaults.object(forKey: Keys.keepScreenOn) as? Bool ?? Self.defaultKeepScreenOn
         nightMode = defaults.object(forKey: Keys.nightMode) as? Bool ?? false
         nightModeBrightness = Self.clampedNightBrightness(
@@ -332,6 +382,15 @@ final class OpsecSettings: ObservableObject {
             self.defaults.string(forKey: MapOrientationMode.defaultsKey) == value.rawValue
         }) else { return false }
         mapOrientationMode = value
+        return true
+    }
+
+    @discardableResult
+    func setBearingUnit(_ value: BearingUnit) -> Bool {
+        guard persist(value.rawValue, key: BearingUnit.defaultsKey, verify: {
+            self.defaults.string(forKey: BearingUnit.defaultsKey) == value.rawValue
+        }) else { return false }
+        bearingUnit = value
         return true
     }
 

@@ -24,8 +24,11 @@ struct MGRSHeaderView: View {
     var basemapLabel: String? = nil
     var basemapColor: Color = .clear
     /// Grid-magnetic angle for compass work, raw degrees (+E / -W). Shown
-    /// bottom-right in mils by default; tap it to flip to degrees. nil hides it.
+    /// bottom-right in the Compass units setting; tapping it flips that same
+    /// setting. nil hides it.
     var gridMagneticDegrees: Double? = nil
+    var bearingUnit: BearingUnit = .mils
+    var onToggleBearingUnit: (() -> Void)? = nil
     /// Straight-line distance from the latest user fix to the map crosshair.
     /// nil hides the readout while no location fix is available.
     var distanceFromUser: CLLocationDistance? = nil
@@ -45,9 +48,6 @@ struct MGRSHeaderView: View {
     var onCycleFormat: (() -> Void)? = nil
 
     @State private var showCopiedToast: Bool = false
-    /// Grid-magnetic units. Mils by default (military standard); tapping the
-    /// G-M readout flips it to degrees. Persisted across launches.
-    @AppStorage("gridMagneticMils") private var gridMagneticMils = true
 
     private var notGeoreferenced: Bool { calibrationReadout == .notGeoreferenced }
 
@@ -207,10 +207,10 @@ struct MGRSHeaderView: View {
                     Spacer()
                 }
                 // Grid-magnetic angle (compass correction off the grid) replaces
-                // the old accuracy readout here. Mils by default; tap to flip to
-                // degrees (tap is scoped to this text so it doesn't copy MGRS).
+                // the old accuracy readout here. Follows Compass units; a tap flips
+                // the setting (scoped to this text so it doesn't copy MGRS).
                 if let gridMagneticDegrees, !notGeoreferenced {
-                    Text(GridMagnetic.label(degrees: gridMagneticDegrees, mils: gridMagneticMils))
+                    Text(GridMagnetic.label(degrees: gridMagneticDegrees, mils: bearingUnit == .mils))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
@@ -219,7 +219,7 @@ struct MGRSHeaderView: View {
                         // gesture so this wins over the card's copy-coordinate tap.
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
-                        .highPriorityGesture(TapGesture().onEnded { gridMagneticMils.toggle() })
+                        .highPriorityGesture(TapGesture().onEnded { onToggleBearingUnit?() })
                 }
             }
             .padding(.top, 1)

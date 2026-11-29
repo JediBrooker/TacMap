@@ -2,6 +2,7 @@ package com.tacmap.map
 
 import com.tacmap.localization.L10n
 import com.tacmap.localization.Messages
+import com.tacmap.settings.BearingUnit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +39,16 @@ import androidx.compose.ui.unit.sp
 fun MeasureToolbar(
     session: MeasureSession,
     modifier: Modifier = Modifier,
+    bearingUnit: BearingUnit = BearingUnit.MILS,
     /** Opens the elevation profile for the measured line. */
     onProfile: (() -> Unit)? = null,
 ) {
     if (!session.isActive) return
     val distance = MeasureFormat.distance(session.totalDistanceMeters)
-    val mils = session.lastBearingMils?.let { L10n.text("%1\$s mils", "%04d".format(it)) }
+    val bearing = when (bearingUnit) {
+        BearingUnit.MILS -> session.lastBearingMils?.let { L10n.text("%1\$s mils", "%04d".format(it)) }
+        BearingUnit.DEGREES -> session.lastBearingDegrees?.let { formatBearing(it, BearingUnit.DEGREES) }
+    }
     val area = session.enclosedAreaSquareMeters?.let(MeasureFormat::area)
 
     Row(
@@ -72,9 +77,9 @@ fun MeasureToolbar(
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
-            if (mils != null || area != null) {
+            if (bearing != null || area != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (mils != null) Text(mils, color = Color.White.copy(alpha = 0.8f),
+                    if (bearing != null) Text(bearing, color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                     if (area != null) Text("· $area", color = Color.White.copy(alpha = 0.7f),
                         fontSize = 11.sp, fontFamily = FontFamily.Monospace)

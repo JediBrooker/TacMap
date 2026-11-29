@@ -42,9 +42,8 @@ fun gridMagneticDegrees(lat: Double?, lon: Double?, altitudeMetres: Double? = nu
 }
 
 /**
- * Banner text for a G-M angle. Mils by default (NATO 6400/circle - what a
- * compass dial and a fire mission actually read); tapping the banner flips it
- * to degrees. E/W suffix. e.g. "G-M 222 mils E" or "G-M 12.5°E".
+ * Banner text for a G-M angle. Mils (NATO 6400/circle - what a compass dial
+ * and a fire mission actually read) or degrees, per the Compass units setting. E/W suffix. e.g. "G-M 222 mils E" or "G-M 12.5°E".
  */
 fun formatGridMagnetic(degrees: Double, mils: Boolean, locale: Locale = DisplayFormat.currentLocale): String {
     val dir = if (degrees >= 0) "E" else "W"
