@@ -47,6 +47,10 @@ struct OpsecSettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    // the segmented control keeps its old segment titles when only
+                    // the text changes (same tags), so a live language switch left
+                    // these in english till relaunch. new id = fresh control
+                    .id(appLanguage.selection)
                 } header: {
                     Text(L10n.text("Coordinate display"))
                 } footer: {
@@ -64,6 +68,7 @@ struct OpsecSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.compassUnits")
+                    .id(appLanguage.selection) // same reason as the coordinate picker
                 } header: {
                     Text(Messages.compassUnitsTitle())
                 } footer: {
