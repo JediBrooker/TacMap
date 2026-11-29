@@ -2,7 +2,7 @@ export type Device = 'ios' | 'android';
 export interface Tap { t: number; x: number; y: number }            // clip seconds; x,y 0..1 of screen
 export interface ClipEntry { file: string; device: Device; size: [number, number]; duration: number;
   placeholder: boolean; cuts: number[]; taps: Tap[];
-  source: { recordedAt: string; appVersion: string; commit: string } | null }
+  source: { recordedAt: string; appVersion: string } | null }
 export interface ClipManifest { version: 1; fps: 30; clips: Record<string, ClipEntry> }
 /**
  * An enlarged crop of the live screen, shown in a card beside the phone. `at`/`hold` in shot seconds, rect is

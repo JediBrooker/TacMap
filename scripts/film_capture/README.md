@@ -11,7 +11,7 @@ dedicated `TacMap_Film_API_36` emulator. Then `trim.py` cuts them into the commi
 | `strip_georef.py` | makes the metadata-free copy of the GeoPDF for the paper shot |
 | `trim.py` | cuts raw takes into `video/website-film/public/clips/` plus `manifest.json` |
 | `ios/TacticalMapsUITests/FilmCaptureTests.swift` | iOS harness, one test per take |
-| `android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt` | Android harness: `filmSignal`, `filmTeamAndroid`, `filmTeamV2Android` |
+| `android/app/src/androidTest/java/com/tacmap/film/FilmCaptureTest.kt` | Android harness: `filmTeamV2Android`, and `filmCompanion` for the unrecorded CHARLIE and DELTA |
 
 Everything in this runbook stays in the ignored `ios/build/film-captures/`:
 raw takes, fixtures and the room code. Never commit any
@@ -34,7 +34,7 @@ avdmanager create avd -n TacMap_Film_API_36 -d pixel_7 \
 emulator -avd TacMap_Film_API_36 -port 5560 -no-snapshot -dns-server 8.8.8.8,8.8.4.4 &
 ```
 
-The team takes (`ios-room-arrivals`, and `android-v2-team`/`ios-v2-team`) need two more
+The team pair (`android-v2-team` and `ios-v2-team`) needs two more
 film emulators for CHARLIE and DELTA, made the same way with 4 GB and 4 cores (2 GB
 ones ANR'd in v1), on ports 5562 and 5564:
 
@@ -48,7 +48,9 @@ emulator -avd TacMap_Film_API_36_B -port 5562 -no-window -no-snapshot -no-boot-a
 emulator -avd TacMap_Film_API_36_C -port 5564 -no-window -no-snapshot -no-boot-anim -dns-server 8.8.8.8,8.8.4.4 &
 ```
 
-`record.py` checks each `--extra-serials` emulator's AVD name before it touches it.
+`record.py` checks the AVD name of every emulator it would use (`--android-serial` and
+`--extra-serials`) before it builds, installs, pushes or changes anything, whichever takes
+you chose, and refuses any that isn't the film AVD it expects.
 Delete all the film devices once the film is done (`xcrun simctl delete <UDID>`,
 `avdmanager delete avd -n TacMap_Film_API_36`, `_B`, `_C`).
 
@@ -115,8 +117,8 @@ Read this before the first fresh install:
   `com.tacmap.capture`.
 - **The trial notice:** while the trial runs, the menu sheet shows the trial
   countdown at its top. No frame of it may reach a clip: cut every menu opening
-  in `shots.json` (the symbols, rescue and team takes open the menu; the sight take
-  uses the long-press menu instead).
+  in `shots.json` (the symbols, drawings, track, heat map, import and team takes open
+  the menu; the sight and rings takes use the long-press menu instead).
 
 ## 4. Status bar
 
@@ -131,22 +133,6 @@ connection. Android keeps its real status bar (no demo mode); the harness
 turns night mode off before each take, since night mode hides the bars.
 Nothing may cut the Mac's own network while it is attached over Remote Control.
 
-### Airplane mode (`android-signal`)
-
-The opener's loss of signal is real: `record.py` runs
-`adb shell cmd connectivity airplane-mode enable` on the emulator at
-`airplaneAt` seconds after the take's `startWall` (`shots.json`), and
-`… disable` once the recorder has stopped, also when the take fails. Only the
-emulator's radios change, never the Mac's network.
-
-`filmSignal` marks `map-ready` (GeoPDF drawn and settled) and `hold-end` 12 s
-later. Airplane mode should come on with at least 2 s of map before it and 4 s
-after. `record.py` checks this after the take and prints a warning with a
-better `airplaneAt` (map-ready + 4 s) if not; set it in `shots.json` and
-retake. The default 20 s is a guess (map-ready about 16 s in); the first
-take's check gives the real value. The time the switch went out is kept in
-`android-signal.rec.json` as `airplaneWall`.
-
 ## 5. Fixtures
 
 ```sh
@@ -160,7 +146,7 @@ python3 scripts/film_capture/strip_georef.py samples/USGS_SF_North.pdf \
 The paper copy has no `/VP`, `/LGIDict` or `/Measure`, so TacMap opens it in
 manual calibration. Its layers and drawing are unchanged.
 
-Only the imported-map takes need map fixtures. On Android, `android-signal` uses the GeoPDF. Both team phones select Satellite (Esri). The recorder places the dedicated Android emulator at the team camera before joining.
+Only the two v2 import takes (`ios-v2-paper`, `ios-v2-geopdf`) need map fixtures. Both team phones select Satellite (Esri). The recorder places the dedicated Android emulator at its spot before joining.
 
 ## 6. Paper points
 
@@ -180,8 +166,8 @@ over the map body, roughly a rectangle a few km across.
    ```json
    "fixtures": { "paperPoints": [ { "page": [676.742, 487.37], "mgrs": "10SEG 48000 80000" }, … ] }
    ```
-   `record.py` refuses `ios-paper` until all four are filled in.
-5. Confirm in the app: run the `ios-paper` take and check in the recording that
+   `record.py` refuses `ios-v2-paper` until all four are filled in.
+5. Confirm in the app: run the `ios-v2-paper` take and check in the recording that
    the crosshair sits on each intersection before it is added, and that the fit
    panel's error is a few metres. A finished take calibrates the map, so a
    retake needs a new session, which erases the simulator (or delete the map in Layers and Labels).
@@ -201,28 +187,27 @@ the Android harness sets the same URL, and `record.py` runs
 
 **No join code may be readable in any clip.** The code is on screen while it is
 typed and at the top of the Unit Sync sheet, on both phones. The takes log
-wall-clock marks in `<rec>.taps.json` (`room-closed` in `ios-team` and
-`android-team`, `members` in `ios-account`); choose segments after them. The
-`team-android` clip is cut from the same wall-clock span as `team-ios`, so
-that span must start after both phones' `room-closed`. `android-team` also
-marks `symbol-arrived`.
+wall-clock marks in `<rec>.taps.json` (`code-shown` and `code-hidden` in the room and
+team takes, see below); choose segments after `code-hidden`. The `team-live-android`
+clip is cut from the same wall-clock span as `team-live-ios`, so that span must
+start after both phones' `code-hidden`.
 
 **Join codes in logs.** The iOS harness finds the code row by the start of its
 label (`label BEGINSWITH "Unit room code"`), never by the code, since XCUITest
 prints every query. The one place the code shows up is the `Type '…'` line of
 the typeText that enters it, once in that take's raw xcodebuild log: `record.py`
 scrubs it in place after every group, and fails the run only if a code is still
-there afterwards or turns up in any other log (instrument logs, say). DerivedData's
-xcresult bundles may still hold it locally. To scrub older logs, and to check:
+there afterwards or turns up in any other log (instrument logs, say). The test runs
+get `-resultBundlePath ios/build/film-captures/raw/<rec>.xcresult` (cleared first,
+since xcodebuild won't overwrite one), so the xcresult bundles, which hold the typeText
+line and XCUITest's debugDescription dumps, stay in the ignored captures folder instead of
+DerivedData. The build itself still uses Xcode's default DerivedData. Never commit or
+share `raw/`. To scrub older logs, and to check:
 
 ```sh
 python3 scripts/film_capture/record.py --scrub-logs
 python3 -m unittest discover -s scripts/film_capture -p 'test_*.py' -k take_logs
 ```
-
-Each `ios-team` take adds a symbol at the same point. Before a retake, delete
-the last take's symbol on the iPhone (or start a new session: every run erases the simulator), or the
-new one lands on top of it and its arrival can't be seen.
 
 ## 8. What a take does
 
@@ -264,13 +249,13 @@ Normalise to CFR first (`-vf fps=30,select=...`), as `trim.py` does.
 Android video's t=0 is later than its `startWall`. `startLag` in `shots.json`
 (seconds, default 0) says how much later; `trim.py` adds it to `startWall` for
 the taps and for `alignWith`, so `team-android` lines up with `team-ios`. The
-2026-11-28 takes use 0.6: in `android-team` every tap's first on-screen
+2026-11-28 v1 takes used 0.6: in the old `android-team` every tap's first on-screen
 reaction shows 0.36-0.58 s *before* its logged host time, which can only
 happen if the video started at least that much after `startWall`.
 
 `trim.py` reads raw takes with `-fflags +igndts`. `simctl` writes junk dts,
 and a single duplicate pts is enough for ffmpeg to time a whole take by those
-dts instead (the 2026-11-28 `ios-team` came out up to 16 s off its taps).
+dts instead (the 2026-11-28 v1 team take came out up to 16 s off its taps).
 
 So every iOS take now gets swapped for a CFR 30 fps copy timed by those pts
 right after it's recorded: simctl's file is kept as `<rec>.orig.mp4`, and
@@ -288,50 +273,10 @@ Takes from before this need the copy made offline (no devices):
 python3 scripts/film_capture/record.py --normalise-ios ios-v2-team ios-v2-rings
 ```
 
-`ios-team` and `android-team` record at the same time. The Android test starts
-first, 20 s ahead of the iOS test: it selects satellite imagery, joins as BRAVO and
-closes the sheet, then waits up to 90 s for the iPhone's symbol to appear
-mid-screen (both cameras centre on the iPhone's crosshair point) and holds
-4 s. Android takes stay under the 180 s recorder limit. For `ios-account` the
-Android team test runs unrecorded (`filmCompanion`), 20 s ahead of the iPhone:
-it joins and stays 150 s, so the room lists a member. If it fails with
-"Join / create" missing, the film app is still in an old room: rerun with
-`--fresh-install`.
-
-The iOS takes skip unless `FILM_OUTPUT` is set, and the Android ones unless
-`filmOutput` is set, so CI never runs them.
-
-To run the Android harness through Gradle (for example, to check that it
-skips), always add `-PtacmapFilmCapture=true`. `connectedDebugAndroidTest`
-installs the debug app and uninstalls it after the run, and without the
-property that app is the owner's `com.tacmap`. `android/app/build.gradle.kts`
-refuses a run that names the `com.tacmap.film` package or passes `filmOutput`
-without the property, and the harness fails unless it runs in `com.tacmap.film`.
-
-```sh
-cd android && ./gradlew :app:connectedDebugAndroidTest -PtacmapFilmCapture=true \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.film.FilmCaptureTest
-```
-
 ## 9. Record
 
-```sh
-# iOS: erase the film simulator, install, then the iOS-only takes
-python3 scripts/film_capture/record.py --ios-udid $UDID --dry-run \
-  --only ios-offline ios-paper ios-symbols ios-rescue ios-night
-python3 scripts/film_capture/record.py --ios-udid $UDID \
-  --only ios-offline ios-paper ios-symbols ios-rescue ios-night
-# Satellite footage: the normal layer picker also handles a previously selected PDF.
-# The pan take starts with a fixed location and holds on changed ELEV and FROM ME readings.
-python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-satellite-pan ios-sight
-# the takes that need both phones (record.py installs the separate com.tacmap.film app)
-python3 scripts/film_capture/record.py --ios-udid $UDID --android-serial $SERIAL \
-  --only android-signal ios-team android-team ios-account
-# Android retakes from a clean film app (touches neither the iPhone nor com.tacmap)
-python3 scripts/film_capture/record.py --android-serial $SERIAL --fresh-install --only android-signal
-# retakes
-python3 scripts/film_capture/record.py --ios-udid $UDID --only ios-night
-```
+Every iOS test run writes its result bundle to `raw/<rec>.xcresult` (see "Join codes in
+logs"). Without `--only` a run records every take for the devices given.
 
 ### v2 map-feature takes (iOS)
 
@@ -396,7 +341,7 @@ Marks:
 everything before `picker-open`.
 
 The paper take picks `USGS_SF_North_paper` and the calibration opens. The four
-points then go in as in `ios-paper`, one `TACMAP_DEBUG_CALIBRATION_POINT`
+points then go in one `TACMAP_DEBUG_CALIBRATION_POINT`
 relaunch each (cut them). A relaunch before the first point loses the
 calibration (there's no draft until a point is in), so the first relaunch also
 hands the same file to the debug import hook: it's a duplicate, so the app just
@@ -411,7 +356,7 @@ the distance, which is what the pan recogniser eats before the map moves
 than 1.5 m off does one small straight touch-up follow, never an out-and-back
 pair. The fit then reads a few tenths of a metre (RMS 0.3 m on 2026-11-29). It fails
 unless the fit then reads RMS 8 m or better. Finish asks about the points'
-spread (four points 4 km apart on a bigger sheet, as in `ios-paper`) and gets
+spread (four points 4 km apart on a bigger sheet) and gets
 "Finish anyway"; a poor-fit warning there fails the take.
 
 Run the two in separate sessions, so the GeoPDF lands on an empty map rather than
@@ -434,7 +379,7 @@ Then choose segments and trim (see `trim.py`). After a single retake, cut just
 that clip and keep the rest of `manifest.json` as it is:
 
 ```sh
-python3 scripts/film_capture/trim.py --app-version "<iOS and Android versions>" --only rescue
+python3 scripts/film_capture/trim.py --app-version "<iOS and Android versions>" --only symbols
 ```
 
 ### v2 room and team takes
@@ -461,7 +406,7 @@ typed straight to the scrolled sheet or the map.
 The team pair (ch 3a-3c) runs four real app installs. `record.py` first puts
 CHARLIE and DELTA (the `companions` of `android-v2-team` in shots.json) on the
 two `--extra-serials` emulators: `adb emu geo fix` at each one's spot, then
-`filmTeamAndroid` with `filmCompanion` and `filmCallsign`, unrecorded, which
+`filmCompanion` with a `filmCallsign`, unrecorded, which
 joins and holds 10 min. Unrecorded, they skip the satellite imagery (the AVDs
 draw it in software, so that's CPU back for the recorded phones). They get a 90 s
 head start, then DELTA starts walking (a geo fix a second along its `walk`,
@@ -531,8 +476,7 @@ strip when the Place node has no visible bounds.
 The film simulator's status bar was already cleared after the takes, and no
 owner data was touched, so there is nothing to put back.
 Stop the relay and delete `ios/build/film-captures/room.private`. On the
-emulator, remove the film app and the relay forward (airplane mode is already
-off):
+emulator, remove the film app and the relay forward:
 
 ```sh
 adb -s $SERIAL uninstall com.tacmap.film.test
@@ -542,17 +486,3 @@ adb -s $SERIAL reverse --remove tcp:8794
 
 Do the same on `emulator-5562` and `emulator-5564` after the team takes, and
 shut those two down (`adb -s emulator-5562 emu kill`).
-
-### Film three teammates joining
-
-ALPHA opens a fresh room on the film iPhone. Run the normal film app on three
-dedicated AVDs, `TacMap_Film_API_36` (BRAVO), `TacMap_Film_API_36_B` (CHARLIE)
-and `TacMap_Film_API_36_C` (DELTA), with the local relay running.
-
-```sh
-python3 scripts/film_capture/record.py --only ios-room-arrivals \
-  --ios-udid "$FILM_UDID" --android-serial emulator-5560 --extra-serials emulator-5562 emulator-5564
-```
-
-Each guest joins after the previous callsigns appear on the iPhone. The last hold
-shows three other sessions, with BRAVO, CHARLIE and DELTA visible together.

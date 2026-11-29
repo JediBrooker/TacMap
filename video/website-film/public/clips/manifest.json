@@ -34,8 +34,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T16:03:40Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "room": {
@@ -64,8 +63,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T23:51:20Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "team-live-ios": {
@@ -87,8 +85,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "team-updates-ios": {
@@ -113,8 +110,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "encryption-ios": {
@@ -132,8 +128,7 @@
       "taps": [],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "readout": {
@@ -162,8 +157,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T16:10:18Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "track": {
@@ -187,8 +181,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-29T03:16:30Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "heatmap": {
@@ -219,8 +212,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T16:13:01Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "sight": {
@@ -259,8 +251,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T16:14:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "rings": {
@@ -294,8 +285,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-29T03:15:30Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "drawings": {
@@ -381,8 +371,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T16:16:49Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "paper": {
@@ -509,8 +498,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T23:21:38Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "geopdf": {
@@ -540,8 +528,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-28T23:10:43Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "6d54ffd21b860938b31b00ba337bd42001f368e7"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "team-live-android": {
@@ -557,8 +544,7 @@
       "taps": [],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "team-updates-android": {
@@ -608,8 +594,7 @@
       ],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     },
     "encryption-android": {
@@ -627,8 +612,7 @@
       "taps": [],
       "source": {
         "recordedAt": "2026-11-29T03:05:13Z",
-        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)",
-        "commit": "0eede12ed9b682802576caaec497dd84f80e3df9"
+        "appVersion": "iOS 3.1.4 (85), Android 3.1.4 (85)"
       }
     }
   }

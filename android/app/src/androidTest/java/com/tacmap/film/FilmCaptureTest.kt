@@ -34,8 +34,8 @@ import kotlin.math.abs
 /**
  * Android takes for the website film (scripts/film_capture/README.md). record.py
  * films each test as one continuous clip with `screenrecord`, on the separate
- * com.tacmap.film debug build. Debug hooks only import the public USGS GeoPDF,
- * place the camera, turn the grid on and lift FLAG_SECURE so the recorder sees
+ * com.tacmap.film debug build. Debug hooks only place the camera,
+ * turn the grid on and lift FLAG_SECURE so the recorder sees
  * the app; everything on screen is the app's real UI and the device's real
  * status bar. Actions are slow on purpose, with a hold after each result.
  *
@@ -75,7 +75,7 @@ class FilmCaptureTest {
             "Film takes run only in com.tacmap.film: build with -PtacmapFilmCapture=true (record.py does)"
         }
         recording = requireNotNull(args.getString("filmRecording")) {
-            "filmRecording names the take, e.g. android-signal"
+            "filmRecording names the take, e.g. android-v2-team"
         }
         output = dataPath(checkNotNull(out))
         started = System.currentTimeMillis()
@@ -103,59 +103,25 @@ class FilmCaptureTest {
     // ---- takes ------------------------------------------------------------------
 
     /**
-     * Shot 1: the GeoPDF offline with the grid on, held while record.py puts the
-     * emulator into airplane mode (airplaneAt in shots.json). The map stays.
-     * record.py checks the switch landed between map-ready and hold-end.
+     * An unrecorded teammate for the v2 team takes (CHARLIE and DELTA, one per extra film emulator):
+     * joins the room in teamCode under filmCallsign, shares its location and just stays there while the
+     * recorded phones look. Nobody films it, so it skips the satellite imagery (the AVDs draw that in
+     * software, which is CPU the recorded phones get back). record.py stops it afterwards.
      */
     @Test
-    fun filmSignal() {
-        launch(pdf = geoPdf(), camera = MAP_CAMERA, online = false)
-        waitForPdf()
-        hold(3_000) // tiles sharpen; on a retake, the re-import's duplicate notice goes
-        mark("map-ready")
-        hold(SIGNAL_HOLD_MS)
-        mark("hold-end")
-    }
-
-    /**
-     * Shot 6, Android side: join the room in teamCode as BRAVO, close the sheet,
-     * then wait for the iPhone's symbol (ios-team places it at its crosshair,
-     * the same point as this camera) and hold so its arrival reads. With
-     * filmCompanion it only stays in the room, so ios-account lists a member.
-     */
-    @Test
-    fun filmTeamAndroid() {
+    fun filmCompanion() {
         val code = requireNotNull(args.getString("teamCode")) {
             "teamCode is not set (record.py passes it from room.private)"
         }
-        // a named unrecorded member (arrivals, the v2 team): nobody films its screen, so it skips the
-        // satellite imagery. The AVDs draw it in software, so that's CPU the recorded phones get back
-        val unseen = args.containsKey("filmCallsign") && args.getString("filmCompanion") == "true"
-        if (args.containsKey("filmCallsign")) busyMap() // markers move about on these maps
+        busyMap() // markers move about on these maps
         grantForUnitSync()
         check(opsec.setRelayUrl(RELAY)) { "The relay URL $RELAY was refused" }
-        launch(camera = TEAM_CAMERA, online = !unseen)
-        if (!unseen) {
-            menu(L10n.text("Layers and Labels"))
-            tap(menuRow(L10n.text("Satellite (Esri)")))
-            device.pressBack()
-            waitFor(By.text(L10n.text("Online basemap")), 30_000)
-        } else {
-            waitFor(By.desc(L10n.text("Menu")), 180_000) // first launch on a busy AVD: see filmTeamV2Android
-        }
+        launch(camera = TEAM_CAMERA, online = false)
+        waitFor(By.desc(L10n.text("Menu")), 180_000) // first launch on a busy AVD: see filmTeamV2Android
         hold(2_000)
         joinRoom(code)
         mark("room-closed") // no join code on screen from here on
-        if (args.getString("filmCompanion") == "true") {
-            // Named arrivals are released by the host once the whole roster is filmed.
-            hold(if (args.containsKey("filmCallsign")) 600_000L else COMPANION_HOLD_MS)
-            return
-        }
-        val left = TAKE_LIMIT_MS - (System.currentTimeMillis() - started) - ARRIVAL_HOLD_MS
-        check(left > 10_000) { "No time left before screenrecord's limit to wait for the iPhone's symbol" }
-        waitForIncomingSymbol(minOf(SYMBOL_WAIT_MS, left))
-        mark("symbol-arrived")
-        hold(ARRIVAL_HOLD_MS)
+        hold(COMPANION_HOLD_MS)
     }
 
     /**
@@ -412,53 +378,9 @@ class FilmCaptureTest {
         error("No Callsign field in Unit Sync")
     }
 
-    /**
-     * Waits until one more small, described node (a map symbol: its description is
-     * the symbol's name) sits near the middle of the screen than before. The
-     * count settles first, so symbols already in the room don't count.
-     */
-    private fun waitForIncomingSymbol(timeoutMs: Long) {
-        val before = settledSymbolCount()
-        val end = System.currentTimeMillis() + timeoutMs
-        while (symbolsNearCentre() <= before) {
-            check(System.currentTimeMillis() < end) {
-                "No symbol arrived near the middle of the map within ${timeoutMs / 1000} s. Is ios-team running in " +
-                    "the same room, and did the map stay on $TEAM_CAMERA?"
-            }
-            Thread.sleep(250)
-        }
-    }
-
-    private fun settledSymbolCount(): Int {
-        var count = symbolsNearCentre()
-        var since = System.currentTimeMillis()
-        val end = since + 12_000
-        while (System.currentTimeMillis() - since < 3_000 && System.currentTimeMillis() < end) {
-            Thread.sleep(500)
-            val now = symbolsNearCentre()
-            if (now != count) {
-                count = now
-                since = System.currentTimeMillis()
-            }
-        }
-        return count
-    }
-
-    private fun symbolsNearCentre(): Int {
-        val reach = screen.x * 0.15
-        val small = screen.x * 0.4 // leaves out the map itself ("PDF map rendered: ...") and panels
-        return device.findObjects(By.desc(Pattern.compile("(?s).+"))).count { node ->
-            runCatching {
-                val b = node.visibleBounds
-                b.width() < small && b.height() < small &&
-                    abs(b.exactCenterX() - screen.x / 2f) < reach && abs(b.exactCenterY() - screen.y / 2f) < reach
-            }.getOrDefault(false) // a node can go stale mid-count
-        }
-    }
-
     // ---- launch -----------------------------------------------------------------
 
-    private fun launch(pdf: File? = null, camera: String, online: Boolean) {
+    private fun launch(camera: String, online: Boolean) {
         // night mode hides the status bar, whose network icons the film shows
         check(opsec.setNightMode(false)) { "Could not turn night mode off" }
         check(opsec.setOnlineBasemaps(online) && opsec.setOnlineLookups(online)) { "Could not set the online settings" }
@@ -467,23 +389,8 @@ class FilmCaptureTest {
             .putExtra(DebugLaunchHooks.EXTRA_CAMERA, camera)
             .putExtra(DebugLaunchHooks.EXTRA_GRID, "1")
             .putExtra(DebugLaunchHooks.EXTRA_ALLOW_SCREENSHOTS, "1") // screenrecord films FLAG_SECURE as black
-        if (pdf != null) intent.putExtra(DebugLaunchHooks.EXTRA_IMPORT_PDF, pdf.absolutePath)
         scenario = ActivityScenario.launch<MainActivity>(intent)
         hold(4_000)
-    }
-
-    private fun waitForPdf() {
-        waitFor(By.desc(L10n.text("Menu")), 60_000)
-        check(device.wait(Until.hasObject(By.descStartsWith("PDF map rendered")), 120_000)) {
-            "The GeoPDF never rendered"
-        }
-    }
-
-    /** filmGeoPdf: record.py copies the GeoPDF into the app's own files (the app can't read /data/local/tmp). */
-    private fun geoPdf(): File {
-        val pdf = dataPath(args.getString("filmGeoPdf") ?: "files/film-fixtures/USGS_SF_North.pdf")
-        check(pdf.isFile) { "No GeoPDF at $pdf: record.py copies it there (README.md, Fixtures)" }
-        return pdf
     }
 
     /** Relative paths are in the app's data directory, where `run-as` starts. */
@@ -563,8 +470,7 @@ class FilmCaptureTest {
         const val EDIT_TEXT = "android.widget.EditText"
         const val SCROLL_VIEW = "android.widget.ScrollView"
         const val RELAY = "ws://127.0.0.1:8794" // record.py runs `adb reverse tcp:8794 tcp:8794`
-        const val MAP_CAMERA = "37.788,-122.445,15,0" // mapCamera in FilmCaptureTests.swift
-        const val TEAM_CAMERA = "37.774,-122.445,14,0" // teamCamera in FilmCaptureTests.swift
+        const val TEAM_CAMERA = "37.774,-122.445,14,0" // the companions never film it, so any camera near the team will do
         // bravoSpot in FilmCaptureTests.swift: ~380 m SE of the iPhone's teamV2Camera, same zoom
         const val TEAM_V2_CAMERA = "37.7715,-122.442,15,0"
         val TEAMMATES = listOf("ALPHA", "CHARLIE", "DELTA") // everyone BRAVO sees
@@ -573,11 +479,8 @@ class FilmCaptureTest {
         // and a fresh install's first launch alone took 85 s on 2026-11-29
         const val TEAM_V2_LIMIT_MS = 410_000L
         const val FINAL_HOLD_MS = 30_000L
-        const val SIGNAL_HOLD_MS = 12_000L
         const val SYMBOL_WAIT_MS = 90_000L
         const val ARRIVAL_HOLD_MS = 4_000L
-        const val COMPANION_HOLD_MS = 150_000L // not recorded so the 180s cap doesnt apply. has to outlast ios-account (joins ~30s in, then waits up to 90s for members)
-        // record.py stops screenrecord at 180 s from about this test's start; keep a margin
-        const val TAKE_LIMIT_MS = 170_000L
+        const val COMPANION_HOLD_MS = 600_000L // 10 min, so it outlasts the longest team take (record.py force-stops it)
     }
 }

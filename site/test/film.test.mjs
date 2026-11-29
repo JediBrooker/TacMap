@@ -85,8 +85,8 @@ test("phones get a 4:5 box for both videos from first paint, in both languages",
 });
 
 test("demo heading shows the real runtime, in both languages", async () => {
-  assert.match(await read("index.html"), /<h3 class="demo-head">Watch the full demo \(2:04\)<\/h3>/);
-  assert.match(await read("de.html"), /<h3 class="demo-head">Die ganze Demo ansehen \(2:04\)<\/h3>/);
+  assert.match(await read("index.html"), /<h2 class="demo-head">Watch the full demo \(2:04\)<\/h2>/);
+  assert.match(await read("de.html"), /<h2 class="demo-head">Die ganze Demo ansehen \(2:04\)<\/h2>/);
 });
 
 // storyboard shot -> caption id. the end card carries the tagline

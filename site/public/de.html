@@ -215,7 +215,8 @@
   /* phones get the 4:5 film from first paint, so the box doesn't jump when metadata lands */
   @media(max-width:700px){#film video{aspect-ratio:4/5}}
   /* the full demo sits under the teaser, loads nothing until someone hits play */
-  .demo-head{margin:48px 0 0;font-size:22px;font-weight:600}
+  /* an h2 for the outline, sized like the h3 it used to be (.blk h2 would make it a section title) */
+  .blk h2.demo-head{margin:48px 0 0;font-size:22px;font-weight:600;max-width:none}
   .demo-head + .feature-video{margin-top:16px}
 
   /* ---- screens rail ---- */
@@ -402,18 +403,18 @@
     <figure class="feature-video">
       <video autoplay muted loop playsinline controls preload="metadata"
              width="1920" height="1080" poster="/assets/video/teaser-wide-poster.jpg"
-             aria-label="TacMap-Teaser, ganz ohne Ton. NATO-APP-6-Symbolik. Unit Sync · Geteilte Standorte. Ende-zu-Ende-Verschlüsselung. Gelände-Heatmap. Höhenprofil. PDF-Kalibrierung. Offline-Feldkarten. Einmal zahlen.">
+             aria-label="TacMap-Teaser, auch ohne Ton verständlich. NATO-APP-6-Symbolik. Unit Sync · Geteilte Standorte. Ende-zu-Ende-Verschlüsselung. Gelände-Heatmap. Höhenprofil. PDF-Kalibrierung. Offline-Feldkarten. Einmal zahlen.">
         <source media="(max-width: 700px)" src="/assets/video/teaser-tall.webm" type="video/webm">
         <source media="(max-width: 700px)" src="/assets/video/teaser-tall.mp4" type="video/mp4">
         <source src="/assets/video/teaser-wide.webm" type="video/webm">
         <source src="/assets/video/teaser-wide.mp4" type="video/mp4">
       </video>
     </figure>
-    <h3 class="demo-head">Die ganze Demo ansehen (2:04)</h3>
+    <h2 class="demo-head">Die ganze Demo ansehen (2:04)</h2>
     <figure class="feature-video">
       <video controls playsinline preload="none"
              width="1920" height="1080" poster="/assets/video/demo-wide-poster.jpg"
-             aria-label="TacMap-Demo in voller Länge, ganz ohne Ton. NATO-APP-6-Symbolik. Unit Sync · Team-Räume. Unit Sync · Geteilte Standorte. Unit Sync · Symbole teilen. Ende-zu-Ende-Verschlüsselung. Koordinatenformate. Track-Aufzeichnung. Gelände-Heatmap. Höhenprofil. Entfernungsringe. Zeichnungen. PDF-Kalibrierung. GeoPDF-Import. Offline-Feldkarten. Einmal zahlen.">
+             aria-label="TacMap-Demo in voller Länge, auch ohne Ton verständlich. NATO-APP-6-Symbolik. Unit Sync · Team-Räume. Unit Sync · Geteilte Standorte. Unit Sync · Symbole teilen. Ende-zu-Ende-Verschlüsselung. Koordinatenformate. Track-Aufzeichnung. Gelände-Heatmap. Höhenprofil. Entfernungsringe. Zeichnungen. PDF-Kalibrierung. GeoPDF-Import. Offline-Feldkarten. Einmal zahlen.">
         <source media="(max-width: 700px)" src="/assets/video/demo-tall.webm" type="video/webm">
         <source media="(max-width: 700px)" src="/assets/video/demo-tall.mp4" type="video/mp4">
         <source src="/assets/video/demo-wide.webm" type="video/webm">

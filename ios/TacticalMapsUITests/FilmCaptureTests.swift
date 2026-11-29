@@ -17,9 +17,7 @@ final class FilmCaptureTests: XCTestCase {
     private var marks: [[String: Any]] = []
 
     private let mapCamera = "37.788,-122.445,15"
-    private let paperCamera = "37.786,-122.438,15"
     private let paperOverviewCamera = "37.786,-122.438,13"
-    private let teamCamera = "37.774,-122.445,14"
     private let twinPeaksCamera = "37.752,-122.447,14"
     // v2 takes. the track camera frames shots.json's ios-v2-track route (Pacific Heights, ~400 m)
     private let trackCamera = "37.7895,-122.4357,16"
@@ -45,7 +43,7 @@ final class FilmCaptureTests: XCTestCase {
             throw FilmError("Film takes run only on the simulator named \"TacMap Film\", not \(simName ?? "an unknown device")")
         }
         output = URL(fileURLWithPath: out)
-        recording = try XCTUnwrap(env["FILM_RECORDING"], "FILM_RECORDING names the take, e.g. ios-night")
+        recording = try XCTUnwrap(env["FILM_RECORDING"], "FILM_RECORDING names the take, e.g. ios-v2-symbols")
         continueAfterFailure = false
     }
 
@@ -57,238 +55,6 @@ final class FilmCaptureTests: XCTestCase {
         let payload: [String: Any] = ["taps": taps, "marks": marks]
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: output.appendingPathComponent("\(recording).taps.json"), options: .atomic)
-    }
-
-    // MARK: - Takes
-
-    /// Shot 2: the GeoPDF offline, grid on; hold, small pan, hold.
-    func testFilmOffline() throws {
-        let pdf = try geoPDF()
-        launch(pdf: pdf, camera: mapCamera)
-        waitForMap()
-        hold(3)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.5)),
-                   withVelocity: .slow, thenHoldForDuration: 0.2)
-        hold(4)
-    }
-
-    /// record.py puts a stationary Core Location fix near this hillside and grants
-    /// location before launch. Both readouts must come from the running app.
-    func testFilmSatellitePan() throws {
-        launchSatellite(camera: twinPeaksCamera)
-        let distance = app.staticTexts.matching(NSPredicate(
-            format: "label MATCHES %@", "FROM ME .*?[0-9].*")).firstMatch
-        let elevation = app.staticTexts.matching(NSPredicate(
-            format: "label MATCHES %@", "ELEV -?[0-9]+ m")).firstMatch
-        XCTAssertTrue(distance.waitForExistence(timeout: 30), "No current location fix")
-        XCTAssertTrue(elevation.waitForExistence(timeout: 40), "No terrain elevation at the crosshair")
-        let initialRange = distance.label
-        let initialHeight = elevation.label
-        mark("satellite-before-pan")
-        hold(3)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.58))
-            .press(forDuration: 0.1,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.38)),
-                   withVelocity: .slow, thenHoldForDuration: 0.2)
-        // Allow the debounced lookup to finish after the camera comes to rest.
-        let updated = NSPredicate { _, _ in
-            distance.exists && elevation.exists
-                && distance.label != initialRange && elevation.label != initialHeight
-        }
-        let result = XCTNSPredicateExpectation(predicate: updated, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [result], timeout: 40), .completed,
-                       "The pan must show the changed range and a measured terrain height")
-        mark("satellite-after-pan")
-        hold(5)
-    }
-
-    /// Shot 3: calibrate the metadata-free copy with four printed grid
-    /// intersections (FILM_PAPER_POINTS), NAD83, then finish.
-    func testFilmPaper() throws {
-        let points = try paperPoints()
-        let pdf = try setting("FILM_PAPER_PDF", default: "fixtures/USGS_SF_North_paper.pdf")
-        launch(pdf: pdf, point: points[0].page, camera: paperCamera)
-        let nad = app.buttons["calibration.datum.NAD83"]
-        if !nad.waitForExistence(timeout: 30) { tap("calibration.datum") }
-        for _ in 0..<7 { if nad.exists && nad.isHittable { break }; scrollUp() }
-        XCTAssertTrue(nad.exists && nad.isHittable, "No NAD83 datum: \(app.debugDescription)")
-        hold(1.5)
-        filmTap(nad)
-        hold(1.5)
-        for (index, point) in points.enumerated() {
-            if index > 0 { launch(point: point.page, camera: paperCamera) }
-            tap("calibration.add", timeout: 20)
-            let field = app.textFields["calibration.entry.field"]
-            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-            filmTap(field)
-            field.typeText(point.mgrs)
-            if button("Hide keyboard").exists { tap("Hide keyboard", hold: 1) } else { field.typeText("\n"); hold(1) }
-            tap("calibration.entry.save")
-        }
-        launch(camera: paperOverviewCamera)
-        let finish = app.buttons["calibration.finish"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 20), app.debugDescription)
-        waitUntil("isEnabled == true", finish, timeout: 10, "Finish stays disabled with four points")
-        hold(2)
-        filmTap(finish)
-        hold(1)
-        if button("Finish anyway").waitForExistence(timeout: 2) { tap("Finish anyway") }
-        XCTAssertFalse(app.buttons["calibration.add"].waitForExistence(timeout: 3), "Still calibrating")
-        hold(3)
-    }
-
-    /// Shot 4: build a symbol at the crosshair, then draw a phase line.
-    func testFilmSymbols() throws {
-        launchSatellite(camera: mapCamera)
-        hold(2)
-        addSymbolAtCrosshair()
-        menu("Drawings")
-        tap("Line Tool")
-        for point in [CGVector(dx: 0.22, dy: 0.40), CGVector(dx: 0.5, dy: 0.35), CGVector(dx: 0.78, dy: 0.40)] {
-            filmTap(at: point)
-            hold(1)
-        }
-        tap("Finish", hold: 2)
-        let controls = button("Close drawing controls")
-        if controls.exists && controls.isHittable { filmTap(controls) }
-        hold(3)
-    }
-
-    /// Shot 4b: same map, but a Search & Rescue marker this time (Point Last
-    /// Seen) instead of a military symbol, then hold on it at the crosshair.
-    func testFilmRescue() throws {
-        launchSatellite(camera: mapCamera)
-        hold(2)
-        addRescueMarker("Point Last Seen (PLS)")
-        hold(4)
-    }
-
-    /// Shot 5: night mode on, hold; back to day mode after the shot.
-    func testFilmNight() throws {
-        launchSatellite(camera: mapCamera)
-        hold(2)
-        let night = app.buttons["map.nightMode"]
-        XCTAssertTrue(night.exists, app.debugDescription)
-        filmTap(night)
-        hold(4)
-        night.tap() // day mode for the next take; after the shot, so not logged
-        hold(1)
-    }
-
-    /// Shot 6, iPhone side: join the room as ALPHA, then add a symbol at the
-    /// crosshair while the Android phone (BRAVO) watches it arrive. Same satellite view
-    /// and camera as FilmCaptureTest.filmTeamAndroid: one map on both phones, and
-    /// the symbol lands in the middle of the Android screen.
-    func testFilmTeamIOS() throws {
-        launchSatellite(camera: teamCamera)
-        hold(2)
-        try openRoom()
-        close()
-        mark("room-closed") // no join code on screen from here on
-        hold(2)
-        addSymbolAtCrosshair()
-        hold(10)
-    }
-
-    /// Shot 7: the Unit Sync room after joining, scrolled to its members. The
-    /// code row is above them, so the hold never shows it.
-    func testFilmAccount() throws {
-        launchSatellite(camera: teamCamera)
-        try openRoom()
-        let members = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
-        for _ in 0..<10 {
-            if members.exists && members.frame.minY < app.frame.minY + app.frame.height * 0.3 { break }
-            sheetScroll()
-        }
-        XCTAssertTrue(members.exists, "No member list") // no dump: the sheet (and its code row) is open
-        waitUntil("NOT (label CONTAINS '(0)')", members, timeout: 90, "Nobody else in the room: is the Android emulator in it?")
-        mark("members") // framed on the members, code scrolled away
-        hold(5)
-        close()
-    }
-
-    /// ALPHA watches three other app installations join a new room in turn.
-    /// Each cue releases one guest only after the previous state is visible.
-    func testFilmRoomArrivals() throws {
-        launchSatellite(camera: teamCamera)
-        try openRoom()
-        let header = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS[c] %@", "Relay-reported sessions")).firstMatch
-        let roomFile = try setting("FILM_ROOM_FILE", default: "room.private")
-        let codeRow = self.codeRow()
-        for _ in 0..<10 {
-            if header.isHittable && header.frame.midY < app.frame.height * 0.55 && !codeRow.isHittable { break }
-            sheetScroll()
-        }
-        XCTAssertTrue(header.isHittable && !codeRow.isHittable, "The roster should fill the shot")
-        let empty = app.staticTexts["No other sessions currently reported by the relay"]
-        XCTAssertTrue(empty.waitForExistence(timeout: 45) && empty.isHittable,
-                      "Wait for the connected, empty room before admitting a guest")
-        let locationSection = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS[c] %@", "Shared map locations")).firstMatch
-        XCTAssertTrue(header.label.contains("(0)"))
-        func markRoster(_ name: String, callsigns: [String], bottom: CGFloat) {
-            marks.append(["name": name, "wall": Date().timeIntervalSince1970,
-                          "headerTop": (header.frame.minY - app.frame.minY) / app.frame.height,
-                          "rowsBottom": (bottom - app.frame.minY) / app.frame.height,
-                          "callsigns": callsigns])
-        }
-        markRoster("roster-empty", callsigns: [], bottom: empty.frame.maxY)
-
-        var names: [String] = []
-        for guest in ["BRAVO", "CHARLIE", "DELTA"] {
-            hold(3)
-            let cue = URL(fileURLWithPath: roomFile).deletingLastPathComponent()
-                .appendingPathComponent("admit-" + guest)
-            try Data().write(to: cue, options: .atomic)
-            names.append(guest)
-            let rows = names.map { name in
-                app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Message " + name)).firstMatch
-            }
-            let count = names.count
-            let visible = NSPredicate { _, _ in
-                header.isHittable && header.label.contains("(\(count))")
-                    && rows.allSatisfy { row in
-                        row.isHittable && row.frame.midY > header.frame.maxY
-                            && (!locationSection.exists || row.frame.midY < locationSection.frame.minY)
-                    } && !codeRow.isHittable
-            }
-            let ready = XCTNSPredicateExpectation(predicate: visible, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 150), .completed,
-                           "Expected all \(count) named teammates on ALPHA’s roster")
-            let bottom = try XCTUnwrap(rows.map { $0.frame.maxY }.max())
-            markRoster("roster-" + guest.lowercased(), callsigns: names, bottom: bottom)
-            if guest == "DELTA" {
-                hold(5)
-                XCTAssertTrue(visible.evaluate(with: nil), "All three names must remain visible for the final hold")
-                markRoster("roster-end", callsigns: names, bottom: bottom)
-            }
-        }
-    }
-
-    /// Shot 8: measure across Twin Peaks, open the profile, hold on the line of sight.
-    func testFilmSight() throws {
-        launchSatellite(camera: twinPeaksCamera)
-        hold(2)
-        // Long press, as ElevationProfileUITests does: no menu sheet on screen.
-        let measure = app.buttons["Measure From Here"]
-        for _ in 0..<3 {
-            filmPress(at: CGVector(dx: 0.2, dy: 0.52))
-            if measure.waitForExistence(timeout: 3) { break }
-        }
-        XCTAssertTrue(measure.exists, "No point menu: \(app.debugDescription)")
-        settle(measure)
-        filmTap(measure)
-        hold(1.5)
-        filmTap(at: CGVector(dx: 0.8, dy: 0.47))
-        hold(2)
-        let profile = app.buttons["measure.profile"]
-        XCTAssertTrue(profile.waitForExistence(timeout: 5), app.debugDescription)
-        waitUntil("isEnabled == true", profile, timeout: 5, "Profile stays disabled after two points")
-        filmTap(profile)
-        XCTAssertTrue(app.otherElements["profile.chart"].waitForExistence(timeout: 40), app.debugDescription)
-        hold(5)
     }
 
     // MARK: - v2 map-feature takes
@@ -578,7 +344,7 @@ final class FilmCaptureTests: XCTestCase {
         hold(1)
         if button("Finish anyway").waitForExistence(timeout: 2) {
             // four points 4 km apart cover a small part of the sheet, so it asks about the spread
-            // (as in ios-paper). a poor-fit warning would be a bad take though
+            // a poor-fit warning would be a bad take though
             let warning = app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
             print("film: finish asked: \(warning)")
             XCTAssertFalse(warning.localizedCaseInsensitiveContains("poor"), "Finish warned about the fit: \(warning)")
@@ -1211,7 +977,6 @@ final class FilmCaptureTests: XCTestCase {
         return base.appendingPathComponent(relative).path
     }
 
-    private func geoPDF() throws -> String { try setting("FILM_GEOPDF", default: "fixtures/USGS_SF_North.pdf") }
 
     /// FILM_PAPER_POINTS: "x,y,MGRS;x,y,MGRS;x,y,MGRS;x,y,MGRS" (raw page coordinates).
     private func paperPoints() throws -> [(page: String, mgrs: String)] {

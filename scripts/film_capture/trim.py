@@ -10,7 +10,8 @@ A recording's start is its startWall plus shots.json "startLag" (default 0): how
 recorder's first frame really was. Taps and alignWith both use that start.
 
 --only CLIP ... re-cuts just those clips and keeps every other entry of the existing manifest.json as it is
-(handy when one new take lands and the other clips' raw takes, or their manifest commits, shouldn't move).
+(handy when one new take lands and the other clips' raw takes, or their manifest entries, shouldn't move).
+The manifest keeps no git commit: a hash taken at trim time can name a commit that gets amended away, and nothing read it.
 """
 import argparse
 from datetime import datetime, timezone
@@ -113,7 +114,7 @@ def ffmpeg_filter(segments, input_index, width=1080, xfade_frames=XFADE_FRAMES):
 
 def input_args(path):
     # simctl recordings can carry junk dts plus the odd duplicate pts. One dup is enough for ffmpeg's
-    # decoder to give up on pts and time frames by dts instead, which put ios-team ~16 s off its
+    # decoder to give up on pts and time frames by dts instead, which put ios-v2-team ~16 s off its
     # taps and marks. Dropping dts on the way in keeps every frame on its real pts.
     return ["-fflags", "+igndts", "-i", str(path)]
 
@@ -195,14 +196,6 @@ def _storyboard_ids(paths):
     return ids
 
 
-def _git_commit():
-    try:
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
-                              check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
-
 def _probe_size(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height", "-of", "csv=p=0", str(path)],
@@ -243,7 +236,6 @@ def main(argv=None):
             sys.exit(f"--only keeps the other clips from {old}, which doesn't exist: run without --only first")
         existing = json.loads(old.read_text())["clips"]
     out.mkdir(parents=True, exist_ok=True)
-    commit = _git_commit()
     meta, taps_by_rec = {}, {}
 
     def load(rec):
@@ -313,7 +305,7 @@ def main(argv=None):
             "cuts": [round(t, 3) for t in cut_times(segs)], "taps": taps,
             "source": {"recordedAt": datetime.fromtimestamp(meta[rec]["startWall"], timezone.utc)
                        .strftime("%Y-%m-%dT%H:%M:%SZ"),
-                       "appVersion": args.app_version, "commit": commit}}
+                       "appVersion": args.app_version}}
         print(f"{cid}: {manifest['clips'][cid]['duration']}s, {len(taps)} taps")
     if args.only:
         manifest["clips"] = merge_manifest(existing, manifest["clips"], ordered)

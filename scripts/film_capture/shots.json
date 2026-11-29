@@ -1,119 +1,8 @@
 {
   "recordings": {
-    "android-signal": {
-      "device": "android",
-      "test": "filmSignal",
-      "airplaneAt": 20.0,
-      "startLag": 0.6,
-      "tapOffset": 0.0
-    },
-    "ios-offline": {
-      "device": "ios",
-      "test": "testFilmOffline",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0
-    },
-    "ios-satellite-pan": {
-      "device": "ios",
-      "test": "testFilmSatellitePan",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.752,
-        -122.447
-      ]
-    },
-    "ios-paper": {
-      "device": "ios",
-      "test": "testFilmPaper",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0
-    },
-    "ios-symbols": {
-      "device": "ios",
-      "test": "testFilmSymbols",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.787,
-        -122.446
-      ]
-    },
-    "ios-rescue": {
-      "device": "ios",
-      "test": "testFilmRescue",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.787,
-        -122.446
-      ]
-    },
-    "ios-night": {
-      "device": "ios",
-      "test": "testFilmNight",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.787,
-        -122.446
-      ]
-    },
-    "ios-team": {
-      "device": "ios",
-      "test": "testFilmTeamIOS",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.775,
-        -122.446
-      ]
-    },
-    "android-team": {
-      "device": "android",
-      "test": "filmTeamAndroid",
-      "airplaneAt": 0.0,
-      "startLag": 0.6,
-      "tapOffset": 0.0,
-      "location": [
-        37.774,
-        -122.445
-      ]
-    },
-    "ios-account": {
-      "device": "ios",
-      "test": "testFilmAccount",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.775,
-        -122.446
-      ]
-    },
-    "ios-room-arrivals": {
-      "device": "ios",
-      "test": "testFilmRoomArrivals",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.775,
-        -122.446
-      ]
-    },
-    "ios-sight": {
-      "device": "ios",
-      "test": "testFilmSight",
-      "airplaneAt": 0.0,
-      "tapOffset": 0.0,
-      "location": [
-        37.752,
-        -122.447
-      ]
-    },
     "ios-v2-symbols": {
       "device": "ios",
       "test": "testFilmV2Symbols",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.787,
@@ -123,7 +12,6 @@
     "ios-v2-readout": {
       "device": "ios",
       "test": "testFilmV2Readout",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7505,
@@ -133,7 +21,6 @@
     "ios-v2-track": {
       "device": "ios",
       "test": "testFilmV2Track",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7889,
@@ -165,7 +52,6 @@
     "ios-v2-heatmap": {
       "device": "ios",
       "test": "testFilmV2Heatmap",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7515,
@@ -175,7 +61,6 @@
     "ios-v2-sight": {
       "device": "ios",
       "test": "testFilmV2Sight",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7515,
@@ -185,7 +70,6 @@
     "ios-v2-rings": {
       "device": "ios",
       "test": "testFilmV2Rings",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7745,
@@ -195,7 +79,6 @@
     "ios-v2-drawings": {
       "device": "ios",
       "test": "testFilmV2Drawings",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.787,
@@ -205,19 +88,16 @@
     "ios-v2-paper": {
       "device": "ios",
       "test": "testFilmV2Paper",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0
     },
     "ios-v2-geopdf": {
       "device": "ios",
       "test": "testFilmV2GeoPdf",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0
     },
     "ios-v2-room": {
       "device": "ios",
       "test": "testFilmV2Room",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7765,
@@ -227,7 +107,6 @@
     "ios-v2-team": {
       "device": "ios",
       "test": "testFilmV2TeamIOS",
-      "airplaneAt": 0.0,
       "tapOffset": 0.0,
       "location": [
         37.7765,
@@ -255,7 +134,6 @@
     "android-v2-team": {
       "device": "android",
       "test": "filmTeamV2Android",
-      "airplaneAt": 0.0,
       "startLag": 0.6,
       "screenrecordLimit": 420,
       "tapOffset": 0.0,
