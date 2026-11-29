@@ -214,6 +214,9 @@
   .feature-video video{display:block;width:100%;height:auto;max-height:78vh;object-fit:contain}
   /* phones get the 4:5 film from first paint, so the box doesn't jump when metadata lands */
   @media(max-width:700px){#film video{aspect-ratio:4/5}}
+  /* the full demo sits under the teaser, loads nothing until someone hits play */
+  .demo-head{margin:48px 0 0;font-size:22px;font-weight:600}
+  .demo-head + .feature-video{margin-top:16px}
 
   /* ---- screens rail ---- */
   .rail{margin-top:40px;display:flex;gap:18px;overflow-x:auto;overflow-y:hidden;
@@ -396,12 +399,23 @@
   <div class="wrap rv">
     <figure class="feature-video">
       <video autoplay muted loop playsinline controls preload="metadata"
-             width="1920" height="1080" poster="assets/video/film-wide-poster.jpg"
-             aria-label="TacMap film, no sound needed. Lose signal. Keep the map. Your field map. Ready offline. Bring any paper map. Plan in real symbols. Search and rescue markers too. Red light after dark. One map for the whole team. No account. No server to set up. See what you can see. Offline field maps. Pay once.">
-        <source media="(max-width: 700px)" src="assets/video/film-tall.webm" type="video/webm">
-        <source media="(max-width: 700px)" src="assets/video/film-tall.mp4" type="video/mp4">
-        <source src="assets/video/film-wide.webm" type="video/webm">
-        <source src="assets/video/film-wide.mp4" type="video/mp4">
+             width="1920" height="1080" poster="assets/video/teaser-wide-poster.jpg"
+             aria-label="TacMap teaser, no sound needed. NATO APP-6 Symbology. Unit Sync · Shared Locations. End-to-End Encryption. Terrain Heat-map. Elevation Profile. PDF Calibration. Offline field maps. Pay once.">
+        <source media="(max-width: 700px)" src="assets/video/teaser-tall.webm" type="video/webm">
+        <source media="(max-width: 700px)" src="assets/video/teaser-tall.mp4" type="video/mp4">
+        <source src="assets/video/teaser-wide.webm" type="video/webm">
+        <source src="assets/video/teaser-wide.mp4" type="video/mp4">
+      </video>
+    </figure>
+    <h3 class="demo-head">Watch the full demo (2:04)</h3>
+    <figure class="feature-video">
+      <video controls playsinline preload="none"
+             width="1920" height="1080" poster="assets/video/demo-wide-poster.jpg"
+             aria-label="TacMap full demo, no sound needed. NATO APP-6 Symbology. Unit Sync · Team Rooms. Unit Sync · Shared Locations. Unit Sync · Symbol Sharing. End-to-End Encryption. Coordinate Formats. Track Recording. Terrain Heat-map. Elevation Profile. Range Rings. Drawings. PDF Calibration. GeoPDF Import. Offline field maps. Pay once.">
+        <source media="(max-width: 700px)" src="assets/video/demo-tall.webm" type="video/webm">
+        <source media="(max-width: 700px)" src="assets/video/demo-tall.mp4" type="video/mp4">
+        <source src="assets/video/demo-wide.webm" type="video/webm">
+        <source src="assets/video/demo-wide.mp4" type="video/mp4">
       </video>
     </figure>
   </div>
