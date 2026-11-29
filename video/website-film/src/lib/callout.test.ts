@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {CALLOUT_FRAMES, MAX_CALLOUT_SCALE, MIN_CALLOUT_SCALE, calloutBox, calloutStyle} from './callout';
+import {CALLOUT_FRAMES, MAX_CALLOUT_SCALE, MIN_CALLOUT_SCALE, WIDE_TEAM_SIDE_MIN, calloutBox, calloutStyle, maxScaleFor} from './callout';
 import {layoutFor, phoneBoxFor, teamLayoutFor, type Box, type LayoutKind} from './layout';
 import {CROSSFADE_FRAMES, TEAM_EASE_FRAMES} from './motion';
 import type {Callout, Device, Storyboard} from './types';
@@ -22,6 +22,16 @@ const cropOnFrame = (kind: LayoutKind, rect: Rect, device: Device, team: boolean
   const {screen} = phoneBoxFor(kind, sizeOf(device), team, device);
   return {x: screen.x + rect[0] * screen.width, y: screen.y + rect[1] * screen.height,
     width: rect[2] * screen.width, height: rect[3] * screen.height};
+};
+
+/** What the wide team side column alone would give, worked out here from the layout, not from callout.ts. */
+const sideColumnScale = (rect: Rect, device: Device): number => {
+  const {phone, screen} = phoneBoxFor('wide', sizeOf(device), true, device);
+  const L = layoutFor('wide');
+  const T = teamLayoutFor('wide');
+  const w = device === 'ios' ? phone.x - 40 - 48 : L.width - 48 - (phone.x + phone.width + 40);
+  const h = T.caption.y - 0.6 * T.caption.fontSize - 24 - 48;
+  return Math.min(maxScaleFor(screen.width, sizeOf(device)[0]), w / (rect[2] * screen.width), h / (rect[3] * screen.height));
 };
 
 // The sort of things that get called out: the top readout, the format chip, the encryption line,
@@ -91,15 +101,23 @@ describe('calloutBox', () => {
     expect(b.y + b.height).toBeLessThanOrEqual(height - SLACK);
   });
 
-  test.each(CASES.map(c => [label(c), c] as const))('%s: magnifies, but never past 2.5x', (_, {kind, rect, team, device}) => {
+  test.each(CASES.map(c => [label(c), c] as const))('%s: magnifies, but never past 2.5x or the source pixels', (_, {kind, rect, team, device}) => {
     expect(MAX_CALLOUT_SCALE).toBe(2.5);
     expect(MIN_CALLOUT_SCALE).toBe(1.1);
     const b = calloutBox(kind, rect, sizeOf(device), team, device);
     const crop = cropOnFrame(kind, rect, device, team);
+    const {screen} = phoneBoxFor(kind, sizeOf(device), team, device);
     // scale really is card size over the crop's size on the phone
     expect(b.width / crop.width).toBeCloseTo(b.scale, 6);
     expect(b.scale).toBeGreaterThanOrEqual(1.1);
-    expect(b.scale).toBeLessThanOrEqual(2.5 + 1e-9);
+    // past 2.5x only in wide team, and then never past the clip's own pixels
+    const cap = kind === 'wide' && team ? Math.max(2.5, sizeOf(device)[0] / screen.width) : 2.5;
+    expect(b.scale).toBeLessThanOrEqual(cap + 1e-9);
+  });
+
+  test('the cap only goes past 2.5x where the phone is drawn under 1:1 / 2.5 of the clip', () => {
+    expect(maxScaleFor(444, 1080)).toBe(2.5);  // wide lone phone: 2.5x is already past the source pixels
+    expect(maxScaleFor(386, 1080)).toBeCloseTo(1080 / 386, 9);  // wide team phone: room for 1:1
   });
 
   test.each(CASES.map(c => [label(c), c] as const))('%s: never covers the cropped bit on the phone', (_, {kind, rect, team, device}) => {
@@ -108,11 +126,20 @@ describe('calloutBox', () => {
   });
 
   test.each(CASES.filter(c => c.kind === 'wide').map(c => [label(c), c] as const))(
-    '%s: wide never overlaps a phone', (_, {rect, team, device}) => {
+    '%s: wide never overlaps the other phone, and only its own when the side column is too small', (_, {rect, team, device}) => {
       const b = calloutBox('wide', rect, sizeOf(device), team, device);
-      const phones = team ? (['ios', 'android'] as const).map(d => phoneBoxFor('wide', sizeOf(d), true, d).phone)
-        : [phoneBoxFor('wide', IOS, false, 'ios').phone];
-      for (const p of phones) expect(overlaps(grow(b, SLACK), p)).toBe(false);
+      if (!team) {
+        expect(overlaps(grow(b, SLACK), phoneBoxFor('wide', IOS, false, 'ios').phone)).toBe(false);
+        return;
+      }
+      const own = phoneBoxFor('wide', sizeOf(device), true, device).phone;
+      const other = phoneBoxFor('wide', sizeOf(device === 'ios' ? 'android' : 'ios'), true, device === 'ios' ? 'android' : 'ios').phone;
+      expect(overlaps(grow(b, SLACK), other)).toBe(false);
+      if (overlaps(b, own)) {
+        // the side column couldn't do WIDE_TEAM_SIDE_MIN, and going over the phone got a bigger card
+        expect(sideColumnScale(rect, device)).toBeLessThan(WIDE_TEAM_SIDE_MIN);
+        expect(b.scale).toBeGreaterThan(sideColumnScale(rect, device));
+      }
     });
 
   test.each(CASES.map(c => [label(c), c] as const))('%s: stays clear of the caption', (_, {kind, rect, team, device}) => {
@@ -133,12 +160,22 @@ describe('calloutBox', () => {
     }
   });
 
-  test('wide team: the card sits on the outside of its own phone', () => {
+  test('wide team: the card sits on the outside of its own phone when that column gives 2x', () => {
     const W = layoutFor('wide').width;
-    for (const rect of RECTS) {
-      expect(calloutBox('wide', rect, IOS, true, 'ios').x + 1).toBeLessThan(W / 2);
-      expect(calloutBox('wide', rect, ANDROID, true, 'android').x).toBeGreaterThan(W / 2);
+    for (const rect of RECTS) for (const device of ['ios', 'android'] as const) {
+      const b = calloutBox('wide', rect, sizeOf(device), true, device);
+      const own = phoneBoxFor('wide', sizeOf(device), true, device).phone;
+      // either way it stays on its own phone's half
+      if (device === 'ios') expect(b.x + b.width).toBeLessThanOrEqual(W / 2 + 1e-9);
+      else expect(b.x).toBeGreaterThanOrEqual(W / 2 - 1e-9);
+      if (sideColumnScale(rect, device) >= WIDE_TEAM_SIDE_MIN) expect(overlaps(b, own)).toBe(false);
     }
+  });
+
+  test('wide team: a whole-width sentence goes over its own phone and comes out at least 2x', () => {
+    const rect: Rect = [0.07, 0.775, 0.84, 0.06];
+    expect(sideColumnScale(rect, 'ios')).toBeLessThan(1.5);
+    expect(calloutBox('wide', rect, IOS, true, 'ios').scale).toBeGreaterThanOrEqual(2);
   });
 
   test('tall: centred under a lone phone, over its own phone in a team shot, at most the caption width', () => {
@@ -217,6 +254,18 @@ describe('storyboard callouts', () => {
   const boards = [fullJson, teaserJson] as unknown as Storyboard[];
   test('every callout lies inside its shot, one at a time, on screen, with room for its card', () => {
     for (const sb of boards) expect(calloutProblems(sb), sb.id).toEqual([]);
+  });
+
+  test('the full cut\'s encryption statement reads at 28 px or more in wide', () => {
+    const shot = (fullJson as unknown as Storyboard).shots.find(s => s.id === 'encryption')!;
+    const c = shot.callouts.find(k => k.rect[1] > 0.7)!;
+    const size: [number, number] = [1080, 2346];  // the real encryption-ios clip
+    const b = calloutBox('wide', c.rect, size, true, 'ios');
+    const {screen} = phoneBoxFor('wide', size, true, 'ios');
+    // a line of the statement is 28 clip px from ascender to descender (measured off the clip)
+    const linePx = 28 * b.scale * screen.width / size[0];
+    expect(b.scale).toBeGreaterThanOrEqual(2.6);
+    expect(linePx).toBeGreaterThanOrEqual(27.5);
   });
 
   test('the check does catch bad callouts', () => {

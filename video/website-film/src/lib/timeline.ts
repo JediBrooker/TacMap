@@ -65,6 +65,12 @@ export function buildTimeline(sb: Storyboard, manifest: ClipManifest, captions: 
     throw new TimelineError(`film "${sb.id}" is ${totalSeconds.toFixed(1)} s; must be ${minSeconds}–${maxSeconds} s`);
   }
 
+  // a bad fade would mute the cut without a word (musicVolume clamps), so refuse it here instead
+  const fade = sb.music?.fadeOutSeconds;
+  if (fade !== undefined && !(Number.isFinite(fade) && fade > 0 && fade <= totalSeconds)) {
+    throw new TimelineError(`film "${sb.id}" music.fadeOutSeconds is ${fade}; must be more than 0 and at most ${totalSeconds.toFixed(1)} s`);
+  }
+
   const poster = shots.find(s => s.id === sb.posterShot);
   if (!poster) throw new TimelineError(`unknown poster shot "${sb.posterShot}"`);
   const posterFrame = poster.from + Math.floor(poster.durationInFrames / 2);

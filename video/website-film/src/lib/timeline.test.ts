@@ -78,6 +78,21 @@ describe('buildTimeline', () => {
 const withClipStart = (board: Storyboard, shot: string, clipStart: number): Storyboard =>
   ({...board, shots: board.shots.map(s => (s.id === shot ? {...s, clipStart} : s))});
 
+describe('music fade-out', () => {
+  const withFade = (fadeOutSeconds: number): Storyboard => ({...sb, music: {...sb.music!, fadeOutSeconds}});
+  test('the full cut fades over 4 s and builds', () => {
+    expect(sb.music?.fadeOutSeconds).toBe(4);
+    expect(() => buildTimeline(withFade(124.5), manifest10s, en)).not.toThrow();
+  });
+  test('a fade that would mute or overrun the cut is refused', () => {
+    expect(() => buildTimeline(withFade(-1), manifest10s, en))
+      .toThrow('film "full" music.fadeOutSeconds is -1; must be more than 0 and at most 124.5 s');
+    expect(() => buildTimeline(withFade(0), manifest10s, en)).toThrow('music.fadeOutSeconds is 0');
+    expect(() => buildTimeline(withFade(125), manifest10s, en)).toThrow('music.fadeOutSeconds is 125');
+    expect(() => buildTimeline(withFade(Number.NaN), manifest10s, en)).toThrow('music.fadeOutSeconds is NaN');
+  });
+});
+
 describe('clipStart', () => {
   test('defaults to 0 and comes through in frames', () => {
     const t = buildTimeline(sb, manifest10s, en);

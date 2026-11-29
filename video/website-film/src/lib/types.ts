@@ -17,7 +17,7 @@ export interface Callout { at: number; hold: number; rect: [number, number, numb
 export interface ShotSpec {
   id: string; kind: 'phone' | 'team' | 'end'; beats: number; clips: string[]; callouts: Callout[]; clipStart?: number;
 }
-/** `fadeOutSeconds`: how long the music takes to fade to nothing at the end (default 1.5 s). */
+/** `fadeOutSeconds`: how long the music takes to fade to nothing at the end (default 1.5 s; > 0 and no longer than the cut). */
 export interface Music { file: string; licence: string; offsetSeconds: number; fadeOutSeconds?: number }
 export interface Storyboard { id: 'full' | 'teaser'; durationRange: [number, number]; fps: 30; bpm: number; posterShot: string; music: Music | null; shots: ShotSpec[] }
 export type Captions = Record<string, string>;

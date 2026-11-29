@@ -46,7 +46,8 @@ const Soundtrack: React.FC<{cut: Cut}> = ({cut}) => {
   const {fps, durationInFrames} = useVideoConfig();
   const music = ((cut === 'full' ? fullBoard : teaserBoard) as Storyboard).music;
   if (!music) return null;
-  const outFrames = music.fadeOutSeconds ? Math.round(music.fadeOutSeconds * fps) : undefined;
+  // buildTimeline has already refused a fade that isn't > 0 and within the cut
+  const outFrames = music.fadeOutSeconds === undefined ? undefined : Math.round(music.fadeOutSeconds * fps);
   return (
     <Audio
       src={staticFile(music.file)}
