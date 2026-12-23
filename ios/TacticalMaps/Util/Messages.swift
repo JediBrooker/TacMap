@@ -393,6 +393,129 @@ enum Messages {
     static func featureTrackRecording() -> String {
         L10n.message("id.feature_track_recording", fallback: "Track recording")
     }
+    static func fieldActive() -> String {
+        L10n.message("id.field_active", fallback: "Recording")
+    }
+    static func fieldAddMap() -> String {
+        L10n.message("id.field_add_map", fallback: "Add offline map")
+    }
+    static func fieldArchiveWarning() -> String {
+        L10n.message("id.field_archive_warning", fallback: "Some saved tracks could not be opened. Their files have been kept.")
+    }
+    static func fieldBackground() -> String {
+        L10n.message("id.field_background", fallback: "Background location sharing")
+    }
+    static func fieldBasemaps() -> String {
+        L10n.message("id.field_basemaps", fallback: "Online maps")
+    }
+    static func fieldBearing(_ angle: String) -> String {
+        L10n.message("id.field_bearing", fallback: "Grid-magnetic angle, %1$@. Tap to change units.", angle)
+    }
+    static func fieldCheckTrack() -> String {
+        L10n.message("id.field_check_track", fallback: "Check the saved recording")
+    }
+    static func fieldClosePrompt() -> String {
+        L10n.message("id.field_close_prompt", fallback: "Dismiss map suggestion")
+    }
+    static func fieldDistance() -> String {
+        L10n.message("id.field_distance", fallback: "Distance")
+    }
+    static func fieldDropPin() -> String {
+        L10n.message("id.field_drop_pin", fallback: "Drop pin at displayed coordinate")
+    }
+    static func fieldDuration() -> String {
+        L10n.message("id.field_duration", fallback: "Duration")
+    }
+    static func fieldExportBusy() -> String {
+        L10n.message("id.field_export_busy", fallback: "Preparing export…")
+    }
+    static func fieldFix() -> String {
+        L10n.message("id.field_fix", fallback: "Last GPS fix")
+    }
+    static func fieldFixDetail(_ seconds: String, _ metres: String) -> String {
+        L10n.message("id.field_fix_detail", fallback: "%1$@ s ago · ±%2$@ m", seconds, metres)
+    }
+    static func fieldFixStale(_ seconds: String, _ metres: String) -> String {
+        L10n.message("id.field_fix_stale", fallback: "Last fix is stale · %1$@ s ago · ±%2$@ m", seconds, metres)
+    }
+    static func fieldLookups() -> String {
+        L10n.message("id.field_lookups", fallback: "Online lookups")
+    }
+    static func fieldMap() -> String {
+        L10n.message("id.field_map", fallback: "Map coverage")
+    }
+    static func fieldMapInside() -> String {
+        L10n.message("id.field_map_inside", fallback: "Crosshair inside map bounds")
+    }
+    static func fieldMapLoading() -> String {
+        L10n.message("id.field_map_loading", fallback: "Opening map…")
+    }
+    static func fieldMapNone() -> String {
+        L10n.message("id.field_map_none", fallback: "No offline map selected")
+    }
+    static func fieldMapNote() -> String {
+        L10n.message("id.field_map_note", fallback: "Pan to your destination before checking. A map can have gaps inside its bounds.")
+    }
+    static func fieldMapOutside() -> String {
+        L10n.message("id.field_map_outside", fallback: "Crosshair outside map bounds")
+    }
+    static func fieldMapSettings() -> String {
+        L10n.message("id.field_map_settings", fallback: "Online map settings")
+    }
+    static func fieldMapUnknown() -> String {
+        L10n.message("id.field_map_unknown", fallback: "Coverage unknown")
+    }
+    static func fieldNetwork() -> String {
+        L10n.message("id.field_network", fallback: "Online services")
+    }
+    static func fieldNoFix() -> String {
+        L10n.message("id.field_no_fix", fallback: "No usable location fix")
+    }
+    static func fieldNoPending() -> String {
+        L10n.message("id.field_no_pending", fallback: "No recording needs attention")
+    }
+    static func fieldNoTracks() -> String {
+        L10n.message("id.field_no_tracks", fallback: "No saved tracks yet.")
+    }
+    static func fieldOff() -> String {
+        L10n.message("id.field_off", fallback: "Off")
+    }
+    static func fieldOn() -> String {
+        L10n.message("id.field_on", fallback: "On")
+    }
+    static func fieldReadiness() -> String {
+        L10n.message("id.field_readiness", fallback: "Offline readiness")
+    }
+    static func fieldRecovered() -> String {
+        L10n.message("id.field_recovered", fallback: "Recovered")
+    }
+    static func fieldSaved() -> String {
+        L10n.message("id.field_saved", fallback: "Saved")
+    }
+    static func fieldSaving() -> String {
+        L10n.message("id.field_saving", fallback: "Saving track…")
+    }
+    static func fieldSpace() -> String {
+        L10n.message("id.field_space", fallback: "Free storage")
+    }
+    static func fieldSyncActive() -> String {
+        L10n.message("id.field_sync_active", fallback: "Connected")
+    }
+    static func fieldSyncIdle() -> String {
+        L10n.message("id.field_sync_idle", fallback: "No room joined")
+    }
+    static func fieldSyncSharing() -> String {
+        L10n.message("id.field_sync_sharing", fallback: "Unit Sync location sharing")
+    }
+    static func fieldSyncWaiting() -> String {
+        L10n.message("id.field_sync_waiting", fallback: "Reconnecting or waiting")
+    }
+    static func fieldTracks() -> String {
+        L10n.message("id.field_tracks", fallback: "Saved Tracks")
+    }
+    static func fieldUnknown() -> String {
+        L10n.message("id.field_unknown", fallback: "Unavailable")
+    }
     static func graphicsUnlockToEdit() -> String {
         L10n.message("id.graphics_unlock_to_edit", fallback: "Unlock graphics to make changes.")
     }

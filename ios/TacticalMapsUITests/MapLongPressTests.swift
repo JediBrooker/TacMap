@@ -26,8 +26,10 @@ final class MapLongPressTests: XCTestCase {
     func testGraphicsLockBlocksHeaderPinUntilUnlocked() {
         let app = launchOnMap()
         let add = app.buttons["Add symbol at crosshair"]
-        let header = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " coordinate ")).firstMatch
+        let header = app.buttons["header.coordinate"]
         XCTAssertTrue(header.waitForExistence(timeout: 5))
+        XCTAssertTrue(header.label.contains(" coordinate "))
+        XCTAssertGreaterThanOrEqual(header.frame.height, 44)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         app.buttons["Lock graphics in place"].tap()
         let unlock = app.buttons["Graphics locked — tap to unlock"]
@@ -46,6 +48,46 @@ final class MapLongPressTests: XCTestCase {
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         if undo.exists { undo.tap() }
+    }
+
+    func testOfflinePreparationAndIndependentHeaderButtons() {
+        let app = launchOnMap()
+        let add = app.buttons["map.addOffline"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        let format = app.buttons["header.formatChip"]
+        let compass = app.buttons["header.bearing"]
+        for button in [format, compass, add] {
+            XCTAssertTrue(button.isHittable)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        }
+        let original = format.label
+        let bearing = compass.label
+        format.tap()
+        XCTAssertNotEqual(format.label, original)
+        XCTAssertEqual(compass.label, bearing)
+        compass.tap()
+        XCTAssertNotEqual(compass.label, bearing)
+        compass.tap()
+        format.tap()
+        format.tap()
+        XCTAssertEqual(format.label, original)
+        app.buttons["map.dismissOffline"].tap()
+        XCTAssertFalse(add.exists)
+        app.buttons["map.menu"].tap()
+        app.buttons["menu.readiness"].tap()
+        XCTAssertTrue(app.buttons["readiness.maps"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["readiness.tracks"].waitForExistence(timeout: 5))
+        app.buttons["readiness.tracks"].tap()
+        XCTAssertTrue(app.navigationBars["Saved Tracks"].waitForExistence(timeout: 6))
+    }
+
+    func testAddOfflineMapOpensPickerDirectly() {
+        let app = launchOnMap()
+        app.buttons["map.addOffline"].tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30))
+        cancel.tap()
     }
 
     private func launchOnMap() -> XCUIApplication {

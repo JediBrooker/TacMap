@@ -20936,5 +20936,480 @@
       }
     ],
     "deferred": true
+  },
+  "field_add_map": {
+    "en": "Add offline map",
+    "de": "Offlinekarte hinzufügen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldAddMap",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_settings": {
+    "en": "Online map settings",
+    "de": "Onlinekarten einstellen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapSettings",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_close_prompt": {
+    "en": "Dismiss map suggestion",
+    "de": "Kartenhinweis ausblenden",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldClosePrompt",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_readiness": {
+    "en": "Offline readiness",
+    "de": "Offline-Check",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldReadiness",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map": {
+    "en": "Map coverage",
+    "de": "Kartenabdeckung",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMap",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_none": {
+    "en": "No offline map selected",
+    "de": "Keine Offlinekarte ausgewählt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapNone",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_unknown": {
+    "en": "Coverage unknown",
+    "de": "Abdeckung unbekannt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapUnknown",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_inside": {
+    "en": "Crosshair inside map bounds",
+    "de": "Fadenkreuz im Kartenbereich",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapInside",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_outside": {
+    "en": "Crosshair outside map bounds",
+    "de": "Fadenkreuz außerhalb des Kartenbereichs",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapOutside",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_note": {
+    "en": "Pan to your destination before checking. A map can have gaps inside its bounds.",
+    "de": "Bewege die Karte vor dem Prüfen zum Ziel. Innerhalb des Kartenbereichs kann es Lücken geben.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapNote",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_loading": {
+    "en": "Opening map…",
+    "de": "Karte wird geöffnet…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapLoading",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_fix": {
+    "en": "Last GPS fix",
+    "de": "Letzte GPS-Position",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFix",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_no_fix": {
+    "en": "No usable location fix",
+    "de": "Keine verwertbare Position",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoFix",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_fix_detail": {
+    "en": "{1} s ago · ±{2} m",
+    "de": "Vor {1} s · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixDetail",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are seconds, metres.",
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_fix_stale": {
+    "en": "Last fix is stale · {1} s ago · ±{2} m",
+    "de": "Position veraltet · vor {1} s · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStale",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are seconds, metres.",
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_space": {
+    "en": "Free storage",
+    "de": "Freier Speicher",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSpace",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_unknown": {
+    "en": "Unavailable",
+    "de": "Nicht verfügbar",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldUnknown",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_check_track": {
+    "en": "Check the saved recording",
+    "de": "Gespeicherte Aufzeichnung prüfen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldCheckTrack",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_no_pending": {
+    "en": "No recording needs attention",
+    "de": "Keine Aufzeichnung erfordert deine Aufmerksamkeit",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoPending",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_saving": {
+    "en": "Saving track…",
+    "de": "Track wird gespeichert…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSaving",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_network": {
+    "en": "Online services",
+    "de": "Online-Dienste",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNetwork",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_basemaps": {
+    "en": "Online maps",
+    "de": "Onlinekarten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBasemaps",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_lookups": {
+    "en": "Online lookups",
+    "de": "Onlineabfragen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldLookups",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_background": {
+    "en": "Background location sharing",
+    "de": "Standortfreigabe im Hintergrund",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBackground",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_on": {
+    "en": "On",
+    "de": "Ein",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldOn",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_off": {
+    "en": "Off",
+    "de": "Aus",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldOff",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_active": {
+    "en": "Connected",
+    "de": "Verbunden",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncActive",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_waiting": {
+    "en": "Reconnecting or waiting",
+    "de": "Verbindung wird hergestellt oder steht aus",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncWaiting",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_idle": {
+    "en": "No room joined",
+    "de": "Keinem Raum beigetreten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncIdle",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_sharing": {
+    "en": "Unit Sync location sharing",
+    "de": "Standortfreigabe über Einheiten-Sync",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncSharing",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_export_busy": {
+    "en": "Preparing export…",
+    "de": "Export wird vorbereitet…",
+    "platforms": [
+      "ios"
+    ],
+    "accessor": "fieldExportBusy",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_bearing": {
+    "en": "Grid-magnetic angle, {1}. Tap to change units.",
+    "de": "Gitter-Magnetisch-Winkel, {1}. Tippen zum Wechseln der Einheit.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBearing",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are angle.",
+    "parameters": [
+      {
+        "name": "angle",
+        "type": "string"
+      }
+    ]
+  },
+  "field_tracks": {
+    "en": "Saved Tracks",
+    "de": "Gespeicherte Tracks",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldTracks",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_active": {
+    "en": "Recording",
+    "de": "Aufzeichnung läuft",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldActive",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_saved": {
+    "en": "Saved",
+    "de": "Gespeichert",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSaved",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_recovered": {
+    "en": "Recovered",
+    "de": "Wiederhergestellt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldRecovered",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_duration": {
+    "en": "Duration",
+    "de": "Dauer",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldDuration",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_distance": {
+    "en": "Distance",
+    "de": "Entfernung",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldDistance",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_no_tracks": {
+    "en": "No saved tracks yet.",
+    "de": "Noch keine gespeicherten Tracks.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoTracks",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_archive_warning": {
+    "en": "Some saved tracks could not be opened. Their files have been kept.",
+    "de": "Einige gespeicherte Tracks konnten nicht geöffnet werden. Die Dateien bleiben erhalten.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldArchiveWarning",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_drop_pin": {
+    "en": "Drop pin at displayed coordinate",
+    "de": "Marker an angezeigter Koordinate setzen",
+    "platforms": [
+      "ios"
+    ],
+    "accessor": "fieldDropPin",
+    "legacy": false,
+    "context": "VoiceOver action for the map header coordinate."
   }
 }

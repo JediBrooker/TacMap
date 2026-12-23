@@ -14,6 +14,8 @@ struct HamburgerMenu: View {
     let trialDaysRemaining: Int
     let onUnlock:        () -> Void
     let onAddMap:        () -> Void
+    let onReadiness:     () -> Void
+    let onSavedTracks:  () -> Void
     let onSearch:        () -> Void
     let onWaypoints:     () -> Void
     let onDrawings:      () -> Void
@@ -81,6 +83,8 @@ struct HamburgerMenu: View {
                             .disabled(!importsEnabled)
                             .opacity(importsEnabled ? 1 : 0.4)
                             .accessibilityIdentifier("menu.addMap")
+                        row(Messages.fieldReadiness(), systemImage: "checklist") { close(onReadiness) }
+                            .accessibilityIdentifier("menu.readiness")
                         divider
                         row(L10n.text("Search…"),         systemImage: "magnifyingglass")     { close(onSearch) }
                         divider
@@ -99,6 +103,10 @@ struct HamburgerMenu: View {
                             systemImage: recordingMenuIcon,
                             locked: FeatureGate.trackRecordingRowLocked(state: recordingState, fullVersion: isFullVersion))
                             { close(onToggleTrackRecording) }
+                        row(Messages.fieldTracks(), systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
+                            close(onSavedTracks)
+                        }
+                        .accessibilityIdentifier("menu.savedTracks")
                         divider
                         row(L10n.text("TacMap Chat…"), systemImage: "bubble.left.and.bubble.right.fill", locked: locked) { close(onChat) }
                         row(L10n.text("Unit Sync…"), systemImage: "antenna.radiowaves.left.and.right", locked: locked) { close(onSync) }

@@ -250,6 +250,7 @@ internal fun MapScreen(
     val trackRecordingState by vm.trackRecorder.uiState.collectAsState()
     val isRecordingTrack = trackRecordingState.showsRec
     val trackPoints by vm.trackRecorder.points.collectAsState()
+    val savingTrack by vm.trackRecorder.savingTrack.collectAsState()
     val trackPersistMessage by vm.trackRecorder.persistError.collectAsState()
     val trackPersistError = trackPersistMessage?.text
     val mapSource by vm.mapSource.collectAsState()
@@ -364,7 +365,10 @@ internal fun MapScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showLayersSheet by remember { mutableStateOf(false) }
     var showImportExportSheet by remember { mutableStateOf(false) }
-    var exportPreview by remember { mutableStateOf<ExportPreviewKind?>(null) }
+    var showGeoJsonPreview by remember { mutableStateOf(false) }
+    var showReadiness by remember { mutableStateOf(false) }
+    var showSavedTracks by remember { mutableStateOf(false) }
+    var offlinePromptDismissed by rememberSaveable { mutableStateOf(false) }
     var showOpsecSettings by remember { mutableStateOf(false) }
     var showDiscardTrackConfirmation by remember { mutableStateOf(false) }
     var hamburgerOpen by remember { mutableStateOf(false) }
@@ -508,7 +512,8 @@ internal fun MapScreen(
     val reviewPrompt = remember(context) { com.tacmap.app.ReviewPromptCoordinator.from(context) }
     val reviewEligible by reviewPrompt.eligible.collectAsState()
     val reviewMomentIsQuiet = !showWaypointSheet && !showDrawingSheet && !showSearchDialog &&
-        !showAboutDialog && !showLayersSheet && !showImportExportSheet && exportPreview == null &&
+        !showAboutDialog && !showLayersSheet && !showImportExportSheet && !showGeoJsonPreview &&
+        !showReadiness && !showSavedTracks &&
         !showOpsecSettings && !showDiscardTrackConfirmation && !hamburgerOpen && !quickAddMenuOpen &&
         quickAddTarget == null && mapPressPoint == null && profilePath == null && !showTips &&
         pointSunMoon == null && pointRingsCentre == null && weatherTarget == null && !showAppLockSetup &&
@@ -1290,6 +1295,24 @@ internal fun MapScreen(
         )
     }
 
+    fun useLocation() {
+        when (liveLocationControl.action) {
+            LiveMapLocationAction.RequestPermission -> onRequestLiveMapLocation()
+            LiveMapLocationAction.CentreOnLocation -> when {
+                !vm.locationService.isGpsEnabled() ->
+                    onOpenTrackRecordingSettings?.invoke(TrackRecordingSettingsTarget.LocationServices)
+                lastLocation == null -> vm.locationService.start()
+                else -> vm.centreOnUser()
+            }
+            LiveMapLocationAction.OpenSettings -> onOpenLiveMapLocationSettings()
+        }
+    }
+
+    val importsAllowed = importProgress == null && importJob == null && pendingDocumentImport == null
+    fun addMap() {
+        if (importsAllowed) onRequestDocumentImport(DocumentImportKind.MAP)
+    }
+
     Box(Modifier.fillMaxSize()) {
         CustomMapScreen(
                 modifier = Modifier.fillMaxSize(),
@@ -1502,15 +1525,10 @@ internal fun MapScreen(
         // Crosshair now renders inside CustomMapScreen (under the user-location
         // dot) so the dot isn't swallowed when the map follows the user.
 
-        // MGRS header - anchored to top edge, offset by status-bar inset
-        // so dynamic island / hole-punch doesn't cover it. The online-tiles
-        // warning stacks above it in the same column, otherwise the header
-        // (drawn after the map) would sit on top of the banner and hide it.
-        androidx.compose.foundation.layout.Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .fillMaxWidth(),
+        // Place the tool rails after the measured header, including larger
+        // fonts, sync status, and recording controls. Do not cover the map target.
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
         MgrsHeader(
@@ -1565,19 +1583,12 @@ internal fun MapScreen(
                 }
             })
         )
-        // The online-tiles warning used to sit here under the header, but that's
-        // where the live-tracking record badge goes - they collided. It's paired
-        // with the Centre pill at the bottom now.
-        }
-
         if (onlineTilesActive && onlineTilesUnavailable && !calibrating) {
             Text(
                 L10n.text("Online basemap temporarily unavailable"),
                 color = Color.White,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 82.dp)
+                    .padding(top = 4.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color.Black.copy(alpha = 0.82f))
                     .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -1596,22 +1607,12 @@ internal fun MapScreen(
                     RecordingPillAction.DISMISS -> { { vm.trackRecorder.dismissRecordingMessage() } }
                     RecordingPillAction.NONE -> null
                 },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 104.dp)
+                modifier = Modifier.padding(top = 6.dp)
             )
         }
 
-        // hamburger (left) + compass (right), pinned below the MGRS header with
-        // a small gap. 100dp used to clip the header's bottom edge; the card is
-        // taller than that, so sit them a bit lower.
         Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(top = 116.dp, start = 12.dp, end = 12.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.padding(top = 8.dp, start = 12.dp, end = 12.dp).fillMaxWidth(),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1663,10 +1664,18 @@ internal fun MapScreen(
                         HorizontalDivider()
                     }
                     // the one thing a first-timer is after, so it goes above everything
-                    AddMapMenuItem(enabled = importProgress == null && importJob == null) {
+                    AddMapMenuItem(enabled = importsAllowed) {
                         hamburgerOpen = false
-                        onRequestDocumentImport(DocumentImportKind.MAP)
+                        addMap()
                     }
+                    DropdownMenuItem(
+                        text = { Text(Messages.fieldReadiness()) },
+                        onClick = {
+                            hamburgerOpen = false
+                            showReadiness = true
+                        },
+                        leadingIcon = { Icon(Icons.Default.Map, contentDescription = null) }
+                    )
                     HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text(L10n.text("Search")) },
@@ -1742,7 +1751,7 @@ internal fun MapScreen(
                     DropdownMenuItem(
                         text = {
                             Text(
-                                when (trackRecordingState.phase) {
+                                if (savingTrack) Messages.fieldSaving() else when (trackRecordingState.phase) {
                                     TrackRecordingPhase.Recording ->
                                         L10n.text("Stop Track Recording (%1\$s pts)", trackPoints.size)
                                     TrackRecordingPhase.Starting -> L10n.text("Starting Track Recording…")
@@ -1752,7 +1761,7 @@ internal fun MapScreen(
                                 }
                             )
                         },
-                        enabled = trackRecordingState.phase != TrackRecordingPhase.Starting,
+                        enabled = !savingTrack && trackRecordingState.phase != TrackRecordingPhase.Starting,
                         onClick = {
                             hamburgerOpen = false
                             if (isRecordingTrack) {
@@ -1771,6 +1780,14 @@ internal fun MapScreen(
                         trailingIcon = if (!fullVersionState.value && !isRecordingTrack) {
                             { LockedRowIcon(L10n.text("Start Track Recording")) }
                         } else null,
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Messages.fieldTracks()) },
+                        onClick = {
+                            hamburgerOpen = false
+                            showSavedTracks = true
+                        },
+                        leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
                     )
                     HorizontalDivider()
                     GatedMenuItem(
@@ -1881,6 +1898,19 @@ internal fun MapScreen(
                 NightModeToggle(active = nightModeOn) { vm.opsec.setNightMode(!nightModeOn) }
             }
             }
+            if (!offlinePromptDismissed && !onlineBasemapsEnabled &&
+                mapSource is com.tacmap.calibration.OnlineRasterMapSourceAndroid &&
+                !showTips && !calibrating && !measureSession.isActive && activeDrawTool == null &&
+                draftGeometry == null && selectedDrawingId == null && importsAllowed &&
+                trackRecordingState.phase == TrackRecordingPhase.Idle
+            ) {
+                OfflineMapPrompt(
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    onAdd = ::addMap,
+                    onSettings = { showOpsecSettings = true },
+                    onDismiss = { offlinePromptDismissed = true },
+                )
+            }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.tourTarget(tourTargets, TourTarget.COMPASS)) {
                     MapCompassChip(
@@ -1936,6 +1966,7 @@ internal fun MapScreen(
                     )
                 }
             }
+        }
         }
 
         val ui = calibrationUi
@@ -2071,18 +2102,7 @@ internal fun MapScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CentrePill(
-                    onClick = {
-                        when (liveLocationControl.action) {
-                            LiveMapLocationAction.RequestPermission -> onRequestLiveMapLocation()
-                            LiveMapLocationAction.CentreOnLocation -> when {
-                                !vm.locationService.isGpsEnabled() ->
-                                    onOpenTrackRecordingSettings?.invoke(TrackRecordingSettingsTarget.LocationServices)
-                                lastLocation == null -> vm.locationService.start()
-                                else -> vm.centreOnUser()
-                            }
-                            LiveMapLocationAction.OpenSettings -> onOpenLiveMapLocationSettings()
-                        }
-                    },
+                    onClick = ::useLocation,
                     label = if (hasPreciseLocation && lastLocation == null) {
                         Messages.mapWaitingForFix()
                     } else if (hasPreciseLocation && importedMapLoaded) {
@@ -2356,6 +2376,48 @@ internal fun MapScreen(
 
     if (showAppLockSetup) {
         com.tacmap.app.AppLockSetupDialog(appLock = appLock, onDismiss = { showAppLockSetup = false })
+    }
+
+    if (showReadiness && !waypointDataLocked && !drawingDataLocked) {
+        val latest by vm.locationService.lastLocation.collectAsState()
+        val backgroundSharing by vm.opsec.backgroundUnitSyncLocation.collectAsState()
+        val coverage = remember(mapSource, headerCoordinate, importedMapVisible, pdfRenderStatus) {
+            OfflineCoverage.resolve(mapSource, headerCoordinate.first, headerCoordinate.second,
+                importedMapVisible, pdfRenderStatus)
+        }
+        OfflineReadinessSheet(
+            coverage = coverage,
+            mapName = mapSource.displayName,
+            fix = latest.takeIf { hasPreciseLocation },
+            recorder = vm.trackRecorder,
+            onlineMaps = onlineBasemapsEnabled,
+            onlineLookups = onlineLookupsEnabled,
+            sync = syncManager,
+            backgroundLocation = backgroundSharing,
+            onOpen = { target ->
+                showReadiness = false
+                when (target) {
+                    FieldDestination.AddMap -> addMap()
+                    FieldDestination.Layers -> showLayersSheet = true
+                    FieldDestination.Location -> useLocation()
+                    FieldDestination.Tracks -> showSavedTracks = true
+                    FieldDestination.Settings -> showOpsecSettings = true
+                    FieldDestination.Sync -> whenUnlocked(L10n.text("Unit Sync")) { showSyncDialog = true }
+                }
+            },
+            onDismiss = { showReadiness = false },
+        )
+    }
+    if (showSavedTracks && !waypointDataLocked && !drawingDataLocked) {
+        SavedTracksSheet(
+            recorder = vm.trackRecorder,
+            isFullVersion = fullVersionState.value,
+            onLockedExport = {
+                showSavedTracks = false
+                onUnlock(Messages.featureExport())
+            },
+            onDismiss = { showSavedTracks = false },
+        )
     }
 
     if (showOpsecSettings) {
@@ -2757,11 +2819,13 @@ internal fun MapScreen(
             },
             onExportGeoJson = {
                 showImportExportSheet = false
-                whenUnlocked(Messages.featureExport()) { exportPreview = ExportPreviewKind.GEOJSON }
+                whenUnlocked(Messages.featureExport()) { showGeoJsonPreview = true }
             },
             onExportGpx = {
                 showImportExportSheet = false
-                whenUnlocked(Messages.featureExport()) { exportPreview = ExportPreviewKind.GPX }
+                whenUnlocked(Messages.featureExport()) {
+                    showSavedTracks = true
+                }
             },
             onExportAllData = {
                 showImportExportSheet = false
@@ -2808,20 +2872,15 @@ internal fun MapScreen(
         )
     }
 
-    when (exportPreview) {
-        ExportPreviewKind.GEOJSON -> GeoJsonExportPreviewDialog(
+    if (showGeoJsonPreview) {
+        GeoJsonExportPreviewDialog(
             waypoints = waypoints,
             drawings = drawingDocument.features,
             layers = drawingDocument.layers,
             symbolsVisible = symbologyVisible,
             drawingsVisible = drawingsVisible,
-            onDismiss = { exportPreview = null },
+            onDismiss = { showGeoJsonPreview = false },
         )
-        ExportPreviewKind.GPX -> GpxExportPreviewDialog(
-            points = trackPoints,
-            onDismiss = { exportPreview = null },
-        )
-        null -> Unit
     }
 }
 

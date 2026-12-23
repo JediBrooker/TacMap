@@ -165,12 +165,14 @@ quadrangle (public domain) rendered live over the satellite. Run
   curvature and refraction, marks where the view is blocked and greys out dead
   ground. Heights come from Open-Meteo's Copernicus DEM, so it needs online
   lookups.
-- **Background route recording** stores each accepted fix in an encrypted track
-  log and exports the route separately as standard GPX. On iOS, a saved
-  recording blocks a new one until you discard it. Export GPX first if you
-  need a copy. If recovery fails, retry before confirming deletion.
-  **Export All Mission Objects** includes hidden layers and notes for waypoints,
-  symbols and drawings, regardless of the separate GeoJSON preview settings.
+- **Background route recording** saves accepted fixes to an encrypted local
+  log. Stop recording and start another outing to keep both tracks. Open
+  **☰ → Saved Tracks** to see the date, duration, distance, point count, and
+  recording or recovery status. Choose a track to export it as GPX or confirm
+  its removal. If recovery fails, retry before discarding anything. Treat
+  exported GPX files as sensitive, since they contain locations and times.
+- **Export All Mission Objects** includes hidden layers and notes for waypoints,
+  symbols, and drawings, regardless of the separate GeoJSON preview settings.
 
 ### Weather, sun & moon
 
@@ -184,6 +186,20 @@ quadrangle (public domain) rendered live over the satellite. Run
   calculated entirely on the device, work offline, and use the device's time
   zone. Checked against PyEphem: within 30 seconds for the sun and a few
   minutes for the moon.
+
+### Before going offline
+
+- On a blank map, tap **Add offline map** to pick a local file or **Online map
+  settings** to review network options. Dismiss the suggestion with the close
+  button. The map menu still offers **Add a map**.
+- Pan to your destination and open **☰ → Offline readiness** to check the
+  crosshair against the selected offline map’s bounds, see the age and accuracy
+  of the last GPS fix, review free space and recording status, and check online
+  map, lookup, and Unit Sync settings. Tap a row to open its controls. This
+  check uses local information. Maps can have gaps, so inspect the route and
+  zoom levels you need with the network off.
+- Tap the coordinate to copy it or hold it to drop a pin. The coordinate
+  format and grid-magnetic angle buttons change the format and units separately.
 
 ### GeoPDF basemap
 

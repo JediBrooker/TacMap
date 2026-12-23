@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.tacmap.models.TrackPoint
+import com.tacmap.models.TrackPointSnapshot
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -59,7 +60,10 @@ object TrackTrailGeometry {
      * size as [world]). Same maths as [MapCamera.screenPoint], just with the
      * centre, scale and sin/cos worked out once instead of per point.
      */
-    fun project(world: DoubleArray, camera: MapCamera, out: DoubleArray) {
+    fun project(
+        world: DoubleArray, camera: MapCamera, out: DoubleArray,
+        from: Int = 0, until: Int = world.size / 2,
+    ) {
         val scale = 2.0.pow(camera.zoom)
         val c = WebMercator.worldPoint(camera.centerLat, camera.centerLon, 0.0)
         val cx = c.x
@@ -70,8 +74,8 @@ object TrackTrailGeometry {
         val r = -camera.headingDegrees * PI / 180
         val cosR = if (camera.headingDegrees == 0.0) 1.0 else cos(r)
         val sinR = if (camera.headingDegrees == 0.0) 0.0 else sin(r)
-        var i = 0
-        while (i < world.size) {
+        var i = 2 * from
+        while (i < 2 * until) {
             val dx = (world[i] - cx) * scale
             val dy = (world[i + 1] - cy) * scale
             out[i] = halfW + dx * cosR - dy * sinR
@@ -94,6 +98,7 @@ object TrackTrailGeometry {
         viewportHeight: Double,
         minSpacing: Double = MIN_SPACING_DP,
         margin: Double = VIEWPORT_MARGIN_DP,
+        offset: Int = 0,
     ): List<DoubleArray> {
         if (count < 2) return emptyList()
         val minX = -margin
@@ -122,8 +127,8 @@ object TrackTrailGeometry {
 
         val last = count - 1
         for (i in 0 until count) {
-            val x = screen[2 * i]
-            val y = screen[2 * i + 1]
+            val x = screen[2 * (offset + i)]
+            val y = screen[2 * (offset + i) + 1]
             if (!x.isFinite() || !y.isFinite()) {
                 flush()
                 havePrev = false
@@ -177,6 +182,66 @@ object TrackTrailGeometry {
     }
 }
 
+/**
+ * Keep world coordinates across camera changes and screen coordinates across
+ * new fixes. Thin in overlapping sections so only the unfinished section can
+ * change on append. Its first point is the preceding section's endpoint.
+ */
+internal class TrackTrailCache(
+    private val toWorld: (TrackPoint) -> Vec2 = { WebMercator.worldPoint(it.latitude, it.longitude, 0.0) },
+) {
+    private var stream: Any? = null
+    private var count = 0
+    private var lastCamera: MapCamera? = null
+    private var world = DoubleArray(0)
+    private var screen = DoubleArray(0)
+    private val visible = ArrayList<DoubleArray>()
+    private var completeRuns = 0
+
+    /** The result is scratch storage, consumed by the renderer before the next call. */
+    fun runs(points: List<TrackPoint>, camera: MapCamera): List<DoubleArray> {
+        val identity = (points as? TrackPointSnapshot)?.stream ?: points
+        if (stream !== identity || points.size < count) {
+            stream = identity
+            count = 0
+            lastCamera = null
+        }
+        val moved = lastCamera != camera
+        if (!moved && count == points.size) return visible
+        if (points.size * 2 > world.size) {
+            val capacity = maxOf(512, points.size * 2, world.size * 2)
+            world = world.copyOf(capacity)
+            screen = screen.copyOf(capacity)
+        }
+        for (index in count until points.size) {
+            val point = points[index]
+            val coord = if (point.isValidFix()) toWorld(point) else Vec2(Double.NaN, Double.NaN)
+            world[2 * index] = coord.x
+            world[2 * index + 1] = coord.y
+        }
+        val from = if (moved) 0 else count
+        TrackTrailGeometry.project(world, camera, screen, from, points.size)
+        if (moved) completeRuns = 0
+        while (visible.size > completeRuns) visible.removeAt(visible.lastIndex)
+        var start = (from - 1).coerceAtLeast(0) / SEGMENTS * SEGMENTS
+        while (start < points.lastIndex) {
+            val length = minOf(SEGMENTS + 1, points.size - start)
+            visible.addAll(TrackTrailGeometry.thin(
+                screen, length, camera.viewportWidth, camera.viewportHeight, offset = start,
+            ))
+            if (length == SEGMENTS + 1) completeRuns = visible.size
+            start += SEGMENTS
+        }
+        count = points.size
+        lastCamera = camera
+        return visible
+    }
+
+    private companion object {
+        const val SEGMENTS = 256
+    }
+}
+
 /** Pink-magenta core on a white halo with a thin dark casing, the usual GPS-track
  *  look. Halo carries it on dark satellite imagery, casing + core on pale topo.
  *  Night mode's luma-to-red filter keeps three different brightnesses (dark
@@ -203,26 +268,22 @@ fun TrackTrailLayer(
     modifier: Modifier = Modifier,
 ) {
     if (points.size < 2) return
-    // trig once per new fix, then a reused buffer for the per-frame projection
-    val world = remember(points) {
-        TrackTrailGeometry.worldPoints(points.map { it.latitude to it.longitude })
-    }
-    val screen = remember(world) { DoubleArray(world.size) }
-    val runs = remember(world, camera) {
-        TrackTrailGeometry.project(world, camera, screen)
-        TrackTrailGeometry.thin(screen, world.size / 2, camera.viewportWidth, camera.viewportHeight)
-    }
-    if (runs.isEmpty()) return
-    Canvas(modifier.fillMaxSize()) {
-        val path = Path()
+    val cache = remember { TrackTrailCache() }
+    val path = remember(points, camera, density) {
+        val runs = cache.runs(points, camera)
+        if (runs.isEmpty()) return@remember null
+        val line = Path()
         for (run in runs) {
-            path.moveTo((run[0] * density).toFloat(), (run[1] * density).toFloat())
+            line.moveTo((run[0] * density).toFloat(), (run[1] * density).toFloat())
             var j = 2
             while (j < run.size) {
-                path.lineTo((run[j] * density).toFloat(), (run[j + 1] * density).toFloat())
+                line.lineTo((run[j] * density).toFloat(), (run[j + 1] * density).toFloat())
                 j += 2
             }
         }
+        line
+    } ?: return
+    Canvas(modifier.fillMaxSize()) {
         drawPath(
             path, TrackTrailCasing,
             style = Stroke(width = TRACK_TRAIL_CASING_DP * density, cap = StrokeCap.Round, join = StrokeJoin.Round),

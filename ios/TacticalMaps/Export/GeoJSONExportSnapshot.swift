@@ -2,12 +2,21 @@ import Foundation
 
 /// Value copies taken when the share sheet opens. A sync update must never
 /// change what is shared after the user has checked the summary.
-struct GeoJSONExportSnapshot {
+struct GeoJSONExportSnapshot: Sendable {
     let waypoints: [Waypoint]
     let drawings: [DrawingShape]
     let layers: [DrawingLayer]
-    var symbolsVisible = true
-    var drawingsVisible = true
+    let symbolsVisible: Bool
+    let drawingsVisible: Bool
+
+    init(waypoints: [Waypoint], drawings: [DrawingShape], layers: [DrawingLayer],
+         symbolsVisible: Bool = true, drawingsVisible: Bool = true) {
+        self.waypoints = waypoints
+        self.drawings = drawings
+        self.layers = layers
+        self.symbolsVisible = symbolsVisible
+        self.drawingsVisible = drawingsVisible
+    }
 
     struct Preview {
         let counts: [String: Int]
@@ -17,7 +26,9 @@ struct GeoJSONExportSnapshot {
         let truncated: Bool
     }
 
-    func prepare(allLayers: Bool, includeNotes: Bool) throws -> Preview {
+    @concurrent
+    func prepare(allLayers: Bool, includeNotes: Bool) async throws -> Preview {
+        try Task.checkCancellation()
         let visible = Set(layers.filter(\.visible).map(\.id))
         var hidden = 0
         var counts: [String: Int] = [:]
@@ -53,12 +64,12 @@ struct GeoJSONExportSnapshot {
         guard !counts.isEmpty else {
             return Preview(counts: [:], hiddenCount: hidden, url: nil, prefix: "", truncated: false)
         }
-        let json = try GeoJSONExporter.export(waypoints: pins, drawings: shapes, layers: layers)
-        let bytes = Data(json.utf8)
-        let url = try GeoJSONExporter.writeFile(bytes)
+        try Task.checkCancellation()
+        let bytes = try GeoJSONExporter.encode(waypoints: pins, drawings: shapes, layers: layers)
         // A multibyte character may straddle the byte limit.
         var prefix = bytes.prefix(4_000)
         while String(data: prefix, encoding: .utf8) == nil { prefix = prefix.dropLast() }
+        let url = try MissionObjectExport.writeFile(bytes, format: .geoJSON, prefix: "TacMap")
         return Preview(counts: counts, hiddenCount: hidden, url: url,
                        prefix: String(decoding: prefix, as: UTF8.self), truncated: bytes.count > prefix.count)
     }

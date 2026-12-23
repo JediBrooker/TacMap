@@ -39,12 +39,21 @@ enum GPXExporter {
     /// Write the GPX to a temp file for `ShareLink` / Files export.
     static func exportToFile(points: [TrackPoint],
                              name: String = L10n.text("TacMap Track"),
-                             timestamp: Int) throws -> URL {
+                             timestamp: Int,
+                             protect: (URL) throws -> Void = ExportFileSecurity.protect) throws -> URL {
+        try Task.checkCancellation()
         let gpx = export(points: points, name: name)
+        try Task.checkCancellation()
         let url = try ExportFileSecurity.freshURL(fileName: "TacMap-track-\(timestamp).gpx")
-        try gpx.data(using: .utf8)!.write(to: url, options: [.atomic, .completeFileProtection])
-        try ExportFileSecurity.protect(url)
-        return url
+        do {
+            try Data(gpx.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+            try protect(url)
+            try Task.checkCancellation()
+            return url
+        } catch {
+            ExportFileSecurity.remove(url)
+            throw error
+        }
     }
 
     private static func escape(_ s: String) -> String {

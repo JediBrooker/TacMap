@@ -119,6 +119,7 @@ class TrackRecordingService : Service() {
                 val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
                 val listener = object : LocationListener {
                     override fun onLocationChanged(location: Location) {
+                        if (!recorder.isServiceSessionAuthorized(generation)) return
                         if (!hasLocationPermission()) {
                             recorder.onServiceFailure(
                                 generation,
@@ -128,10 +129,11 @@ class TrackRecordingService : Service() {
                             stopSelf()
                             return
                         }
-                        recorder.onLocation(location)
+                        recorder.onLocation(generation, location)
                     }
                     override fun onProviderEnabled(provider: String) {}
                     override fun onProviderDisabled(provider: String) {
+                        if (!recorder.isServiceSessionAuthorized(generation)) return
                         if (provider == LocationManager.GPS_PROVIDER) {
                             recorder.onServiceFailure(
                                 generation,

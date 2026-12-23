@@ -123,11 +123,8 @@ struct ExportSheet: View {
     }
 
     @MainActor private func generate(_ selection: Options) async {
-        let source = snapshot
         do {
-            let result = try await Task.detached(priority: .userInitiated) {
-                try source.prepare(allLayers: selection.allLayers, includeNotes: selection.includeNotes)
-            }.value
+            let result = try await snapshot.prepare(allLayers: selection.allLayers, includeNotes: selection.includeNotes)
             guard !Task.isCancelled, selection == options else {
                 ExportFileSecurity.remove(result.url)
                 return

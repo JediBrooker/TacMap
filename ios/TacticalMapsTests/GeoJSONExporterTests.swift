@@ -7,7 +7,7 @@ import Foundation
 /// implicit polygon ring closure.
 final class GeoJSONExporterTests: XCTestCase {
 
-    func testPreviewAndSharedBytesUseOneSnapshotWithExplicitScopeAndNotes() throws {
+    func testPreviewAndSharedBytesUseOneSnapshotWithExplicitScopeAndNotes() async throws {
         var visible = DrawingLayer(name: "Visible", defaultColorHex: "#778899")
         let hidden = DrawingLayer(name: "Hidden", visible: false, defaultColorHex: "#112233")
         let marker = Waypoint(name: "Checkpoint", notes: "private marker", latitude: 45, longitude: 10,
@@ -21,13 +21,14 @@ final class GeoJSONExporterTests: XCTestCase {
         visible.visible = false
         for all in [false, true] {
             for notes in [false, true] {
-                let preview = try source.prepare(allLayers: all, includeNotes: notes)
+                let preview = try await source.prepare(allLayers: all, includeNotes: notes)
                 let url = try XCTUnwrap(preview.url)
                 defer { ExportFileSecurity.remove(url) }
                 let file = try Data(contentsOf: url)
                 XCTAssertEqual(preview.hiddenCount, 1)
                 XCTAssertTrue(file.starts(with: preview.prefix.utf8))
                 let root = try XCTUnwrap(JSONSerialization.jsonObject(with: file) as? [String: Any])
+                XCTAssertNil(root["tacticalmaps:layers"])
                 let features = try XCTUnwrap(root["features"] as? [[String: Any]])
                 XCTAssertEqual(preview.counts["marker"], all ? 2 : 1)
                 XCTAssertEqual(preview.counts["line"], 1)
@@ -41,12 +42,13 @@ final class GeoJSONExporterTests: XCTestCase {
         let filtered = GeoJSONExportSnapshot(waypoints: [pin], drawings: [line],
             layers: [DrawingLayer(id: pin.layerID, name: "Shown", defaultColorHex: "#112233")],
             symbolsVisible: false, drawingsVisible: false)
-        let empty = try filtered.prepare(allLayers: false, includeNotes: false)
+        let empty = try await filtered.prepare(allLayers: false, includeNotes: false)
         XCTAssertNil(empty.url)
         XCTAssertEqual(empty.hiddenCount, 2)
         let alone = GeoJSONExportSnapshot(waypoints: [marker], drawings: [], layers: [hidden])
-        XCTAssertNil(try alone.prepare(allLayers: false, includeNotes: false).url)
-        let shared = try alone.prepare(allLayers: true, includeNotes: false)
+        let excluded = try await alone.prepare(allLayers: false, includeNotes: false)
+        XCTAssertNil(excluded.url)
+        let shared = try await alone.prepare(allLayers: true, includeNotes: false)
         defer { ExportFileSecurity.remove(shared.url) }
         XCTAssertEqual(shared.counts["marker"], 1)
         XCTAssertNotNil(shared.url)

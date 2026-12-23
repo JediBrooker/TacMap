@@ -454,5 +454,13 @@
     "literal": "\"map_library/v1\"",
     "occurrences": 1,
     "reason": "Sealed-envelope storage label (authenticated data binding for the imported-map library file); a storage key, not display text."
+  },
+  {
+    "id": "0f450b38694e64df",
+    "path": "ios/TacticalMaps/Models/TrackRecorder.swift",
+    "sink": "DispatchQueue.label",
+    "literal": "\"com.tacmap.recording\"",
+    "occurrences": 1,
+    "reason": "Internal dispatch queue identifier for ordered track writes. No UI displays it."
   }
 ]

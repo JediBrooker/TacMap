@@ -170,8 +170,6 @@ internal fun CustomMapScreen(
             else -> null
         }
     }
-    val wantsOnlineRaster = mapSource is OnlineRasterMapSourceAndroid
-    val basemapBlank = !onlineBasemapsEnabled && wantsOnlineRaster
 
     LaunchedEffect(pendingTarget) {
         pendingTarget?.let { (lat, lng, zoom) ->
@@ -432,9 +430,6 @@ internal fun CustomMapScreen(
             )
         }
 
-        if (basemapBlank) {
-            NoBasemapNoticeCustom(Modifier.align(Alignment.Center))
-        }
         if (importedMapHidden && mapSource is PdfMapSource) {
             ImportedMapHiddenCapsule(Modifier.align(Alignment.Center))
         }
@@ -475,31 +470,4 @@ internal fun orientationInvariantHeatmapBounds(camera: MapCamera): Wgs84Bounds {
         Wgs84Coordinate(latitudes.min(), longitudes.min()),
         Wgs84Coordinate(latitudes.max(), longitudes.max()),
     )
-}
-
-/** When online basemaps are gated off with no offline pack, draw nothing but
- *  say why, so a blank map reads as a deliberate OPSEC posture not a bug. */
-@Composable
-private fun NoBasemapNoticeCustom(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Column(
-        modifier = modifier
-            .padding(24.dp)
-            .background(androidx.compose.ui.graphics.Color(0xCC000000), RoundedCornerShape(8.dp))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        androidx.compose.material3.Text(
-            L10n.text("No basemap"),
-            color = androidx.compose.ui.graphics.Color.White,
-            fontSize = 14.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-        )
-        androidx.compose.material3.Text(
-            Messages.onlineBasemapsDisabled(),
-            color = androidx.compose.ui.graphics.Color(0xFFBBBBBB),
-            fontSize = 11.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-    }
 }

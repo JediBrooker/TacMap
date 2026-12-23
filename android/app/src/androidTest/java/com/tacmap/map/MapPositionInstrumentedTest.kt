@@ -83,6 +83,40 @@ class MapPositionInstrumentedTest {
         }
     }
 
+    @Test fun offlineActionsAndIndependentHeaderButtonsAreReachable() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        for (permission in listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) {
+            instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} $permission")
+                .let { ParcelFileDescriptor.AutoCloseInputStream(it).use { input -> input.readBytes() } }
+        }
+        FirstRunTips.markSeen(context)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            fun find(selector: androidx.test.uiautomator.BySelector) =
+                requireNotNull(device.wait(Until.findObject(selector), 8_000)) { "Missing $selector" }
+            val add = By.text(com.tacmap.localization.Messages.fieldAddMap())
+            val target = (48 * context.resources.displayMetrics.density).toInt()
+            val format = By.desc(com.tacmap.localization.Messages.coordChipHint("MGRS"))
+            val bearing = By.descContains("G-M")
+            val formatChip = find(format)
+            assertTrue("Format hit area", formatChip.visibleBounds.height() >= target)
+            val compass = find(bearing)
+            assertTrue("Bearing hit area", compass.visibleBounds.height() >= target)
+            // Material puts the click action on the button around the text node.
+            val label = find(add)
+            val button = if (label.isClickable) label else requireNotNull(label.parent)
+            assertTrue("Offline import should be actionable", button.isClickable && button.isEnabled)
+            assertTrue("Offline import hit area", button.visibleBounds.height() >= target)
+            find(By.desc(com.tacmap.localization.Messages.fieldClosePrompt())).click()
+            assertTrue(device.wait(Until.gone(add), 3_000))
+            find(By.desc(L10n.text("Menu"))).click()
+            find(By.text(com.tacmap.localization.Messages.fieldReadiness())).click()
+            find(By.text(com.tacmap.localization.Messages.fieldTracks())).click()
+            find(By.text(com.tacmap.localization.Messages.fieldNoTracks()))
+        }
+    }
+
     @Test fun gpsMovementCannotChangeTheCrosshairOrPinTarget() = withMap { vm ->
         vm.locationService.onLocationChanged(fix(45.0, 10.0))
         vm.locationService.onLocationChanged(fix(45.001, 10.001))

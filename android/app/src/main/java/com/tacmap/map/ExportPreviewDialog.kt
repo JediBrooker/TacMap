@@ -66,9 +66,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Which export is being previewed before sharing. */
-internal enum class ExportPreviewKind { GEOJSON, GPX }
-
 /** One summary line of an export: a catalogue plural noun and its count. */
 internal data class ExportCount(val noun: String, val count: Int)
 

@@ -6,6 +6,7 @@ import XCTest
 final class InfoPlistTests: XCTestCase {
 
     private let expectedAccessedAPIReasons: [String: Set<String>] = [
+        "NSPrivacyAccessedAPICategoryDiskSpace": ["85F4.1", "E174.1"],
         "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1", "3B52.1"],
         "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"],
         "NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"]

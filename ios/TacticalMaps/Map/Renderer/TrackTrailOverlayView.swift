@@ -31,23 +31,25 @@ enum TrackTrailGeometry {
         thin(coords.map(project), viewport: viewport, minSpacing: minSpacing, margin: margin)
     }
 
-    /// Zoom 0 Web Mercator world point per coordinate. Once per track change,
-    /// not per frame. A junk coordinate becomes NaN so thin() breaks the run there.
-    static func worldPoints(_ coords: [CLLocationCoordinate2D]) -> [CGPoint] {
-        coords.map { c in
-            guard c.latitude.isFinite, c.longitude.isFinite else {
-                return CGPoint(x: CGFloat.nan, y: CGFloat.nan)
-            }
-            return WebMercator.worldPoint(c, zoom: 0)
+    static func worldPoint(_ c: CLLocationCoordinate2D) -> CGPoint {
+        guard c.latitude.isFinite, c.longitude.isFinite else {
+            return CGPoint(x: CGFloat.nan, y: CGFloat.nan)
         }
+        return WebMercator.worldPoint(c, zoom: 0)
+    }
+
+    static func worldPoints(_ coords: [CLLocationCoordinate2D]) -> [CGPoint] {
+        coords.map(worldPoint)
     }
 
     /// Zoom 0 world points -> screen points for `camera`, into `out` (resized
     /// to match). Same maths as MapCamera.screenPoint with the centre, scale and
     /// sin/cos done once instead of per point.
-    static func project(world: [CGPoint], camera: MapCamera, into out: inout [CGPoint]) {
-        if out.count != world.count {
-            out = [CGPoint](repeating: .zero, count: world.count)
+    static func project(world: [CGPoint], camera: MapCamera, into out: inout [CGPoint], from start: Int = 0) {
+        if out.count < world.count {
+            out.append(contentsOf: repeatElement(.zero, count: world.count - out.count))
+        } else if out.count > world.count {
+            out.removeLast(out.count - world.count)
         }
         let scale = pow(2, camera.zoom)
         let c = WebMercator.worldPoint(camera.center, zoom: 0)
@@ -60,7 +62,7 @@ enum TrackTrailGeometry {
         let sinR = camera.headingDegrees == 0 ? 0 : sin(r)
         out.withUnsafeMutableBufferPointer { dst in
             world.withUnsafeBufferPointer { src in
-                for i in 0..<src.count {
+                for i in start..<src.count {
                     let dx = (Double(src[i].x) - cx) * scale
                     let dy = (Double(src[i].y) - cy) * scale
                     dst[i] = CGPoint(x: halfW + dx * cosR - dy * sinR,
@@ -75,53 +77,57 @@ enum TrackTrailGeometry {
                      viewport: CGRect,
                      minSpacing: CGFloat = minSpacing,
                      margin: CGFloat = viewportMargin) -> [[CGPoint]] {
-        guard screen.count >= 2 else { return [] }
-        let bounds = viewport.insetBy(dx: -margin, dy: -margin)
-        let minSq = minSpacing * minSpacing
         var runs: [[CGPoint]] = []
-        var current: [CGPoint] = []
-        var prev: CGPoint?
-        var prevKept = false
-
-        func flush() {
-            // close the run on the last real point even if thinning skipped it
-            if let p = prev, !prevKept { current.append(p) }
-            if current.count >= 2 { runs.append(current) }
-            current = []
+        var run: [CGPoint] = []
+        func draw(_ a: CGPoint, _ b: CGPoint, _ newRun: Bool) {
+            if newRun {
+                if !run.isEmpty { runs.append(run) }
+                run = [a]
+            }
+            run.append(b)
         }
-
-        let lastIndex = screen.count - 1
-        for (i, p) in screen.enumerated() {
-            guard p.x.isFinite, p.y.isFinite else {
-                flush()
-                prev = nil
-                continue
-            }
-            guard let from = prev else {
-                current = [p]
-                prev = p
-                prevKept = true
-                continue
-            }
-            if !segmentMayCross(from, p, bounds) {
-                flush()
-                current = [p]
-                prev = p
-                prevKept = true
-                continue
-            }
-            let tail = current.last ?? from
-            let dx = p.x - tail.x, dy = p.y - tail.y
-            if dx * dx + dy * dy >= minSq || i == lastIndex {
-                current.append(p)
-                prevKept = true
-            } else {
-                prevKept = false
-            }
-            prev = p
-        }
-        flush()
+        var thinner = Thinner(bounds: viewport.insetBy(dx: -margin, dy: -margin),
+                              minSquared: minSpacing * minSpacing)
+        for point in screen { thinner.accept(point, draw: draw) }
+        thinner.finish(draw: draw)
+        if !run.isEmpty { runs.append(run) }
         return runs
+    }
+
+    /// Keep just enough state to continue a run when another fix arrives.
+    /// The final short segment is provisional until the next point arrives.
+    struct Thinner {
+        let bounds: CGRect
+        var minSquared = minSpacing * minSpacing
+        var anchor: CGPoint?
+        var previous: CGPoint?
+        var startsRun = true
+        typealias Draw = (CGPoint, CGPoint, Bool) -> Void
+
+        mutating func accept(_ point: CGPoint, draw: Draw) {
+            let valid = point.x.isFinite && point.y.isFinite
+            guard valid, let previous, let anchor,
+                  segmentMayCross(previous, point, bounds) else {
+                finish(draw: draw)
+                self.previous = valid ? point : nil
+                self.anchor = self.previous
+                startsRun = true
+                return
+            }
+            let dx = point.x - anchor.x, dy = point.y - anchor.y
+            if dx * dx + dy * dy >= minSquared {
+                draw(anchor, point, startsRun)
+                self.anchor = point
+                startsRun = false
+            }
+            self.previous = point
+        }
+
+        func finish(draw: Draw) {
+            if let anchor, let previous, anchor != previous {
+                draw(anchor, previous, startsRun)
+            }
+        }
     }
 
     /// Cheap bbox reject. Can say yes for a segment that just misses a corner,
@@ -139,6 +145,66 @@ enum TrackTrailGeometry {
             for p in run.dropFirst() { path.addLine(to: p) }
         }
         return path
+    }
+}
+
+/// A reset changes the whole outing. A camera or viewport change invalidates
+/// screen coordinates and clipping, but never the expensive Mercator points.
+struct TrackTrailProjection {
+    private var world: [CGPoint] = []
+    private var screen: [CGPoint] = []
+    private var camera: MapCamera?
+    private var viewport = CGRect.null
+    private var thinner = TrackTrailGeometry.Thinner(bounds: .null)
+    private var committed = CGMutablePath()
+    private(set) var path: CGPath = CGMutablePath()
+
+    var hasTrail: Bool { world.count >= 2 }
+
+    mutating func replace(with points: [TrackPoint]) {
+        self = TrackTrailProjection()
+        append(points)
+    }
+
+    mutating func append(_ points: [TrackPoint]) {
+        for point in points {
+            world.append(TrackTrailGeometry.worldPoint(point.coordinate))
+        }
+    }
+
+    /// Returns the number of screen coordinates that needed updating.
+    @discardableResult
+    mutating func update(camera: MapCamera, viewport: CGRect) -> Int {
+        let reset = self.camera != camera || self.viewport != viewport
+        let start = reset ? 0 : screen.count
+        guard reset || start < world.count else { return 0 }
+        if reset {
+            self.camera = camera
+            self.viewport = viewport
+            let margin = TrackTrailGeometry.viewportMargin
+            thinner = TrackTrailGeometry.Thinner(bounds: viewport.insetBy(dx: -margin, dy: -margin))
+            committed = CGMutablePath()
+        }
+        TrackTrailGeometry.project(world: world, camera: camera, into: &screen, from: start)
+        let line = committed
+        for point in screen[start...] {
+            thinner.accept(point) { a, b, newRun in
+                if newRun { line.move(to: a) }
+                line.addLine(to: b)
+            }
+        }
+        // A thinned final fix still reaches the blue dot. Drawing this short
+        // tail on a copy avoids accumulating all provisional vertices.
+        var display: CGPath?
+        thinner.finish { a, b, newRun in
+            guard let copy = line.mutableCopy() else { return }
+            if newRun { copy.move(to: a) }
+            copy.addLine(to: b)
+            display = copy
+        }
+        // Never mutate a path retained by an earlier Core Animation frame.
+        path = display ?? line.copy() ?? line
+        return world.count - start
     }
 }
 
@@ -166,8 +232,7 @@ final class TrackTrailOverlayView: UIView {
     static let haloWidth: CGFloat = 7
     static let casingWidth: CGFloat = 9.5
 
-    private var world: [CGPoint] = []
-    private var screen: [CGPoint] = []
+    private var projection = TrackTrailProjection()
     private var isShown = false
     /// Set when we skipped a redraw while the app wasn't active, so coming
     /// back redraws once instead of the trail showing a stale frame.
@@ -211,13 +276,22 @@ final class TrackTrailOverlayView: UIView {
     required init?(coder: NSCoder) { nil }
 
     func update(points: [TrackPoint], visible: Bool) {
-        world = TrackTrailGeometry.worldPoints(points.map(\.coordinate))
+        projection.replace(with: points)
+        setVisible(visible)
+    }
+
+    func append(_ points: [TrackPoint]) {
+        projection.append(points)
+        reproject()
+    }
+
+    func setVisible(_ visible: Bool) {
         isShown = visible
         reproject()
     }
 
     func reproject() {
-        guard isShown, world.count >= 2, let camera = camera?() else {
+        guard isShown, projection.hasTrail, let camera = camera?() else {
             needsReproject = false
             casing.path = nil
             halo.path = nil
@@ -231,9 +305,8 @@ final class TrackTrailOverlayView: UIView {
             return
         }
         needsReproject = false
-        TrackTrailGeometry.project(world: world, camera: camera, into: &screen)
-        let runs = TrackTrailGeometry.thin(screen, viewport: bounds)
-        let path = TrackTrailGeometry.path(for: runs)
+        projection.update(camera: camera, viewport: bounds)
+        let path = projection.path
         casing.path = path
         halo.path = path
         core.path = path

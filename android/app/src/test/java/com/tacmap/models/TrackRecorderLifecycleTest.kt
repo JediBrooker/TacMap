@@ -16,7 +16,7 @@ class TrackRecorderLifecycleTest {
     private val sealed = mutableSetOf<String>()
 
     @Before fun installTestKey() {
-        SafeStore.keyProvider = SafeStore.KeyProvider { key }
+        SafeStore.keyProvider = SafeStore.KeyProvider { key.copyOf() }
         SafeStore.migrationPolicy = object : SafeStore.MigrationPolicy {
             override fun isSealedOnly(label: String) = label in sealed
             override fun markSealedOnly(label: String) { sealed += label }
@@ -118,23 +118,47 @@ class TrackRecorderLifecycleTest {
         assertEquals(1, stopRequests)
     }
 
-    @Test fun stoppedTrackBlocksRestartUntilExplicitDiscardThenSecondStartSucceeds() {
+    @Test fun startingAnotherOutingKeepsTheStoppedTrackInAnIndependentEncryptedLog() {
         val file = File(Files.createTempDirectory("recorder-lifecycle").toFile(), "recording.ndjson")
         val recorder = TrackRecorder(file)
         beginRecording(recorder)
-        recorder.recordPoint(TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L))
+        val first = TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L)
+        recorder.recordPoint(first)
+        val encrypted = file.readBytes()
         recorder.stop()
 
-        assertTrue(recorder.requestStart(LocationAccess.Precise, gpsEnabled = true))
-        assertFalse("saved points must not be truncated by a new start", recorder.prepareStart())
-        assertTrue(file.exists())
-        assertTrue(recorder.points.value.isNotEmpty())
-
-        assertTrue(recorder.discard())
-        assertFalse("discard removes the encrypted log", file.exists())
+        beginRecording(recorder)
         assertTrue(recorder.points.value.isEmpty())
-        assertTrue(recorder.requestStart(LocationAccess.Precise, gpsEnabled = true))
-        assertTrue("a new recording can begin after explicit discard", recorder.prepareStart())
+        val next = TrackPoint(-34.0, 151.22, null, 1_700_010_000_000L)
+        recorder.recordPoint(next)
+        assertEquals(listOf(next), TrackLog.read(file).points)
+        val archived = file.parentFile!!.walk().single { it.isFile && it.readBytes().contentEquals(encrypted) }
+        assertEquals(listOf(first), TrackLog.read(archived).points)
+        assertFalse(archived.readText().contains("-33.86"))
+    }
+
+    @Test fun corruptOrWrongKeyDataCannotLookLikeAnEmptyFileAtStart() {
+        val file = File(Files.createTempDirectory("recorder-corrupt").toFile(), "recording.ndjson")
+        TrackLog.prepareEmpty(file)
+        file.writeText("v1:truncated")
+        val recorder = TrackRecorder(file)
+        recorder.acknowledgePersistError()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        assertEquals("v1:truncated", file.readText())
+        assertFalse(recorder.hasRetainedRecordingKey())
+    }
+
+    @Test fun partialLegacyDataIsNeverRewrittenWithJustTheSurvivingPoints() {
+        val file = File(Files.createTempDirectory("recorder-legacy").toFile(), "recording.ndjson")
+        val source = """{"latitude":1.0,"longitude":2.0,"elevationMetres":null,"timeEpochMs":3}
+            |{"latitude":""".trimMargin()
+        file.writeText(source)
+        val recorder = TrackRecorder(file)
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        assertEquals(source, file.readText())
+        assertFalse(recorder.hasRetainedRecordingKey())
     }
 
     @Test fun activeTrackCannotBeDiscardedWithoutStop() {
@@ -153,6 +177,43 @@ class TrackRecorderLifecycleTest {
         assertTrue(recorder.isRecording.value)
         assertTrue(file.exists())
         assertTrue(recorder.points.value.isNotEmpty())
+    }
+
+    @Test fun normalStopAndInterruptedRecordingRemainDistinguishableAfterRelaunch() {
+        val file = File(Files.createTempDirectory("recorder-relaunch").toFile(), "recording.ndjson")
+        val original = TrackRecorder(file)
+        beginRecording(original)
+        val first = TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L)
+        original.recordPoint(first)
+        original.stop()
+        val reopened = TrackRecorder(file)
+        assertFalse(reopened.recovered.value)
+        assertEquals(listOf(first), reopened.points.value)
+        beginRecording(reopened)
+        val next = first.copy(latitude = -34.0, timeEpochMs = first.timeEpochMs + 10_000)
+        reopened.recordPoint(next)
+        val interrupted = TrackRecorder(file)
+        assertTrue(interrupted.recovered.value)
+        assertEquals(listOf(next), interrupted.points.value)
+        beginRecording(interrupted)
+        assertTrue(interrupted.points.value.isEmpty())
+    }
+
+    @Test fun tamperAfterStopCannotBeArchivedAsAValidTrackOrOverwritten() {
+        val file = File(Files.createTempDirectory("recorder-tampered").toFile(), "recording.ndjson")
+        val recorder = TrackRecorder(file)
+        beginRecording(recorder)
+        recorder.recordPoint(TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L))
+        recorder.recordPoint(TrackPoint(-33.85, 151.21, 10.0, 1_700_000_050_000L))
+        recorder.stop()
+        file.writeText(file.readLines().first() + "\n")
+        val shortened = file.readText()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        val reopened = TrackRecorder(file)
+        assertTrue(reopened.requestStart(LocationAccess.Precise, true))
+        assertFalse(reopened.prepareStart())
+        assertEquals(shortened, file.readText())
     }
 
     @Test fun missionKeyLockKeepsAuthorizedSessionAndAppendNeverReacquiresGlobalKey() {
@@ -205,12 +266,13 @@ class TrackRecorderLifecycleTest {
 
     @Test fun keyIsNotCapturedWhenDurableStartPreparationIsRejected() {
         val file = File(Files.createTempDirectory("recorder-no-key").toFile(), "recording.ndjson")
-        TrackLog.truncate(file)
+        TrackLog.prepareEmpty(file)
         TrackLog.append(
             file,
             TrackPoint(-33.86, 151.21, null, 1_700_000_000_000L),
             key,
         )
+        file.appendText("v1:torn")
         var keyRequests = 0
         val recorder = TrackRecorder(file) {
             keyRequests += 1

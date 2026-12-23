@@ -34,6 +34,13 @@ final class AppLockCoverTests: XCTestCase {
         XCTAssertTrue(syncDone.isHittable, "the sync sheet should still be open after unlock")
         syncDone.tap()
 
+        // A fresh test installation has no objects. The preview correctly
+        // omits Share until a visible object exists.
+        let coordinate = app.buttons["header.coordinate"]
+        XCTAssertTrue(coordinate.waitForExistence(timeout: 5))
+        coordinate.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+
         // Export, the GeoJSON of every waypoint and drawing
         openMenuRow(app, "Import / Export")
         // Import and Export both have a GeoJSON row, the export one comes last
@@ -67,6 +74,8 @@ final class AppLockCoverTests: XCTestCase {
         }
         XCTAssertTrue(exportDone.waitForExistence(timeout: 5))
         exportDone.tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+        app.buttons["Undo"].tap()
     }
 
     // MARK: - helpers
@@ -97,6 +106,7 @@ final class AppLockCoverTests: XCTestCase {
         app.buttons["Menu"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "\(label) menu row missing")
+        if !row.isHittable { app.swipeUp() }
         row.tap()
     }
 

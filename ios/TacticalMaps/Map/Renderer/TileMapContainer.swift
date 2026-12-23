@@ -476,19 +476,22 @@ struct TileMapContainer: UIViewRepresentable {
             trackRecorder = recorder
             trackView?.update(points: recorder?.points ?? [], visible: trackVisible)
             guard let recorder else { return }
-            trackSink = recorder.$points
-                .receive(on: RunLoop.main)
-                .sink { [weak self] points in
-                    guard let self else { return }
-                    self.trackView?.update(points: points, visible: self.trackVisible)
+            trackSink = recorder.trailChanges.sink { [weak self] change in
+                guard let self else { return }
+                switch change {
+                case .reset:
+                    self.trackView?.update(points: self.trackRecorder?.points ?? [], visible: self.trackVisible)
+                case .append(let points):
+                    self.trackView?.append(points)
                 }
+            }
         }
 
         @MainActor
         func syncTrackVisibility(_ visible: Bool) {
             guard visible != trackVisible else { return }
             trackVisible = visible
-            trackView?.update(points: trackRecorder?.points ?? [], visible: visible)
+            trackView?.setVisible(visible)
         }
 
         /// Position/toggle the blue user-location dot.

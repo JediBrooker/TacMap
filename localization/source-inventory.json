@@ -2842,5 +2842,59 @@
     "platform": "ios",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Export/MissionExportController.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Export/SavedTracksSheet.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/OfflineCoverage.swift",
+    "platform": "ios",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/OfflineReadinessSheet.swift",
+    "platform": "ios",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Models/SavedTrackStore.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/OfflineCoverage.kt",
+    "platform": "android",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/OfflineReadinessSheet.kt",
+    "platform": "android",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/SavedTracksSheet.kt",
+    "platform": "android",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/models/SavedTrackStore.kt",
+    "platform": "android",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
   }
 ]

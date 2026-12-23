@@ -382,6 +382,84 @@ object Messages {
         L10n.message("id.feature_import_vector", "Importing GeoJSON and KML files")
     fun featureTrackRecording(): String =
         L10n.message("id.feature_track_recording", "Track recording")
+    fun fieldActive(): String =
+        L10n.message("id.field_active", "Recording")
+    fun fieldAddMap(): String =
+        L10n.message("id.field_add_map", "Add offline map")
+    fun fieldArchiveWarning(): String =
+        L10n.message("id.field_archive_warning", "Some saved tracks could not be opened. Their files have been kept.")
+    fun fieldBackground(): String =
+        L10n.message("id.field_background", "Background location sharing")
+    fun fieldBasemaps(): String =
+        L10n.message("id.field_basemaps", "Online maps")
+    fun fieldBearing(angle: String): String =
+        L10n.message("id.field_bearing", "Grid-magnetic angle, %1\$s. Tap to change units.", angle)
+    fun fieldCheckTrack(): String =
+        L10n.message("id.field_check_track", "Check the saved recording")
+    fun fieldClosePrompt(): String =
+        L10n.message("id.field_close_prompt", "Dismiss map suggestion")
+    fun fieldDistance(): String =
+        L10n.message("id.field_distance", "Distance")
+    fun fieldDuration(): String =
+        L10n.message("id.field_duration", "Duration")
+    fun fieldFix(): String =
+        L10n.message("id.field_fix", "Last GPS fix")
+    fun fieldFixDetail(seconds: String, metres: String): String =
+        L10n.message("id.field_fix_detail", "%1\$s s ago · ±%2\$s m", seconds, metres)
+    fun fieldFixStale(seconds: String, metres: String): String =
+        L10n.message("id.field_fix_stale", "Last fix is stale · %1\$s s ago · ±%2\$s m", seconds, metres)
+    fun fieldLookups(): String =
+        L10n.message("id.field_lookups", "Online lookups")
+    fun fieldMap(): String =
+        L10n.message("id.field_map", "Map coverage")
+    fun fieldMapInside(): String =
+        L10n.message("id.field_map_inside", "Crosshair inside map bounds")
+    fun fieldMapLoading(): String =
+        L10n.message("id.field_map_loading", "Opening map…")
+    fun fieldMapNone(): String =
+        L10n.message("id.field_map_none", "No offline map selected")
+    fun fieldMapNote(): String =
+        L10n.message("id.field_map_note", "Pan to your destination before checking. A map can have gaps inside its bounds.")
+    fun fieldMapOutside(): String =
+        L10n.message("id.field_map_outside", "Crosshair outside map bounds")
+    fun fieldMapSettings(): String =
+        L10n.message("id.field_map_settings", "Online map settings")
+    fun fieldMapUnknown(): String =
+        L10n.message("id.field_map_unknown", "Coverage unknown")
+    fun fieldNetwork(): String =
+        L10n.message("id.field_network", "Online services")
+    fun fieldNoFix(): String =
+        L10n.message("id.field_no_fix", "No usable location fix")
+    fun fieldNoPending(): String =
+        L10n.message("id.field_no_pending", "No recording needs attention")
+    fun fieldNoTracks(): String =
+        L10n.message("id.field_no_tracks", "No saved tracks yet.")
+    fun fieldOff(): String =
+        L10n.message("id.field_off", "Off")
+    fun fieldOn(): String =
+        L10n.message("id.field_on", "On")
+    fun fieldReadiness(): String =
+        L10n.message("id.field_readiness", "Offline readiness")
+    fun fieldRecovered(): String =
+        L10n.message("id.field_recovered", "Recovered")
+    fun fieldSaved(): String =
+        L10n.message("id.field_saved", "Saved")
+    fun fieldSaving(): String =
+        L10n.message("id.field_saving", "Saving track…")
+    fun fieldSpace(): String =
+        L10n.message("id.field_space", "Free storage")
+    fun fieldSyncActive(): String =
+        L10n.message("id.field_sync_active", "Connected")
+    fun fieldSyncIdle(): String =
+        L10n.message("id.field_sync_idle", "No room joined")
+    fun fieldSyncSharing(): String =
+        L10n.message("id.field_sync_sharing", "Unit Sync location sharing")
+    fun fieldSyncWaiting(): String =
+        L10n.message("id.field_sync_waiting", "Reconnecting or waiting")
+    fun fieldTracks(): String =
+        L10n.message("id.field_tracks", "Saved Tracks")
+    fun fieldUnknown(): String =
+        L10n.message("id.field_unknown", "Unavailable")
     fun graphicsUnlockToEdit(): String =
         L10n.message("id.graphics_unlock_to_edit", "Unlock graphics to make changes.")
     fun importCollisionSummary(summary: String, count: String): String =

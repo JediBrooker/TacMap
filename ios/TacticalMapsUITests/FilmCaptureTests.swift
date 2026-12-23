@@ -453,8 +453,8 @@ final class FilmCaptureTests: XCTestCase {
 
     /// The header's MGRS easting and northing in metres, within the 100 km square. nil without one.
     private func headerGrid() -> (e: Double, n: Double)? {
-        let readout = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "MGRS coordinate")).firstMatch
-        guard readout.exists else { return nil }
+        let readout = app.buttons["header.coordinate"]
+        guard readout.exists, readout.label.hasPrefix("MGRS coordinate") else { return nil }
         // "MGRS coordinate 10S EG 48000 84000": the last two digit runs, whatever the precision
         let runs = readout.label.split(whereSeparator: { !$0.isNumber }).map(String.init)
         guard runs.count >= 3, let e = Double(runs[runs.count - 2]), let n = Double(runs[runs.count - 1]),

@@ -238,7 +238,11 @@ struct ContentView: View {
     @State private var showMBTilesImporter = false
     @State private var showGeoJSONImporter = false
     @State private var showKMLImporter     = false
-    @State private var showGPXExporter     = false
+    @State private var showReadiness = false
+    @State private var readinessDestination: OfflineReadinessSheet.Destination?
+    @State private var showSavedTracks = false
+    @State private var showLockedTrackExport = false
+    @State private var offlinePromptDismissed = false
     @State private var showWeatherSheet    = false
     @State private var showAppLockSheet    = false
     @State private var showOpsecSheet      = false
@@ -257,8 +261,7 @@ struct ContentView: View {
     @State private var syncToast: String? = nil
     @State private var headingWatchdogTask: Task<Void, Never>?
     /// Share sheet URL for the combined mission-object GeoJSON action.
-    @State private var missionObjectExportURL: URL? = nil
-    @State private var missionObjectExportTitle = ""
+    @StateObject private var missionExport = MissionExportController()
     @State private var showWaypointSheet   = false
     @State private var showDrawingsSheet   = false   // "All Drawings" list
     @State private var showLayersSheet     = false
@@ -280,15 +283,13 @@ struct ContentView: View {
     init(store: StoreManager) {
         self.store = store
         let locationService = LocationService()
-        let trackRecorder = TrackRecorder()
+        let trackRecorder = TrackRecorder(deferRecovery: true)
         _locationService = StateObject(wrappedValue: locationService)
         _trackRecorder = StateObject(wrappedValue: trackRecorder)
         _recordingCoordinator = StateObject(wrappedValue: RecordingCoordinator(
             requestAuthorization: { locationService.requestAuthorisation() },
-            initializeDurableRecording: { trackRecorder.start() },
-            stopRecording: { trackRecorder.stop() },
-            setBackgroundUpdates: { locationService.setBackgroundUpdates($0) },
-            recordingError: { trackRecorder.pendingPersistError }
+            recorder: trackRecorder,
+            setBackgroundUpdates: { locationService.setBackgroundUpdates($0) }
         ))
     }
 
@@ -551,9 +552,6 @@ struct ContentView: View {
                     }
                 )
                 .ignoresSafeArea()
-                .overlay {
-                    if basemapBlank { NoBasemapNotice() }
-                }
                 .modifier(PDFRenderChrome(mapVM: mapVM, runtime: mapVM.pdfRuntime,
                                           bake: PDFBakeController.shared, visibility: visibility,
                                           calibration: calibration, layersSheetShowing: showLayersSheet))
@@ -626,6 +624,17 @@ struct ContentView: View {
                 freehandCaptureOverlay
 
                 hudOverlay(bottomInset: geo.safeAreaInsets.bottom)
+                    .disabled(missionExport.isPreparing)
+
+                if missionExport.isPreparing {
+                    VStack(spacing: 12) {
+                        ProgressView(Messages.fieldExportBusy())
+                        Button(L10n.text("Cancel")) { missionExport.clear() }
+                            .frame(minHeight: 44)
+                    }
+                    .padding(20)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
 
                 calibrationOverlays
 
@@ -667,6 +676,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: missionDataLock) { lock in
+            if lock != nil { clearPrivateSheets() }
             SecurityCoverWindows.shared.setMissionData(lock, unlock: unlockMissionData)
         }
         .onAppear { SecurityCoverWindows.shared.setMissionData(missionDataLock, unlock: unlockMissionData) }
@@ -674,6 +684,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: DataKey.lockChanged)) { _ in
             dataKeyEpoch &+= 1
             if DataKey.isAuthBound && !DataKey.isUnlocked {
+                clearPrivateSheets()
                 lockChatUIAndSecrets()
             }
             // RootGate may lock an auth-bound key after our scenePhase handler
@@ -684,6 +695,7 @@ struct ContentView: View {
             guard let value = note.object as? NSNumber else { return }
             appLockOverlayActive = value.boolValue
             if value.boolValue {
+                clearPrivateSheets()
                 lockChatUIAndSecrets()
             } else {
                 restoreChatIfSecurityAllows()
@@ -704,7 +716,7 @@ struct ContentView: View {
             set: { if !$0 { trackRecorder.persistError = nil } }
         )) {
             if trackRecorder.hasSavedTrack && !trackRecorder.isRecording {
-                if trackRecorder.points.isEmpty {
+                if !trackRecorder.canExportTrack {
                     Button(L10n.text("Retry")) {
                         DispatchQueue.main.async { trackRecorder.retrySavedTrack() }
                     }
@@ -898,9 +910,26 @@ struct ContentView: View {
             ExportSheet(waypointStore: waypointStore, drawingStore: drawingStore, visibility: visibility)
                 .padSheetSizing()
         }
-        .nightSheet(isPresented: $showGPXExporter) {
-            GPXExportSheet(points: trackRecorder.points)
-                .padSheetSizing()
+        .nightSheet(isPresented: $showReadiness, onDismiss: routeFromReadiness) {
+            OfflineReadinessSheet(map: mapVM, renderer: mapVM.pdfRuntime, location: locationService,
+                                  recorder: trackRecorder, opsec: opsec, sync: syncManager,
+                                  target: headerCoordinate, pdfVisible: visibility.importedMapVisible) { route in
+                readinessDestination = route
+                showReadiness = false
+            }
+            .padSheetSizing()
+        }
+        .nightSheet(isPresented: $showSavedTracks, onDismiss: {
+            if showLockedTrackExport {
+                showLockedTrackExport = false
+                presentLocked(Messages.featureExport())
+            }
+        }) {
+            SavedTracksSheet(recorder: trackRecorder, isFullVersion: access.isFullVersion) {
+                showLockedTrackExport = true
+                showSavedTracks = false
+            }
+            .padSheetSizing()
         }
         .nightSheet(isPresented: $showWeatherSheet) {
             WeatherSheet(coordinate: mapVM.cameraCentre)
@@ -968,6 +997,7 @@ struct ContentView: View {
             refreshUnitSyncLifecycle()
         }
         .onChange(of: scenePhase) { phase in
+            if phase == .background && missionExport.isPreparing { missionExport.clear() }
             if phase == .active {
                 restoreChatIfSecurityAllows()
                 reviewPrompt.noteLaunch()
@@ -979,6 +1009,7 @@ struct ContentView: View {
             refreshHeadingLifecycle()
         }
         .onAppear {
+            trackRecorder.recoverOnAppearance()
             reviewPrompt.noteLaunch()
             // eligible since last session but never got a quiet moment: no onChange
             // will fire for it, so look once now
@@ -1176,9 +1207,10 @@ struct ContentView: View {
     private var rootPresentationsOnTop: [Bool] {
         [showWaypointSheet, quickSymbolDraft != nil, showDrawingsSheet, showLayersSheet,
          calibration.phase == .pointsSheet, calibration.phase == .datumSheet,
-         importController.pagePicker != nil, showExportSheet, showGPXExporter, showWeatherSheet,
+         importController.pagePicker != nil, showExportSheet, showWeatherSheet,
          showAppLockSheet, profileRequest != nil, showOpsecSheet, showSyncSheet, chatRoute != nil,
-         showSearchSheet, showAboutSheet, showPaywallSheet, missionObjectExportURL != nil,
+         showSearchSheet, showAboutSheet, showPaywallSheet, missionExport.prepared != nil,
+         missionExport.isPreparing, showReadiness, showSavedTracks, readinessDestination != nil,
          showImporter, showAddMapImporter, showGeoJSONImporter, showMBTilesImporter, showKMLImporter]
     }
 
@@ -1278,6 +1310,7 @@ struct ContentView: View {
             }
         }
         .onDisappear {
+            missionExport.clear()
             importWorkTask?.cancel()
             headingWatchdogTask?.cancel()
             locationService.stopHeadingUpdates()
@@ -1289,11 +1322,11 @@ struct ContentView: View {
             )
         }
         .nightSheet(isPresented: Binding(
-            get: { missionObjectExportURL != nil },
-            set: { if !$0 { missionObjectExportURL = nil } }
+            get: { missionExport.prepared != nil },
+            set: { if !$0 { missionExport.clear() } }
         )) {
-            if let url = missionObjectExportURL {
-                ShareSheetView(activityItems: [url], title: missionObjectExportTitle,
+            if let prepared = missionExport.prepared {
+                ShareSheetView(activityItems: [prepared.url], title: prepared.title,
                                onCompleted: { reviewPrompt.record(.missionExported) })
                     .padSheetSizing()
             }
@@ -1409,6 +1442,14 @@ struct ContentView: View {
                             drawingsPanelOpen = false
                             showAddMapImporter = true
                         },
+                        onReadiness: {
+                            drawingsPanelOpen = false
+                            showReadiness = true
+                        },
+                        onSavedTracks: {
+                            drawingsPanelOpen = false
+                            showSavedTracks = true
+                        },
                         onSearch:    {
                             drawingsPanelOpen = false
                             showSearchSheet = true
@@ -1472,19 +1513,19 @@ struct ContentView: View {
                         },
                         onExportGPX: gate(Messages.featureExport()) {
                             drawingsPanelOpen = false
-                            showGPXExporter = true
+                            showSavedTracks = true
                         },
                         onExportAll: gate(Messages.featureExport()) {
                             drawingsPanelOpen = false
-                            exportAllMissionObjects()
+                            exportMissionObjects(.geoJSON)
                         },
                         onExportKML: gate(Messages.featureExport()) {
                             drawingsPanelOpen = false
-                            exportKML(.kml)
+                            exportMissionObjects(.kml)
                         },
                         onExportKMZ: gate(Messages.featureExport()) {
                             drawingsPanelOpen = false
-                            exportKML(.kmz)
+                            exportMissionObjects(.kmz)
                         },
                         onChat:      gate(L10n.text("TacMap Chat…")) {
                             drawingsPanelOpen = false
@@ -1549,7 +1590,17 @@ struct ContentView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-                Spacer()
+                if basemapBlank && !offlinePromptDismissed && !measureSession.isActive &&
+                    !drawingSession.isDrawing && !drawingsPanelOpen && !calibration.isCalibrating &&
+                    !importController.isRunning && tourStep == nil && recordingCoordinator.state == .idle &&
+                    mapVM.selectedWaypointID == nil && mapVM.selectedDrawingID == nil {
+                    OfflineMapPrompt(add: { showAddMapImporter = true },
+                                     settings: { showOpsecSheet = true },
+                                     close: { offlinePromptDismissed = true })
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Spacer()
+                }
                 VStack(spacing: 6) {
                     CompassChip(
                         heading: mapVM.heading,
@@ -1896,32 +1947,35 @@ struct ContentView: View {
         }
     }
 
-    /// Export all waypoints + drawings + layers to GeoJSON and show
-    /// system share sheet.
-    private func exportAllMissionObjects() {
-        do {
-            let url = try MissionObjectExport.exportToFile(
-                waypoints: waypointStore.waypoints,
-                drawings: drawingStore.shapes,
-                layers: drawingStore.layers
-            )
-            missionObjectExportTitle = MissionObjectExport.shareTitle
-            missionObjectExportURL = url
-        } catch {
-            importMessage = Messages.displayExportFailedMessage("").withArgument(0, error.displayMessage)
+    private func clearPrivateSheets() {
+        readinessDestination = nil
+        showReadiness = false
+        showLockedTrackExport = false
+        showSavedTracks = false
+        // A PIN-only lock covers an existing GeoJSON preview and restores
+        // it after unlock. Losing access to mission data invalidates it.
+        if missionDataLocked { showExportSheet = false }
+        missionExport.clear()
+    }
+
+    private func routeFromReadiness() {
+        defer { readinessDestination = nil }
+        guard let route = readinessDestination, !missionDataLocked, !appLockOverlayActive else { return }
+        switch route {
+        case .addMap: if !importController.isRunning { showAddMapImporter = true }
+        case .layers: showLayersSheet = true
+        case .location:
+            performLiveLocationAction(LiveLocationPermissionPolicy.control(for: locationService.authorisationStatus).action)
+        case .tracks: showSavedTracks = true
+        case .settings: showOpsecSheet = true
+        case .sync: gate(L10n.text("Unit Sync…")) { showSyncSheet = true }()
         }
     }
 
-    private func exportKML(_ format: KMZExporter.Format) {
-        do {
-            missionObjectExportTitle = format.shareTitle
-            missionObjectExportURL = try KMZExporter.exportToFile(
-                format: format,
-                waypoints: waypointStore.waypoints,
-                drawings: drawingStore.shapes,
-                layers: drawingStore.layers
-            )
-        } catch {
+    private func exportMissionObjects(_ format: MissionObjectExport.Format) {
+        guard !missionDataLocked, !appLockOverlayActive, !missionExport.isPreparing else { return }
+        missionExport.start(format, waypoints: waypointStore.waypoints,
+                            drawings: drawingStore.shapes, layers: drawingStore.layers) { error in
             importMessage = Messages.displayExportFailedMessage("").withArgument(0, error.displayMessage)
         }
     }
@@ -2222,26 +2276,6 @@ struct MissionDataUnlockView: View {
             }
             .padding(28)
         }
-    }
-}
-
-/// With no offline pack and online basemaps gated off, the app draws
-/// nothing at all. Explain that, b/c a blank map with no message reads as a
-/// broken app rather than a deliberate OPSEC posture.
-private struct NoBasemapNotice: View {
-    @ObservedObject private var appLanguage = AppLanguage.shared
-    var body: some View {
-        VStack(spacing: 6) {
-            Text(L10n.text("No basemap")).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-            Text(Messages.onlineBasemapsDisabled())
-                .font(.system(size: 11))
-                .foregroundStyle(Color(white: 0.73))
-                .multilineTextAlignment(.center)
-        }
-        .padding(16)
-        .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
-        .padding(24)
-        .allowsHitTesting(false)
     }
 }
 

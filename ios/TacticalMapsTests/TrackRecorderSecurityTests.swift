@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import CoreLocation
 import CryptoKit
 @testable import TacticalMaps
@@ -392,7 +393,11 @@ final class TrackRecorderSecurityTests: XCTestCase {
         try FileManager.default.removeItem(at: url)
         try FileManager.default.removeItem(at: directory)
         try Data("not-a-directory".utf8).write(to: directory)
+        let stopped = expectation(description: "The failed background append stops the recorder")
+        let subscription = recorder.$isRecording.dropFirst().filter { !$0 }.sink { _ in stopped.fulfill() }
+        defer { subscription.cancel() }
         recorder.ingest(CLLocation(latitude: -33.86, longitude: 151.21))
+        wait(for: [stopped], timeout: 5)
 
         XCTAssertFalse(recorder.isRecording)
         XCTAssertFalse(recorder.hasScopedRecordingKeyForTesting)

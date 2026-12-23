@@ -14,73 +14,92 @@ enum GeoJSONExporter {
     /// (name + colour) for round-tripping the grouping.
     static func export(waypoints: [Waypoint] = [],
                        drawings:  [DrawingShape] = [],
-                       layers:    [DrawingLayer] = []) throws -> String {
+                       layers:    [DrawingLayer] = [],
+                       includeLayerCatalogue: Bool = false) throws -> String {
+        let data = try encode(waypoints: waypoints, drawings: drawings, layers: layers,
+                              includeLayerCatalogue: includeLayerCatalogue)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Only full mission exports include a catalogue. Filtered exports and
+    /// sync carry layer information solely for the features they contain.
+    static func encode(waypoints: [Waypoint], drawings: [DrawingShape], layers: [DrawingLayer],
+                       includeLayerCatalogue: Bool = false) throws -> Data {
         #if DEBUG
         SyncCostCounters.bump(SyncCostCounters.geoJSONExport)
         #endif
+        let dates = ISO8601DateFormatter()
         var features: [[String: Any]] = []
         features.reserveCapacity(waypoints.count + drawings.count)
 
         let layerByID = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0) })
-        for wp in waypoints      { features.append(feature(for: wp, layer: layerByID[wp.layerID])) }
-        for shape in drawings    { features.append(feature(for: shape, layer: layerByID[shape.layerID])) }
+        // Look up each symbol's display name once per export so the next
+        // export still picks up any language change.
+        var displayNames: [WaypointKind: String] = [:]
+        for wp in waypoints {
+            let name = displayNames[wp.kind] ?? wp.kind.displayName
+            displayNames[wp.kind] = name
+            features.append(try feature(for: wp, layer: layerByID[wp.layerID], dates: dates, displayName: name))
+        }
+        for shape in drawings {
+            features.append(try feature(for: shape, layer: layerByID[shape.layerID], dates: dates))
+        }
 
         // No wall-clock `generated_at` here. Per-object export has to be a
         // pure function of object state, otherwise sync change-detection sees
         // a "change" on every serialisation. File exports just carry a
         // timestamp in the filename instead.
-        let collection: [String: Any] = [
+        var collection: [String: Any] = [
             "type":      "FeatureCollection",
             "generator": "TacMap",
             "features":  features
         ]
+        if includeLayerCatalogue {
+            collection["tacticalmaps:layers"] = layers.map { layer in
+                [
+                    "id": wire(layer.id),
+                    "name": layer.name,
+                    "color": layer.defaultColorHex.uppercased(),
+                    "visible": layer.visible,
+                    "created_at": dates.string(from: layer.createdAt)
+                ] as [String: Any]
+            }
+        }
 
-        let data = try JSONSerialization.data(
+        return try JSONSerialization.data(
             withJSONObject: collection,
             options: [.prettyPrinted, .sortedKeys]
         )
-        return String(data: data, encoding: .utf8) ?? ""
-    }
-
-    /// Write the export to a temporary `.geojson` file and return the URL,
-    /// suitable for handing to `ShareLink`.
-    static func exportToFile(waypoints: [Waypoint],
-                             drawings:  [DrawingShape],
-                             layers:    [DrawingLayer] = []) throws -> URL {
-        let json = try export(waypoints: waypoints, drawings: drawings, layers: layers)
-        return try writeFile(Data(json.utf8))
-    }
-
-    static func writeFile(_ bytes: Data) throws -> URL {
-        let stamp = ISO8601DateFormatter().string(from: .now)
-            .replacingOccurrences(of: ":", with: "-")
-        let url = try ExportFileSecurity.freshURL(fileName: "TacMap-\(stamp).geojson")
-        do {
-            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            try ExportFileSecurity.protect(url)
-            return url
-        } catch {
-            ExportFileSecurity.remove(url)
-            throw error
-        }
     }
 
     // MARK: - Feature builders
 
-    private static func feature(for wp: Waypoint, layer: DrawingLayer? = nil) -> [String: Any] {
+    // JSONSerialization raises an Objective-C exception for NaN or infinity.
+    // Reject them as we build features so a failed export can be dismissed.
+    private static func finite(_ value: Double) throws -> Double {
+        guard value.isFinite else { throw CocoaError(.coderInvalidValue) }
+        return value
+    }
+
+    private static func coordinates(_ point: Coordinate2D) throws -> [Double] {
+        [try finite(point.longitude), try finite(point.latitude)]
+    }
+
+    private static func feature(for wp: Waypoint, layer: DrawingLayer?,
+                                dates: ISO8601DateFormatter, displayName: String) throws -> [String: Any] {
         var props: [String: Any] = [
             "name":        wp.name,
             // Android legacy metadata.
             "source":      "symbol",
             "kind":        legacyKindDescriptor(wp.kind),
-            "kind_display": wp.kind.displayName,
+            "kind_display": displayName,
             // simplestyle marker key
             "marker-color": markerColor(for: wp.kind),
             "marker-symbol": markerSymbol(for: wp.kind),
             // namespaced metadata
             "tacticalmaps:category": kindCategory(wp.kind),
             "tacticalmaps:kind":     kindDescriptor(wp.kind),
-            "tacticalmaps:created_at": ISO8601DateFormatter().string(from: wp.createdAt)
+            "tacticalmaps:created_at": dates.string(from: wp.createdAt)
         ]
         props["created_at"] = props["tacticalmaps:created_at"]
         // Task/control-measure colour - shared lowercase token set so it
@@ -114,13 +133,13 @@ enum GeoJSONExporter {
             }
         }
         if let m = wp.kind.controlMeasure {
-            props["tacticalmaps:tcm_name"] = m.displayName
+            props["tacticalmaps:tcm_name"] = displayName
             props["tacticalmaps:tcm_asset"] = m.assetName
-            props["rotation"] = wp.rotation
-            props["scale_x"] = wp.scaleX
-            props["scale_y"] = wp.scaleY
-            props["tacticalmaps:scale_x"] = wp.scaleX
-            props["tacticalmaps:scale_y"] = wp.scaleY
+            props["rotation"] = try finite(wp.rotation)
+            props["scale_x"] = try finite(wp.scaleX)
+            props["scale_y"] = try finite(wp.scaleY)
+            props["tacticalmaps:scale_x"] = props["scale_x"]
+            props["tacticalmaps:scale_y"] = props["scale_y"]
             if wp.rotation != 0 {
                 // Round to 1 deg. Sub-degree precision is meaningless for a
                 // hand-dialed slider and just clutters the diff.
@@ -143,7 +162,7 @@ enum GeoJSONExporter {
             props["notes"] = n
         }
         if let e = wp.elevation {
-            props["tacticalmaps:elevation_m"] = e
+            props["tacticalmaps:elevation_m"] = try finite(e)
             props["elevation_m"] = e
         }
 
@@ -152,7 +171,7 @@ enum GeoJSONExporter {
             "id":   wire(wp.id),
             "geometry": [
                 "type":        "Point",
-                "coordinates": [wp.longitude, wp.latitude]
+                "coordinates": [try finite(wp.longitude), try finite(wp.latitude)]
             ],
             "properties": props
         ]
@@ -163,13 +182,14 @@ enum GeoJSONExporter {
     /// ids byte-identical and avoid sync churn.
     private static func wire(_ id: UUID) -> String { id.uuidString.lowercased() }
 
-    private static func feature(for shape: DrawingShape, layer: DrawingLayer? = nil) -> [String: Any] {
+    private static func feature(for shape: DrawingShape, layer: DrawingLayer?,
+                                dates: ISO8601DateFormatter) throws -> [String: Any] {
         var props: [String: Any] = [
             "source":                  "drawing",
             "kind":                    shape.kind.rawValue,
             "tacticalmaps:category":   "drawing",
             "tacticalmaps:kind":       shape.kind.rawValue,
-            "tacticalmaps:created_at": ISO8601DateFormatter().string(from: shape.createdAt)
+            "tacticalmaps:created_at": dates.string(from: shape.createdAt)
         ]
         props["created_at"] = props["tacticalmaps:created_at"]
         if let n = shape.name  { props["name"]        = n }
@@ -184,11 +204,11 @@ enum GeoJSONExporter {
 
         // simplestyle-spec keys (interoperable + read by the Android importer).
         props["stroke"]       = shape.style.strokeColorHex
-        props["stroke-width"] = shape.style.strokeWidth
+        props["stroke-width"] = try finite(shape.style.strokeWidth)
         props["tacticalmaps:stroke_unit"] = "dp"
         if shape.kind == .polygon {
             if let f = shape.style.fillColorHex { props["fill"] = f }
-            props["fill-opacity"] = shape.style.fillOpacity
+            props["fill-opacity"] = try finite(shape.style.fillOpacity)
         }
         // Dash style: shared namespaced key, both plaforms emit and read it.
         props["tacticalmaps:stroke_style"] = shape.style.dashPattern != nil ? "dashed" : "solid"
@@ -199,7 +219,7 @@ enum GeoJSONExporter {
         // file imports drop them because object IDs may be remapped.
         if let anchor = shape.anchorWaypointID, let radius = shape.ringRadiusMetres {
             props["tacticalmaps:anchor_id"] = wire(anchor)
-            props["tacticalmaps:ring_radius_m"] = radius
+            props["tacticalmaps:ring_radius_m"] = try finite(radius)
         }
 
         // Export the RENDERED geometry, rotation + scale baked in (matching
@@ -212,18 +232,18 @@ enum GeoJSONExporter {
             let c = baked.first ?? Coordinate2D(latitude: 0, longitude: 0)
             geometry = [
                 "type":        "Point",
-                "coordinates": [c.longitude, c.latitude]
+                "coordinates": try coordinates(c)
             ]
 
         case .polyline, .freedraw:
             geometry = [
                 "type":        "LineString",
-                "coordinates": baked.map { [$0.longitude, $0.latitude] }
+                "coordinates": try baked.map(coordinates)
             ]
 
         case .polygon:
             // GeoJSON rings must be closed (first == last), so close if needed.
-            var coords = baked.map { [$0.longitude, $0.latitude] }
+            var coords = try baked.map(coordinates)
             if let first = coords.first, let last = coords.last, first != last {
                 coords.append(first)
             }

@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
                 // change tho, and the credential screen's pause still relocked the key
                 runCatching { DataKey.unlock() }
                     .onSuccess {
+                        (application as TacticalApp).trackRecorder.reloadAfterUnlock()
                         missionKeyError.value = null
                         missionKeyReady.value = true
                     }
@@ -616,6 +617,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
             false
         }
         if (missionKeyReady.value) {
+            (application as TacticalApp).trackRecorder.reloadAfterUnlock()
             continuePendingTrackRecordingStart()
             window.decorView.post { requestInitialLiveMapLocationIfReady() }
         }
@@ -718,17 +720,40 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
             )
             return
         }
-        if (!recorder.prepareStart()) return
-        runCatching { TrackRecordingService.start(this) }
-            .onFailure {
-                recorder.failRecording(Messages.recordingBackgroundStartFailedMessage(it.message ?: "null"))
+        recorder.prepareStartAsync {
+            // Archiving a long outing may outlive the Activity or its permission.
+            // The service must still be started by a visible, unlocked Activity.
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                isFinishing || locked.value || !missionKeyReady.value
+            ) {
+                recorder.failRecording(Messages.recordingVisibleRequiredMessage())
+                return@prepareStartAsync
             }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            showNotificationPermissionExplanationOnce()
+            val current = AndroidTrackRecordingPreflight.inspect(
+                context = this,
+                activityVisible = true,
+                locationAccess = currentLocationAccess(),
+                gpsEnabled = runCatching {
+                    getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)
+                }.getOrDefault(false),
+            )
+            if (!current.canStart) {
+                recorder.failRecording(
+                    current.pendingMessage ?: Messages.recordingPrerequisitesUnavailableMessage(),
+                    current.settingsTarget,
+                )
+                return@prepareStartAsync
+            }
+            runCatching { TrackRecordingService.start(this) }.onFailure {
+                recorder.failRecording(Messages.recordingBackgroundStartFailedMessage(it.message ?: "null"))
+                return@prepareStartAsync
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                showNotificationPermissionExplanationOnce()
+            }
         }
     }
 
