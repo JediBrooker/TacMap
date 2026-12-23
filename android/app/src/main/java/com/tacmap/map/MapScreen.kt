@@ -670,8 +670,8 @@ internal fun MapScreen(
     val selectedDrawing = drawingDocument.features.firstOrNull { it.id == selectedDrawingId }
     // viewer: symbols and drawings still draw, but nothing gets a controls card. a
     // selection that sneaks in (search result, trial lapsing mid selection) is dropped
-    LaunchedEffect(fullVersionState.value, selectedWaypointId, selectedDrawingId) {
-        if (!fullVersionState.value) {
+    LaunchedEffect(fullVersionState.value, graphicsLocked, selectedWaypointId, selectedDrawingId) {
+        if (!fullVersionState.value || graphicsLocked) {
             if (selectedWaypointId != null) vm.selectWaypoint(null)
             if (selectedDrawingId != null) {
                 drawingStore.revertPreview()
@@ -683,11 +683,8 @@ internal fun MapScreen(
     val safeActiveLayerId = drawingDocument.layers.firstOrNull { it.id == activeDrawingLayerId }?.id
         ?: drawingDocument.layers.firstOrNull()?.id
         ?: DrawingDocument.DEFAULT_LAYER_ID
-    val quickAddLayerId = drawingDocument.layers
-        .firstOrNull { it.id == activeDrawingLayerId && it.isVisible }
-        ?.id
-        ?: drawingDocument.layers.firstOrNull { it.isVisible }?.id
-        ?: safeActiveLayerId
+    val visibleLayerId = visibleSymbolLayerId(drawingDocument.layers, activeDrawingLayerId)
+    val quickAddLayerId = visibleLayerId ?: safeActiveLayerId
     val quickAddAllowed = !calibrating &&
         !measureSession.isActive &&
         activeDrawTool == null &&
@@ -1311,6 +1308,7 @@ internal fun MapScreen(
                 drawings = drawingDocument.features,
                 drawingLayers = drawingDocument.layers,
                 draftDrawing = draftDrawing,
+                measuring = measureSession.isActive,
                 measurePoints = if (measureSession.isActive) measureSession.points.toList() else emptyList(),
                 graphicsLocked = graphicsLocked,
                 userLocationVisible = userLocationVisible,
@@ -1543,22 +1541,29 @@ internal fun MapScreen(
                 if (ui.display.provisional) CalibrationReadout.NotGeoreferenced else CalibrationReadout.Preview(ui.showsPreview)
             },
             onCycleCoordinateType = { vm.opsec.setPrimaryCoordinateType(primaryCoordinateType.next) },
-            onDropPin = {
+            onDropPin = if (!quickAddAllowed || !fullVersionState.value) null else (dropPin@{
+                if (graphicsLocked) return@dropPin
                 val (lat, lng) = headerCoordinate
-                val activeLayerId = drawingDocument.layers
-                    .firstOrNull { it.isVisible }?.id
-                    ?: com.tacmap.drawings.DrawingDocument.DEFAULT_LAYER_ID
-                val waypoint = com.tacmap.waypoints.Waypoint(
-                        name = primaryCoordinateDisplay.text,
-                        latitude = lat,
-                        longitude = lng,
-                        kind = com.tacmap.waypoints.WaypointKind.Generic,
-                        layerId = activeLayerId
+                if (visibleLayerId == null) {
+                    val revealed = performDrawingMutation(
+                        DrawingMutationIntent.VISIBILITY,
+                        persist = { drawingStore.setLayerVisible(quickAddLayerId, true) },
                     )
+                    if (!revealed.saved) return@dropPin
+                }
+                val waypoint = com.tacmap.waypoints.Waypoint(
+                    name = primaryCoordinateDisplay.text,
+                    latitude = lat,
+                    longitude = lng,
+                    kind = com.tacmap.waypoints.WaypointKind.Generic,
+                    layerId = quickAddLayerId,
+                )
                 if (persistNewSymbol(waypoint) { waypointStore.add(it) } is DurableSymbolCreation.Failed) {
                     scope.launch { snackbarHostState.showSnackbar(SYMBOL_CREATION_ERROR) }
+                } else {
+                    symbologyVisible = true
                 }
-            }
+            })
         )
         // The online-tiles warning used to sit here under the header, but that's
         // where the live-tracking record badge goes - they collided. It's paired
@@ -1687,7 +1692,11 @@ internal fun MapScreen(
                         locked = !fullVersionState.value,
                         onClick = {
                             hamburgerOpen = false
-                            whenUnlocked(L10n.text("Drawings")) { showDrawingSheet = true }
+                            whenUnlocked(L10n.text("Drawings")) {
+                                if (graphicsLocked) {
+                                    scope.launch { snackbarHostState.showSnackbar(Messages.graphicsUnlockToEdit()) }
+                                } else showDrawingSheet = true
+                            }
                         },
                     )
                     DropdownMenuItem(
@@ -1887,7 +1896,7 @@ internal fun MapScreen(
                         },
                     )
                 }
-                if (!calibrating) UndoRedoButtons(
+                if (!calibrating && !graphicsLocked) UndoRedoButtons(
                     canUndo = canUndo,
                     canRedo = canRedo,
                     onUndo = {
@@ -1911,7 +1920,7 @@ internal fun MapScreen(
                         }
                     }
                 )
-                if (!calibrating) Box(Modifier.tourTarget(tourTargets, TourTarget.LOCK)) {
+                if (!calibrating && activeDrawTool == null) Box(Modifier.tourTarget(tourTargets, TourTarget.LOCK)) {
                     LockButton(
                         locked = graphicsLocked,
                         onToggle = {
@@ -1983,7 +1992,7 @@ internal fun MapScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 16.dp)
             )
-        } else if (selectedDrawing != null) {
+        } else if (selectedDrawing != null && !graphicsLocked) {
             DrawingFeatureEditBar(
                 feature = selectedDrawing,
                 layers = drawingDocument.layers,
@@ -2028,7 +2037,7 @@ internal fun MapScreen(
                     .widthIn(max = 390.dp)
                     .fillMaxWidth()
             )
-        } else if (selected != null) {
+        } else if (selected != null && !graphicsLocked) {
             SymbolControlsCard(
                 waypoint = selected,
                 layers = drawingDocument.layers,
@@ -2128,7 +2137,7 @@ internal fun MapScreen(
 
     val quickMode = quickAddEditorMode
     val capturedQuickTarget = quickAddTarget
-    if (quickMode != null && capturedQuickTarget != null) {
+    if (quickAddAllowed && fullVersionState.value && quickMode != null && capturedQuickTarget != null) {
         SymbolEditorDialog(
             mode = quickMode,
             initialName = "",
@@ -2153,6 +2162,7 @@ internal fun MapScreen(
                 when (val result = persistNewSymbol(added) { waypointStore.add(it) }) {
                     is DurableSymbolCreation.Saved -> {
                         selectedDrawingId = null
+                        symbologyVisible = true
                         drawingDocument.layers
                             .firstOrNull { it.id == capturedQuickTarget.layerId && !it.isVisible }
                             ?.let { hiddenLayer ->
@@ -2183,7 +2193,8 @@ internal fun MapScreen(
             waypoints = waypoints,
             crosshairLat = cameraLat,
             crosshairLng = cameraLng,
-            activeLayerId = safeActiveLayerId,
+            readOnly = graphicsLocked,
+            activeLayerId = quickAddLayerId,
             layers = drawingDocument.layers,
             store = waypointStore,
             defaultTaskScale = TaskGraphicSizing.defaultScale(cameraViewportState),
@@ -2195,7 +2206,7 @@ internal fun MapScreen(
         )
     }
 
-    if (showDrawingSheet) {
+    if (showDrawingSheet && !graphicsLocked) {
         DrawingLayersSheet(
             layers = drawingDocument.layers,
             features = drawingDocument.features,
@@ -2802,6 +2813,8 @@ internal fun MapScreen(
             waypoints = waypoints,
             drawings = drawingDocument.features,
             layers = drawingDocument.layers,
+            symbolsVisible = symbologyVisible,
+            drawingsVisible = drawingsVisible,
             onDismiss = { exportPreview = null },
         )
         ExportPreviewKind.GPX -> GpxExportPreviewDialog(

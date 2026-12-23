@@ -36,7 +36,7 @@ struct MGRSHeaderView: View {
     /// True when elevation is approximate (offline cache). Shown with
     /// leading "~". Defaults false (fresh/live reading).
     var elevationIsApproximate: Bool = false
-    /// Coordinate currently displayed (live or crosshair). Used for
+    /// Crosshair coordinate currently displayed. Used for
     /// the long-press "drop pin" action.
     var coordinate: CLLocationCoordinate2D? = nil
     var onDropPin: ((CLLocationCoordinate2D, String) -> Void)? = nil
@@ -124,7 +124,9 @@ struct MGRSHeaderView: View {
         // OD-F15: while provisional there's no coordinate to copy, VoiceOver
         // reads NOT GEOREFERENCED and nothing about MGRS
         .accessibilityHint(
-            notGeoreferenced ? "" : Messages.coordinateCopyHint(resolvedCoordinate.format.shortLabel)
+            notGeoreferenced ? "" : (onDropPin == nil
+                ? Messages.coordinateCopyOnly()
+                : Messages.coordinateCopyHint(resolvedCoordinate.format.shortLabel))
         )
     }
 

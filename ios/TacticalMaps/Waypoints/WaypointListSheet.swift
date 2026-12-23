@@ -9,6 +9,7 @@ struct WaypointListSheet: View {
     @ObservedObject var waypointStore: WaypointStore
     @ObservedObject var drawingStore: DrawingStore
     @ObservedObject var mapVM: MapViewModel
+    let readOnly: Bool
     @Environment(\.dismiss) private var dismiss
 
     @State private var editing: Waypoint? = nil
@@ -23,7 +24,9 @@ struct WaypointListSheet: View {
         NavigationStack {
             List {
                 Section(L10n.text("Symbology (%1$@)", waypointStore.waypoints.count)) {
-                    if waypointStore.waypoints.isEmpty {
+                    if readOnly {
+                        Text(Messages.graphicsUnlockToEdit()).foregroundStyle(.secondary)
+                    } else if waypointStore.waypoints.isEmpty {
                         Text(L10n.text("No symbols yet. Pan the crosshair to a feature and tap “Add at Crosshair” below."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -45,7 +48,7 @@ struct WaypointListSheet: View {
                     Section {
                         ForEach(section.waypoints) { wp in
                             Button {
-                                editing = wp
+                                if readOnly { flyTo(wp) } else { editing = wp }
                             } label: {
                                 row(for: wp)
                             }
@@ -60,9 +63,11 @@ struct WaypointListSheet: View {
                             // nuke mission data outright, make them tap Delete
                             // then confirm.
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    pendingDelete = wp
-                                } label: { Label(L10n.text("Delete"), systemImage: "trash") }
+                                if !readOnly {
+                                    Button(role: .destructive) {
+                                        pendingDelete = wp
+                                    } label: { Label(L10n.text("Delete"), systemImage: "trash") }
+                                }
                             }
                         }
                     } header: {
@@ -72,15 +77,17 @@ struct WaypointListSheet: View {
                     }
                 }
 
-                Section {
-                    Button {
-                        creatingAt = mapVM.cameraCentre
-                    } label: {
-                        Label(L10n.text("Add at Crosshair"), systemImage: "plus.circle.fill")
+                if !readOnly {
+                    Section {
+                        Button {
+                            creatingAt = mapVM.cameraCentre
+                        } label: {
+                            Label(L10n.text("Add at Crosshair"), systemImage: "plus.circle.fill")
+                        }
+                    } footer: {
+                        Text(L10n.text("Swipe right on a symbol to fly to it; swipe left to delete."))
+                            .font(.caption2)
                     }
-                } footer: {
-                    Text(L10n.text("Swipe right on a symbol to fly to it; swipe left to delete."))
-                        .font(.caption2)
                 }
             }
             .navigationTitle(L10n.text("Symbology"))
@@ -99,7 +106,8 @@ struct WaypointListSheet: View {
                     waypointStore: waypointStore,
                     defaultCoordinate: coord,
                     defaultScale: mapVM.defaultControlMeasureScale,
-                    defaultLayerID: drawingStore.activeLayerID ?? DrawingLayer.legacyFallbackID
+                    defaultLayerID: DropPinMissionMutation.visibleLayerID(active: drawingStore.activeLayerID, layers: drawingStore.layers)
+                        ?? drawingStore.activeLayerID ?? DrawingLayer.legacyFallbackID
                 )
             }
             .confirmationDialog(

@@ -4,6 +4,15 @@ import XCTest
 @testable import TacticalMaps
 
 final class FieldSafetyTests: XCTestCase {
+    func testQuickPinPrefersVisibleActiveLayerThenVisibleFallback() {
+        let first = DrawingLayer(name: "First", defaultColorHex: "#112233")
+        var active = DrawingLayer(name: "Active", defaultColorHex: "#FF8800")
+        XCTAssertEqual(DropPinMissionMutation.visibleLayerID(active: active.id, layers: [first, active]), active.id)
+        active.visible = false
+        XCTAssertEqual(DropPinMissionMutation.visibleLayerID(active: active.id, layers: [first, active]), first.id)
+        XCTAssertNil(DropPinMissionMutation.visibleLayerID(active: nil, layers: [active]))
+    }
+
     func testTypingLocalNameDoesNotRequestPlacesEvenWithOnlineWeatherEnabled() async throws {
         let offline = OfflineSearchEngine.search("Cedar Grove", anchor: .init(latitude: 45, longitude: 10), records: [])
         _ = try await OnlinePlaceLookup.perform(rawQuery: "Cedar Grove", offlineOutput: offline, onlineLookups: true) {

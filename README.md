@@ -129,6 +129,9 @@ quadrangle (public domain) rendered live over the satellite. Run
 - **Layers & labels** — drawings and symbols share one layer model, so toggling
   a layer hides both at once. Per-feature labels are off by default and toggled
   from **☰ → Layers and Labels**.
+- **Lock graphics** prevents accidental on-map changes. You can still copy
+  coordinates, browse symbols and fly to a point. Unlock to drop pins, add or
+  edit graphics, or use the map's undo and redo buttons. Unit Sync stays live.
 - **Undo / redo** for every placement, edit and delete — the system
   `UndoManager` on iOS (shake-to-undo + ⌘Z) and a snapshot stack on Android,
   both surfaced as on-map buttons.
@@ -136,6 +139,10 @@ quadrangle (public domain) rendered live over the satellite. Run
   (stroke / stroke-width / fill / fill-opacity / marker-color / marker-symbol
   with [Maki icon] names). Round-trips through **geojson.io, GitHub gists,
   Mapbox, Felt, Leaflet, QGIS, ArcGIS, Google Earth**.
+  The GeoJSON preview starts with **Visible layers** and notes off. **All
+  layers** includes hidden and unassigned objects. **Include notes** adds the
+  note and description fields. The preview freezes the selection when you open
+  it. Reopen it to include later edits.
 - **Export KML or KMZ** for Google Earth, ATAK and GIS tools. Layers become
   folders (hidden layers export hidden), drawings keep their colours and
   widths, and each symbol carries its MGRS grid. **KMZ with Symbols** also
@@ -149,8 +156,8 @@ quadrangle (public domain) rendered live over the satellite. Run
 
 - **Measure distance, bearing and area** — tap successive map points to see
   total distance, the latest segment's bearing in degrees or NATO mils, and
-  enclosed area for three or more points. Undo vertices or close the tool;
-  measurements are temporary and do not create saved drawings.
+  enclosed area for three or more points. Measurements follow the short path
+  across the date line. Undo vertices or close the tool to clear the measurement.
 - **Elevation profile & line of sight** — the terrain button on the Measure bar
   or on a selected line plots the ground along it (lowest, highest, climb and
   descent), with a draggable height readout. For two points it checks line of
@@ -159,8 +166,11 @@ quadrangle (public domain) rendered live over the satellite. Run
   ground. Heights come from Open-Meteo's Copernicus DEM, so it needs online
   lookups.
 - **Background route recording** stores each accepted fix in an encrypted track
-  log and exports the route separately as standard GPX. **Export All Mission
-  Objects** creates GeoJSON for waypoints, symbols, drawings, and layers.
+  log and exports the route separately as standard GPX. On iOS, a saved
+  recording blocks a new one until you discard it. Export GPX first if you
+  need a copy. If recovery fails, retry before confirming deletion.
+  **Export All Mission Objects** includes hidden layers and notes for waypoints,
+  symbols and drawings, regardless of the separate GeoJSON preview settings.
 
 ### Weather, sun & moon
 

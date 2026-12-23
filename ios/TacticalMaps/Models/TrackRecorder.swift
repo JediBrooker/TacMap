@@ -157,7 +157,7 @@ final class RecordingCoordinator: ObservableObject {
 }
 
 /// Accumulates GPS fixes into a track while recording. Fed by ContentView from
-/// `LocationService.lastLocation`. Foreground + background (background only
+/// `LocationService.recordingFixes`. Foreground + background (background only
 /// while recording, via `LocationService.setBackgroundUpdates`).
 ///
 /// Each fix gets appended + fsync'd to
@@ -188,7 +188,10 @@ final class TrackRecorder: ObservableObject {
     /// Min spacing between stored fixes. Drops GPS jitter so a stationary
     /// device doesn't bloat the track.
     private let minSpacingMetres: Double = 2
-    private let maxRecoveryBytes = 64 * 1024 * 1024
+    // A non-empty log can exist even if no point could be decoded.
+    @Published private(set) var hasSavedTrack = false
+    private var sessionStart = Date.distantFuture
+    private static let maxLineBytes = 64 * 1024
     /// Scoped copy used only by a recording explicitly started by the user.
     /// The app may clear DataKey's global cache on background/App Lock without
     /// interrupting the already-authorised background recording.
@@ -202,7 +205,8 @@ final class TrackRecorder: ObservableObject {
 
     private let fileURL: URL
     private let attributeReader: (String) throws -> [FileAttributeKey: Any]
-    private let textReader: (URL) throws -> String
+    private let openRecording: (URL) throws -> FileHandle
+    private let removeRecording: (URL) throws -> Void
     private let requiresSealedPolicy: (String, Data) throws -> Bool
     private let markSealedPolicy: (String, Data) throws -> Void
 
@@ -226,9 +230,8 @@ final class TrackRecorder: ObservableObject {
         attributeReader: @escaping (String) throws -> [FileAttributeKey: Any] = {
             try FileManager.default.attributesOfItem(atPath: $0)
         },
-        textReader: @escaping (URL) throws -> String = {
-            try String(contentsOf: $0, encoding: .utf8)
-        },
+        openRecording: @escaping (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) },
+        removeRecording: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
         requiresSealedPolicy: @escaping (String, Data) throws -> Bool = {
             try SealedMigrationPolicy.requiresSealed($0, key: $1)
         },
@@ -238,7 +241,8 @@ final class TrackRecorder: ObservableObject {
     ) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         self.attributeReader = attributeReader
-        self.textReader = textReader
+        self.openRecording = openRecording
+        self.removeRecording = removeRecording
         self.requiresSealedPolicy = requiresSealedPolicy
         self.markSealedPolicy = markSealedPolicy
         recover()
@@ -256,6 +260,7 @@ final class TrackRecorder: ObservableObject {
                     throw CocoaError(.fileReadUnknown)
                 }
                 guard size.int64Value == 0 else {
+                    hasSavedTrack = true
                     persistMessage = Messages.trackSavedExistsMessage()
                     return false
                 }
@@ -274,6 +279,8 @@ final class TrackRecorder: ObservableObject {
             try handle.synchronize()
             try handle.close()
             recordingKey = key
+            sessionStart = Date()
+            hasSavedTrack = false
             points = []
             recovered = false
             persistError = nil
@@ -296,34 +303,57 @@ final class TrackRecorder: ObservableObject {
     }
 
     /// Clear the current (recorded or recovered) track and remove its file.
-    func discard() {
+    @discardableResult
+    func discard() -> Bool {
+        guard !requiresUnlock, !isRecording else { return false }
+        do {
+            do {
+                let attrs = try attributeReader(fileURL.path)
+                guard attrs[.type] as? FileAttributeType == .typeRegular else {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                try removeRecording(fileURL)
+            } catch {
+                guard Self.isNoSuchFile(error) else { throw error }
+            }
+            // An unreadable path is not proof of deletion.
+            do {
+                _ = try attributeReader(fileURL.path)
+                throw CocoaError(.fileWriteUnknown)
+            } catch {
+                guard Self.isNoSuchFile(error) else { throw error }
+            }
+        } catch {
+            persistMessage = Messages.trackRemovalFailedMessage("").withArgument(0, error.displayMessage)
+            return false
+        }
+        try? FileManager.default.removeItem(at: legacyMarkerURL)
+        hasSavedTrack = false
         points = []
         recovered = false
-        isRecording = false
         recordingKey = nil
-        try? FileManager.default.removeItem(at: fileURL)
-        try? FileManager.default.removeItem(at: legacyMarkerURL)
+        persistMessage = nil
+        return true
     }
 
     func ingest(_ location: CLLocation) {
-        guard isRecording else { return }
+        guard isRecording, CLLocationCoordinate2DIsValid(location.coordinate),
+              location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
+              location.timestamp >= sessionStart, location.timestamp.timeIntervalSinceNow <= 5 else { return }
         if let last = points.last {
+            guard location.timestamp > last.time else { return }
             let prev = CLLocation(latitude: last.coordinate.latitude,
                                   longitude: last.coordinate.longitude)
             if prev.distance(from: location) < minSpacingMetres { return }
         }
-        guard location.coordinate.latitude.isFinite,
-              location.coordinate.longitude.isFinite,
-              abs(location.coordinate.latitude) <= 90,
-              abs(location.coordinate.longitude) <= 180 else { return }
         let point = TrackPoint(
             coordinate: location.coordinate,
-            // verticalAccuracy < 0 means altitude is invalid.
-            elevation: location.verticalAccuracy >= 0 ? location.altitude : nil,
+            elevation: location.verticalAccuracy > 0 && location.altitude.isFinite ? location.altitude : nil,
             time: location.timestamp
         )
         do {
             try append(point) // persist before a shown fix becomes observable
+            if !hasSavedTrack { hasSavedTrack = true }
             points.append(point)
             persistError = nil
         } catch {
@@ -372,12 +402,37 @@ final class TrackRecorder: ObservableObject {
         try handle.synchronize() // fsync, force to stable storage
     }
 
+    private enum RecoveryError: Error { case oversizedLine, plaintextAfterMigration }
+
+    // Bound the unfinished record, not the duration of the trip. A truncated
+    // final sealed record is handled like any other unreadable sealed record.
+    private func readLines(_ consume: (String) throws -> Void) throws {
+        let file = try openRecording(fileURL)
+        defer { try? file.close() }
+        var pending = Data()
+        while let chunk = try file.read(upToCount: Self.maxLineBytes), !chunk.isEmpty {
+            var start = chunk.startIndex
+            while start < chunk.endIndex {
+                let end = chunk[start...].firstIndex(of: 0x0A) ?? chunk.endIndex
+                guard pending.count + end - start <= Self.maxLineBytes else { throw RecoveryError.oversizedLine }
+                pending.append(chunk[start..<end])
+                if end == chunk.endIndex { break }
+                if pending.last == 0x0D { pending.removeLast() }
+                if !pending.isEmpty { try consume(String(decoding: pending, as: UTF8.self)) }
+                pending.removeAll(keepingCapacity: true)
+                start = end + 1
+            }
+        }
+        if !pending.isEmpty { try consume(String(decoding: pending, as: UTF8.self)) }
+    }
+
     private func recover() {
         let attrs: [FileAttributeKey: Any]
         do {
             attrs = try attributeReader(fileURL.path)
         } catch {
             if Self.isNoSuchFile(error) {
+                hasSavedTrack = false
                 requiresUnlock = false
                 return
             }
@@ -388,19 +443,9 @@ final class TrackRecorder: ObservableObject {
             markRecoveryUnavailable(CocoaError(.fileReadUnknown))
             return
         }
-        guard size.int64Value <= Int64(maxRecoveryBytes) else {
-            persistMessage = Messages.trackTooLargeMessage()
-            return
-        }
-        let text: String
-        do {
-            text = try textReader(fileURL)
-        } catch {
-            if Self.isNoSuchFile(error) {
-                requiresUnlock = false
-                return
-            }
-            markRecoveryUnavailable(error)
+        hasSavedTrack = size.int64Value > 0
+        guard hasSavedTrack else {
+            requiresUnlock = false
             return
         }
         let key: Data
@@ -432,46 +477,49 @@ final class TrackRecorder: ObservableObject {
             markRecoveryUnavailable(error)
             return
         }
-        if sealedOnly && text.split(separator: "\n").contains(where: {
-            !SealedEnvelope.isSealedLine(String($0))
-        }) {
-            persistMessage = Messages.trackIntegrityFailedMessage()
-            return
-        }
         var sawLegacyLine = false
         var invalidLegacyLine = false
-        let restored: [TrackPoint] = text.split(separator: "\n").compactMap { raw in
-            let line = String(raw)
-            let json: Data?
-            if SealedEnvelope.isSealedLine(line) {
-                json = SealedEnvelope.openLine(key: key, line: line, label: Self.label)
+        var restored: [TrackPoint] = []
+        do {
+            try readLines { line in
+                let sealed = SealedEnvelope.isSealedLine(line)
+                if !sealed {
+                    guard !sealedOnly else { throw RecoveryError.plaintextAfterMigration }
+                    sawLegacyLine = true
+                }
+                let json = sealed ? SealedEnvelope.openLine(key: key, line: line, label: Self.label) : Data(line.utf8)
+                guard let json, let sp = try? decoder.decode(StoredPoint.self, from: json),
+                      sp.lat.isFinite, sp.lon.isFinite, sp.t.isFinite,
+                      abs(sp.lat) <= 90, abs(sp.lon) <= 180, sp.ele?.isFinite != false else {
+                    if sealed { persistMessage = Messages.trackLineRecoveryFailedMessage() }
+                    else { invalidLegacyLine = true }
+                    return
+                }
+                restored.append(TrackPoint(coordinate: .init(latitude: sp.lat, longitude: sp.lon),
+                                           elevation: sp.ele, time: Date(timeIntervalSince1970: sp.t)))
+            }
+        } catch RecoveryError.plaintextAfterMigration {
+            persistMessage = Messages.trackIntegrityFailedMessage()
+            return
+        } catch RecoveryError.oversizedLine {
+            persistMessage = Messages.trackTooLargeMessage()
+            return
+        } catch {
+            if Self.isNoSuchFile(error) {
+                hasSavedTrack = false
             } else {
-                sawLegacyLine = true // written by a pre-encryption build
-                json = line.data(using: .utf8)
+                markRecoveryUnavailable(error)
             }
-            guard let json, let sp = try? decoder.decode(StoredPoint.self, from: json) else {
-                if !SealedEnvelope.isSealedLine(line) { invalidLegacyLine = true }
-                else { persistMessage = Messages.trackLineRecoveryFailedMessage() }
-                return nil
-            }
-            guard sp.lat.isFinite, sp.lon.isFinite, sp.t.isFinite,
-                  abs(sp.lat) <= 90, abs(sp.lon) <= 180,
-                  sp.ele?.isFinite != false else {
-                if !SealedEnvelope.isSealedLine(line) { invalidLegacyLine = true }
-                return nil
-            }
-            return TrackPoint(coordinate: CLLocationCoordinate2D(latitude: sp.lat, longitude: sp.lon),
-                              elevation: sp.ele,
-                              time: Date(timeIntervalSince1970: sp.t))
+            return
         }
         if sawLegacyLine {
-            if invalidLegacyLine {
+            if invalidLegacyLine || persistMessage != nil {
                 persistMessage = Messages.trackLegacyLineInvalidMessage()
                 return
             } else {
                 guard reseal(restored, key: key) else { return }
             }
-        } else if !text.isEmpty {
+        } else {
             do {
                 // Existing ciphertext from a build predating the authenticated
                 // policy is not observable until the durable downgrade fence
@@ -483,6 +531,9 @@ final class TrackRecorder: ObservableObject {
                 return
             }
             if legacyMarker { try? FileManager.default.removeItem(at: legacyMarkerURL) }
+        }
+        if restored.isEmpty && persistMessage == nil {
+            persistMessage = Messages.trackLineRecoveryFailedMessage()
         }
         if !restored.isEmpty {
             points = restored
@@ -520,6 +571,12 @@ final class TrackRecorder: ObservableObject {
             persistMessage = Messages.trackReencryptFailedMessage("").withArgument(0, error.displayMessage)
             return false
         }
+    }
+
+    func retrySavedTrack() {
+        guard hasSavedTrack, points.isEmpty, !isRecording, !requiresUnlock else { return }
+        persistMessage = nil
+        recover()
     }
 
     func retryRecoveryAfterUnlock() {

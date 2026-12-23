@@ -61,28 +61,50 @@ object TrackLog {
     /**
      * Read every well-formed point, skipping any line that won't open (a partial
      * line from an interrupted write, or one that got mangled). Recovery must
-     * never throw. Plaintext lines written by a pre-encryption build still read,
+     * report I/O and policy failures to the recorder. Plaintext lines written by a pre-encryption build still read,
      * and get reported so the caller can [reseal].
      */
     fun read(file: File): Recovered {
         if (!file.exists()) return Recovered(emptyList(), false)
         val key = SafeStore.keyProvider.key()
         var legacy = false
-        val lines = file.readLines()
         val sealedOnly = SafeStore.isSealedOnlyAuthenticated(LABEL)
-        if (sealedOnly && lines.any { it.isNotBlank() && !SealedEnvelope.isSealedLine(it) }) {
-            throw java.io.IOException("plaintext track data rejected after sealed-only migration")
-        }
-        val points = lines.mapNotNull { line ->
-            if (line.isBlank()) return@mapNotNull null
-            if (SealedEnvelope.isSealedLine(line)) {
-                val plain = SealedEnvelope.openLine(key, line, LABEL) ?: return@mapNotNull null
-                runCatching { json.decodeFromString(TrackPoint.serializer(), plain.toString(Charsets.UTF_8)) }
-                    .getOrNull()
-            } else {
-                legacy = true
-                runCatching { json.decodeFromString(TrackPoint.serializer(), line) }.getOrNull()
+        val points = mutableListOf<TrackPoint>()
+        val decoder = TrackPoint.serializer()
+        fun consume(line: String) {
+            if (line.isBlank()) return
+            val text = when {
+                SealedEnvelope.isSealedLine(line) ->
+                    SealedEnvelope.openLine(key, line, LABEL)?.toString(Charsets.UTF_8) ?: return
+                sealedOnly -> throw java.io.IOException("plaintext track data rejected after sealed-only migration")
+                else -> {
+                    legacy = true
+                    line
+                }
             }
+            runCatching { json.decodeFromString(decoder, text) }.getOrNull()?.let(points::add)
+        }
+
+        // Bound even a corrupt log without a newline. Only decoded points and
+        // one unfinished record need to survive across reads.
+        file.bufferedReader().use { reader ->
+            val buffer = CharArray(8192)
+            val pending = StringBuilder()
+            while (true) {
+                val size = reader.read(buffer)
+                if (size < 0) break
+                for (i in 0 until size) {
+                    val c = buffer[i]
+                    if (c == '\n' || c == '\r') {
+                        if (pending.isNotEmpty()) consume(pending.toString())
+                        pending.setLength(0)
+                    } else {
+                        if (pending.length >= 64 * 1024) throw java.io.IOException("Track record exceeds size limit")
+                        pending.append(c)
+                    }
+                }
+            }
+            if (pending.isNotEmpty()) consume(pending.toString())
         }
         return Recovered(points, legacy)
     }

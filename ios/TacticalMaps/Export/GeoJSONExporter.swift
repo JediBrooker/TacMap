@@ -48,13 +48,21 @@ enum GeoJSONExporter {
                              drawings:  [DrawingShape],
                              layers:    [DrawingLayer] = []) throws -> URL {
         let json = try export(waypoints: waypoints, drawings: drawings, layers: layers)
+        return try writeFile(Data(json.utf8))
+    }
+
+    static func writeFile(_ bytes: Data) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: .now)
             .replacingOccurrences(of: ":", with: "-")
         let url = try ExportFileSecurity.freshURL(fileName: "TacMap-\(stamp).geojson")
-        guard let bytes = json.data(using: .utf8) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
-        try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-        try ExportFileSecurity.protect(url)
-        return url
+        do {
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            try ExportFileSecurity.protect(url)
+            return url
+        } catch {
+            ExportFileSecurity.remove(url)
+            throw error
+        }
     }
 
     // MARK: - Feature builders

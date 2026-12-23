@@ -348,12 +348,18 @@ object Messages {
         L10n.message("id.drawings_stroke_width", "Stroke width")
     fun drawingsStrokeWidthValue(width: String): String =
         L10n.message("id.drawings_stroke_width_value", "%1\$s pt", width)
+    fun exportAllLayers(): String =
+        L10n.message("id.export_all_layers", "All layers")
     fun exportGeojsonFormat(): String =
         L10n.message("id.export_geojson_format", "Format: GeoJSON FeatureCollection (RFC 7946) with simplestyle-spec styling. Opens in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS, Google Earth (via the GeoJSON-to-KML converter).")
     fun exportGpxEmpty(): String =
         L10n.message("id.export_gpx_empty", "No track recorded yet. Start recording from the menu, move, then export.")
     fun exportGpxFormat(): String =
         L10n.message("id.export_gpx_format", "Format: GPX 1.1 - opens in Garmin, Strava, Gaia GPS, QGIS, Google Earth, and most GPS tools.")
+    fun exportHiddenCount(count: String): String =
+        L10n.message("id.export_hidden_count", "Hidden or unassigned objects (%1\$s)", count)
+    fun exportIncludeNotes(): String =
+        L10n.message("id.export_include_notes", "Include notes")
     fun exportKmlTitle(): String =
         L10n.message("id.export_kml_title", "Export KML")
     fun exportKmzRow(): String =
@@ -368,12 +374,16 @@ object Messages {
         L10n.message("id.export_share_geojson", "Share GeoJSON file")
     fun exportShareGpx(): String =
         L10n.message("id.export_share_gpx", "Share GPX file")
+    fun exportVisibleLayers(): String =
+        L10n.message("id.export_visible_layers", "Visible layers")
     fun featureExport(): String =
         L10n.message("id.feature_export", "Exporting your data")
     fun featureImportVector(): String =
         L10n.message("id.feature_import_vector", "Importing GeoJSON and KML files")
     fun featureTrackRecording(): String =
         L10n.message("id.feature_track_recording", "Track recording")
+    fun graphicsUnlockToEdit(): String =
+        L10n.message("id.graphics_unlock_to_edit", "Unlock graphics to make changes.")
     fun importCollisionSummary(summary: String, count: String): String =
         L10n.message("id.import_collision_summary", "%1\$s Conflicting object IDs reassigned: %2\$s.", summary, count)
     fun importCollisionSummaryMessage(summary: String, count: String): LocalizedMessage =

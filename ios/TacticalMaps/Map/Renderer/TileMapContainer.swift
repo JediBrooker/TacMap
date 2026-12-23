@@ -134,17 +134,18 @@ struct TileMapContainer: UIViewRepresentable {
         // the trail rides with the Drawings toggle, and goes away while
         // calibrating like every other overlay
         context.coordinator.syncTrackVisibility(visibility.drawingsVisible && !calibrating)
+        let measurePoints = measureSession.renderPoints(near: view.camera.center.longitude)
         context.coordinator.updateOverlays(
             drawings: calibrating ? [] : DrawingVectorShapes.build(
                 drawings: drawingStore.visibleShapes,
                 drawingsVisible: visibility.drawingsVisible,
                 selectedDrawingID: mapVM.selectedDrawingID,
                 session: drawingSession,
-                measure: measureSession),
+                measurePoints: measurePoints),
             gridVisible: calibrating ? (calibration.gridOn && !provisional) : visibility.mgrsGridVisible,
             decorations: calibrating ? .init() : Coordinator.buildDecorations(
                 drawingStore: drawingStore, drawingSession: drawingSession,
-                measureSession: measureSession, visibility: visibility),
+                measurePoints: measurePoints, visibility: visibility),
             handles: calibrating ? [] : Coordinator.buildEditHandles(
                 selectedID: mapVM.selectedDrawingID, drawingStore: drawingStore),
             graphicsLocked: graphicsLocked,
@@ -685,7 +686,7 @@ struct TileMapContainer: UIViewRepresentable {
 
         static func buildDecorations(drawingStore: DrawingStore,
                                      drawingSession: DrawingSessionViewModel,
-                                     measureSession: MeasureSession,
+                                     measurePoints: [CLLocationCoordinate2D],
                                      visibility: LayerVisibility)
             -> DrawingDecorationsOverlayView.Model {
             var m = DrawingDecorationsOverlayView.Model()
@@ -696,10 +697,8 @@ struct TileMapContainer: UIViewRepresentable {
                                         colorHex: drawingSession.strokeColorHex))
                 }
             }
-            if measureSession.isActive {
-                for c in measureSession.points {
-                    m.dots.append(.init(lat: c.latitude, lon: c.longitude, colorHex: measureDotHex))
-                }
+            for c in measurePoints {
+                m.dots.append(.init(lat: c.latitude, lon: c.longitude, colorHex: measureDotHex))
             }
             // Point pins + name pills for finished shapes.
             guard visibility.drawingsVisible else { return m }

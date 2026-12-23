@@ -165,9 +165,12 @@
     <string name="drawings_rename_title">"Rename drawing"</string>
     <string name="drawings_stroke_width">"Stroke width"</string>
     <string name="drawings_stroke_width_value">"%1$s pt"</string>
+    <string name="export_all_layers">"All layers"</string>
     <string name="export_geojson_format">"Format: GeoJSON FeatureCollection (RFC 7946) with simplestyle-spec styling. Opens in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS, Google Earth (via the GeoJSON-to-KML converter)."</string>
     <string name="export_gpx_empty">"No track recorded yet. Start recording from the menu, move, then export."</string>
     <string name="export_gpx_format">"Format: GPX 1.1 - opens in Garmin, Strava, Gaia GPS, QGIS, Google Earth, and most GPS tools."</string>
+    <string name="export_hidden_count">"Hidden or unassigned objects (%1$s)"</string>
+    <string name="export_include_notes">"Include notes"</string>
     <string name="export_kml_title">"Export KML"</string>
     <string name="export_kmz_row">"KMZ with Symbols"</string>
     <string name="export_kmz_title">"Export KMZ with Symbols"</string>
@@ -175,9 +178,11 @@
     <string name="export_preview_truncated">"… (truncated, full file in Share)"</string>
     <string name="export_share_geojson">"Share GeoJSON file"</string>
     <string name="export_share_gpx">"Share GPX file"</string>
+    <string name="export_visible_layers">"Visible layers"</string>
     <string name="feature_export">"Exporting your data"</string>
     <string name="feature_import_vector">"Importing GeoJSON and KML files"</string>
     <string name="feature_track_recording">"Track recording"</string>
+    <string name="graphics_unlock_to_edit">"Unlock graphics to make changes."</string>
     <string name="import_collision_summary">"%1$s Conflicting object IDs reassigned: %2$s."</string>
     <string name="import_complete_summary">"Imported %1$s and %2$s."</string>
     <string name="import_failed">"Import failed: %1$s"</string>

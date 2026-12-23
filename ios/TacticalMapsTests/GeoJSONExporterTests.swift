@@ -7,6 +7,51 @@ import Foundation
 /// implicit polygon ring closure.
 final class GeoJSONExporterTests: XCTestCase {
 
+    func testPreviewAndSharedBytesUseOneSnapshotWithExplicitScopeAndNotes() throws {
+        var visible = DrawingLayer(name: "Visible", defaultColorHex: "#778899")
+        let hidden = DrawingLayer(name: "Hidden", visible: false, defaultColorHex: "#112233")
+        let marker = Waypoint(name: "Checkpoint", notes: "private marker", latitude: 45, longitude: 10,
+                              kind: .marker(MarkerSymbol(set: .airsoft, symbolID: "flag", colorHex: "#123456")),
+                              layerID: hidden.id)
+        let pin = Waypoint(name: "Pin", notes: "private pin", latitude: 46, longitude: 11, layerID: visible.id)
+        let line = DrawingShape(notes: "private drawing", kind: .polyline, coordinates: [
+            Coordinate2D(latitude: 1, longitude: 2), Coordinate2D(latitude: 3, longitude: 4)
+        ], layerID: visible.id)
+        let source = GeoJSONExportSnapshot(waypoints: [marker, pin], drawings: [line], layers: [visible, hidden])
+        visible.visible = false
+        for all in [false, true] {
+            for notes in [false, true] {
+                let preview = try source.prepare(allLayers: all, includeNotes: notes)
+                let url = try XCTUnwrap(preview.url)
+                defer { ExportFileSecurity.remove(url) }
+                let file = try Data(contentsOf: url)
+                XCTAssertEqual(preview.hiddenCount, 1)
+                XCTAssertTrue(file.starts(with: preview.prefix.utf8))
+                let root = try XCTUnwrap(JSONSerialization.jsonObject(with: file) as? [String: Any])
+                let features = try XCTUnwrap(root["features"] as? [[String: Any]])
+                XCTAssertEqual(preview.counts["marker"], all ? 2 : 1)
+                XCTAssertEqual(preview.counts["line"], 1)
+                XCTAssertEqual(features.count, preview.counts.values.reduce(0, +))
+                let properties = features.compactMap { $0["properties"] as? [String: Any] }
+                XCTAssertEqual(properties.filter { $0["name"] as? String == "Checkpoint" }.count, all ? 1 : 0)
+                XCTAssertEqual(properties.filter { $0["description"] != nil }.count, notes ? features.count : 0)
+                XCTAssertEqual(properties.filter { $0["notes"] != nil }.count, notes ? (all ? 2 : 1) : 0)
+            }
+        }
+        let filtered = GeoJSONExportSnapshot(waypoints: [pin], drawings: [line],
+            layers: [DrawingLayer(id: pin.layerID, name: "Shown", defaultColorHex: "#112233")],
+            symbolsVisible: false, drawingsVisible: false)
+        let empty = try filtered.prepare(allLayers: false, includeNotes: false)
+        XCTAssertNil(empty.url)
+        XCTAssertEqual(empty.hiddenCount, 2)
+        let alone = GeoJSONExportSnapshot(waypoints: [marker], drawings: [], layers: [hidden])
+        XCTAssertNil(try alone.prepare(allLayers: false, includeNotes: false).url)
+        let shared = try alone.prepare(allLayers: true, includeNotes: false)
+        defer { ExportFileSecurity.remove(shared.url) }
+        XCTAssertEqual(shared.counts["marker"], 1)
+        XCTAssertNotNil(shared.url)
+    }
+
     func testUnitAmplifiersRoundTripThroughProductionGeoJSONKeys() throws {
         let unit = Waypoint(
             name: "I11",

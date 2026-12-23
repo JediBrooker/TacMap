@@ -109,6 +109,9 @@ internal object DrawingDefaults {
     )
 }
 
+internal fun visibleSymbolLayerId(layers: List<com.tacmap.drawings.DrawingLayer>, activeId: String): String? =
+    layers.firstOrNull { it.id == activeId && it.isVisible }?.id ?: layers.firstOrNull { it.isVisible }?.id
+
 /**
  * Single production creation path for map-authored drawings. Android's
  * renderer stores pixels, while the cross-platform authoring contract is 3dp.

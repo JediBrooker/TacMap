@@ -8,7 +8,7 @@ enum DrawingVectorShapes {
                       drawingsVisible: Bool,
                       selectedDrawingID: UUID?,
                       session: DrawingSessionViewModel,
-                      measure: MeasureSession) -> [PDFVectorShape] {
+                      measurePoints: [CLLocationCoordinate2D]) -> [PDFVectorShape] {
         var vectors: [PDFVectorShape] = []
         if drawingsVisible {
             for shape in drawings
@@ -33,9 +33,9 @@ enum DrawingVectorShapes {
                 isSelected: false,
                 inProgress: true))
         }
-        if measure.isActive, measure.points.count >= 2 {
+        if measurePoints.count >= 2 {
             vectors.append(PDFVectorShape(
-                coords: measure.points,
+                coords: measurePoints,
                 isPolygon: false,
                 style: DrawingStyle(strokeColorHex: "#FFA500", fillColorHex: nil,
                                     strokeWidth: 3.0, fillOpacity: 0, dashPattern: [6, 4]),

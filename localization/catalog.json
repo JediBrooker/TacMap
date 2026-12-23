@@ -20821,5 +20821,120 @@
     "legacy": false,
     "accessor": "mapWaitingForFix",
     "parameters": []
+  },
+  "export_visible_layers": {
+    "en": "Visible layers",
+    "de": "Sichtbare Ebenen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON sharing scope restricted to objects on visible layers.",
+    "legacy": false,
+    "accessor": "exportVisibleLayers",
+    "parameters": []
+  },
+  "export_all_layers": {
+    "en": "All layers",
+    "de": "Alle Ebenen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON sharing scope including hidden and unassigned objects.",
+    "legacy": false,
+    "accessor": "exportAllLayers",
+    "parameters": []
+  },
+  "export_include_notes": {
+    "en": "Include notes",
+    "de": "Notizen einschließen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON privacy switch for object notes and descriptions.",
+    "legacy": false,
+    "accessor": "exportIncludeNotes",
+    "parameters": []
+  },
+  "export_hidden_count": {
+    "en": "Hidden or unassigned objects ({1})",
+    "de": "Ausgeblendete oder nicht zugeordnete Objekte ({1})",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Count of objects outside visible layers in the GeoJSON snapshot.",
+    "legacy": false,
+    "accessor": "exportHiddenCount",
+    "parameters": [
+      {
+        "name": "count",
+        "type": "string"
+      }
+    ]
+  },
+  "graphics_unlock_to_edit": {
+    "en": "Unlock graphics to make changes.",
+    "de": "Zum Bearbeiten die Grafiken entsperren.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Shown when the graphics lock prevents local map edits.",
+    "legacy": false,
+    "accessor": "graphicsUnlockToEdit",
+    "parameters": []
+  },
+  "coordinate_copy_only": {
+    "en": "Tap to copy the displayed coordinate.",
+    "de": "Tippen, um die angezeigte Koordinate zu kopieren.",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Header accessibility hint when placing a pin is unavailable.",
+    "legacy": false,
+    "accessor": "coordinateCopyOnly",
+    "parameters": []
+  },
+  "track_discard_warning": {
+    "en": "This permanently deletes the saved track, including any points that could not be recovered.",
+    "de": "Der gespeicherte Track wird dauerhaft gelöscht, einschließlich aller Punkte, die nicht wiederhergestellt werden konnten.",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Second confirmation before deleting the local track log.",
+    "legacy": false,
+    "accessor": "trackDiscardWarning",
+    "parameters": []
+  },
+  "track_removal_title": {
+    "en": "Permanently delete the saved track?",
+    "de": "Gespeicherten Track dauerhaft löschen?",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Title of the final confirmation to discard a saved recording.",
+    "legacy": false,
+    "accessor": "trackRemovalTitle",
+    "parameters": []
+  },
+  "track_removal_failed": {
+    "en": "Could not delete the saved track. {1}",
+    "de": "Der gespeicherte Track konnte nicht gelöscht werden. {1}",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Deletion or confirmation of deletion failed. Preserve diagnostic text.",
+    "legacy": false,
+    "accessor": "trackRemovalFailed",
+    "parameters": [
+      {
+        "name": "detail",
+        "type": "string"
+      }
+    ],
+    "deferred": true
   }
 }

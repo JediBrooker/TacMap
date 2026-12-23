@@ -117,7 +117,7 @@ fun MgrsHeader(
                     ).show()
                     if (copied) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
-                onLongClickLabel = if (notGeoreferenced) null else L10n.text("Drop pin at displayed coordinate"),
+                onLongClickLabel = if (notGeoreferenced || onDropPin == null) null else L10n.text("Drop pin at displayed coordinate"),
                 onLongClick = onDropPin?.takeUnless { notGeoreferenced }?.let { drop ->
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

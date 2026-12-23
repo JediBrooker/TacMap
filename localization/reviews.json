@@ -14937,6 +14937,69 @@
         "translation": "83a60e472f49491086df9042576e9fc746bad87689038739e21d77f409d0cbc7",
         "status": "reviewed"
       }
+    },
+    "export_visible_layers": {
+      "de": {
+        "source": "62f542509e95800d4bf0e22628a65ecabfced2609875a8b2c8823096dd63a277",
+        "translation": "ea99a95847bf8516abdfd6ff9e2b9982450754fbea2a70d3c49e49fdd78b6aa8",
+        "status": "reviewed"
+      }
+    },
+    "export_all_layers": {
+      "de": {
+        "source": "85849d2ed97beca80904689dca0ba9844fd51e37af397f0b348bd53c572c8cb4",
+        "translation": "3257e4303ddf81017dab0aa7581a9dbaaca5861e76b5c182bb48ccac476d9e54",
+        "status": "reviewed"
+      }
+    },
+    "export_include_notes": {
+      "de": {
+        "source": "f5c37862a8107c216a5fb6b08313a2fd211b90d3d66dcfb6aaee8fac4e2a8c3f",
+        "translation": "709c2a777b999a7136ca885312c31e4dd99cae406502d715db5d4e288bb2f199",
+        "status": "reviewed"
+      }
+    },
+    "export_hidden_count": {
+      "de": {
+        "source": "508eae150ecbdfd2ba4749a004f76e2a092e3101482a3ea9ab39e5a3bdbd0700",
+        "translation": "89ce67ee4f682df4bea97a4f0e41e8f0f0469612ccb55df8a6d2c33e5fccbeae",
+        "status": "reviewed"
+      }
+    },
+    "graphics_unlock_to_edit": {
+      "de": {
+        "source": "96ea040d00508150fecdbcb21d380fbc594f9103af468a4ee4b88a955993f0f8",
+        "translation": "f493b376372f5d4d679571df1a9b5280115e96ee6225f026e8d1b19088129da9",
+        "status": "reviewed"
+      }
+    },
+    "coordinate_copy_only": {
+      "de": {
+        "source": "76f719c44c21fdd5b0ddce4eff4ed127e65d9f500271bf080b3e61864cacad73",
+        "translation": "72d3ccf5837b7c167113728c683d8af102817254ab3e91f63a8420ab3da84b69",
+        "status": "reviewed"
+      }
+    },
+    "track_discard_warning": {
+      "de": {
+        "source": "a1a1a4a97fad44626f3fdb1a3843393922b300e14f0c79b10307d278d8c65e05",
+        "translation": "56cebc2b0091ad24a33e9356b5030134495c85ad9ef82defac7161cf848c50d2",
+        "status": "reviewed"
+      }
+    },
+    "track_removal_title": {
+      "de": {
+        "source": "651f39111a75d09c43537be6637de0429edbf167409eed0921b12f7b6fb251cd",
+        "translation": "4d49fc2733d79ffa3b8b5187e2417612fa9cc1679f6a4fceb014bf4e18801a52",
+        "status": "reviewed"
+      }
+    },
+    "track_removal_failed": {
+      "de": {
+        "source": "8db96c98750eb69fc7eb41c4d1b04743b4c5b7cedd49a32515cfb0af6a261753",
+        "translation": "6b4b9c9b501c30ff6068623490cf03c8b288a2491ee8968c997f9155aeafec77",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

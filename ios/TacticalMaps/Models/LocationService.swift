@@ -161,6 +161,9 @@ final class LocationService: NSObject, ObservableObject {
     private var backgroundUses = Set<BackgroundLocationUse>()
     private var fixRefreshPolicy = LocationFixRefreshPolicy()
 
+    // A non-replaying stream keeps the recorder independent of the display's
+    // single latest fix. Core Location may deliver a whole bend in one callback.
+    let recordingFixes = PassthroughSubject<CLLocation, Never>()
     @Published var lastLocation: CLLocation?
     @Published var lastAccuracy: CLLocationAccuracy?
     @Published var lastSpeed: CLLocationSpeed?
@@ -322,7 +325,15 @@ final class LocationService: NSObject, ObservableObject {
 
 extension LocationService: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locs: [CLLocation]) {
-        guard let loc = locs.last else { return }
+        let latestAllowed = Date().addingTimeInterval(5)
+        let valid = locs.filter {
+            CLLocationCoordinate2DIsValid($0.coordinate) && $0.horizontalAccuracy.isFinite
+                && $0.horizontalAccuracy >= 0 && $0.timestamp.timeIntervalSince1970.isFinite
+                && $0.timestamp <= latestAllowed
+        }.sorted { $0.timestamp < $1.timestamp }
+        guard let loc = valid.last else { return }
+        for fix in valid { recordingFixes.send(fix) }
+        if let previous = lastLocation, previous.timestamp > loc.timestamp, previous.timestamp <= latestAllowed { return }
         lastLocation = loc
         lastAccuracy = loc.horizontalAccuracy
         lastSpeed    = max(0, loc.speed)

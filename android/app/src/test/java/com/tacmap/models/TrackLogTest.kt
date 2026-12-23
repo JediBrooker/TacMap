@@ -79,6 +79,23 @@ class TrackLogTest {
         assertEquals(listOf(pt(99)), TrackLog.read(f).points)
     }
 
+    @Test fun largeLogAndTornFinalLineRecoverAcrossBufferBoundaries() {
+        val f = preparedFile()
+        append(f, pt(1))
+        val sealed = f.readText()
+        f.writeText(sealed.repeat(800) + "v1:partial")
+        val result = TrackLog.read(f)
+        assertEquals(List(800) { pt(1) }, result.points)
+    }
+
+    @Test fun overlongRecordIsRejectedWithoutReplacingTheOriginal() {
+        val f = preparedFile()
+        f.writeText("v1:" + "a".repeat(100_000))
+        val original = f.length()
+        assertTrue(runCatching { TrackLog.read(f) }.exceptionOrNull() is java.io.IOException)
+        assertEquals(original, f.length())
+    }
+
     @Test fun tornFinalLineIsSkippedAndEarlierPointsSurvive() {
         val f = preparedFile()
         append(f, pt(1))

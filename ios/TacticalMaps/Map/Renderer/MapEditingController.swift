@@ -154,8 +154,8 @@ final class MapEditingController: NSObject, UIGestureRecognizerDelegate {
         }
 
         // Measure-mode taps add a vertex to the running measurement.
-        if measureSession?.isActive == true, let c = coord(pt) {
-            measureSession?.addPoint(c)
+        if measureSession?.isActive == true {
+            measureSession?.addPoint(view.camera.coordinate(for: pt, wrapLongitude: true))
             return
         }
 

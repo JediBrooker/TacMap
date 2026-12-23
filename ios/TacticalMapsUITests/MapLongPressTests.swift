@@ -23,6 +23,31 @@ final class MapLongPressTests: XCTestCase {
                       "A still hold on empty map did not open the point menu")
     }
 
+    func testGraphicsLockBlocksHeaderPinUntilUnlocked() {
+        let app = launchOnMap()
+        let add = app.buttons["Add symbol at crosshair"]
+        let header = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " coordinate ")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        app.buttons["Lock graphics in place"].tap()
+        let unlock = app.buttons["Graphics locked — tap to unlock"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.exists)
+        header.press(forDuration: 1.1)
+        app.buttons["Menu"].tap()
+        app.buttons["Symbology"].tap()
+        XCTAssertTrue(app.staticTexts["Unlock graphics to make changes."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Add at Crosshair"].exists)
+        app.buttons["Done"].tap()
+        unlock.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Undo"].waitForExistence(timeout: 1), "A locked press added a pin")
+        header.press(forDuration: 1.1)
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        if undo.exists { undo.tap() }
+    }
+
     private func launchOnMap() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TACMAP_UITEST_OFFLINE_BASEMAP"] = "1"

@@ -371,6 +371,12 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "ios/TacticalMaps/Export/GeoJSONExportSnapshot.swift",
+    "platform": "ios",
+    "area": "import-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
     "path": "ios/TacticalMaps/Export/GeoJSONExporter.swift",
     "platform": "ios",
     "area": "import-export",

@@ -60,6 +60,10 @@ enum SecurityScopedImportAccess {
 /// Production drop-pin seam: construction and durable publication stay in one
 /// testable operation, so a failed disk write cannot reach map or Sync observers.
 enum DropPinMissionMutation {
+    static func visibleLayerID(active: UUID?, layers: [DrawingLayer]) -> UUID? {
+        layers.first { $0.id == active && $0.visible }?.id ?? layers.first { $0.visible }?.id
+    }
+
     @discardableResult
     static func commit(coordinate: CLLocationCoordinate2D,
                        displayedCoordinate: String,
@@ -226,6 +230,7 @@ struct ContentView: View {
     @State private var canRedo = false
     /// Freeze all graphic interaction (select/drag/vertex-edit/settings).
     @State private var graphicsLocked = false
+    @State private var confirmTrackRemoval = false
 
     @State private var showImporter        = false
     /// the "Add a map…" row: one picker for pdf + mbtiles, routed by extension
@@ -361,6 +366,12 @@ struct ContentView: View {
 
     /// Copy, pin and grid angle use the same target as the displayed text.
     private var headerCoordinate: CLLocationCoordinate2D { mapVM.headerCoordinate }
+
+    private var canPlaceSymbol: Bool {
+        !graphicsLocked && !missionDataLocked && !calibration.isCalibrating &&
+        !drawingSession.isDrawing && !measureSession.isActive &&
+        FeatureGate.allows(.symbology, fullVersion: access.isFullVersion)
+    }
 
     /// Straight-line range from the latest device fix to the fixed map
     /// crosshair. CLLocation uses the geodesic distance between coordinates.
@@ -692,12 +703,25 @@ struct ContentView: View {
             get: { trackRecorder.persistError != nil && !trackRecorder.requiresUnlock },
             set: { if !$0 { trackRecorder.persistError = nil } }
         )) {
-            if !trackRecorder.points.isEmpty || trackRecorder.recovered {
-                Button(L10n.text("Discard Saved Track"), role: .destructive) { trackRecorder.discard() }
+            if trackRecorder.hasSavedTrack && !trackRecorder.isRecording {
+                if trackRecorder.points.isEmpty {
+                    Button(L10n.text("Retry")) {
+                        DispatchQueue.main.async { trackRecorder.retrySavedTrack() }
+                    }
+                }
+                Button(L10n.text("Discard Saved Track"), role: .destructive) { confirmTrackRemoval = true }
             }
             Button(Messages.acknowledge(), role: .cancel) { trackRecorder.persistError = nil }
         } message: {
             Text(trackRecorder.persistError ?? L10n.text("Track recording failed."))
+        }
+        .alert(Messages.trackRemovalTitle(), isPresented: $confirmTrackRemoval) {
+            Button(L10n.text("Discard Saved Track"), role: .destructive) {
+                DispatchQueue.main.async { trackRecorder.discard() }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(Messages.trackDiscardWarning())
         }
         .alert(L10n.text("Location Permission"),
                isPresented: Binding(
@@ -797,13 +821,13 @@ struct ContentView: View {
         .nightSheet(isPresented: $showWaypointSheet) {
             WaypointListSheet(waypointStore: waypointStore,
                               drawingStore: drawingStore,
-                              mapVM: mapVM)
+                              mapVM: mapVM, readOnly: graphicsLocked)
                 .padSheetSizing()
         }
         .modifier(MapPointMenuModifier(
             point: $mapPressPoint,
             drawingStore: drawingStore,
-            canEdit: !graphicsLocked,
+            canEdit: !graphicsLocked && !missionDataLocked && !measureSession.isActive && !drawingSession.isDrawing,
             onPlaceSymbol: { beginQuickSymbolCreation(at: $0) },
             onMeasure: { coordinate in
                 drawingsPanelOpen = false
@@ -834,6 +858,7 @@ struct ContentView: View {
                         mapVM: mapVM,
                         drawingStore: drawingStore,
                         waypointStore: waypointStore,
+                        graphicsLocked: graphicsLocked,
                         onCalibrate: { id in
                             // the sheet animates out first, then calibration takes over
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startCalibration(entryID: id) }
@@ -870,7 +895,7 @@ struct ContentView: View {
                 .interactiveDismissDisabled()
         }
         .nightSheet(isPresented: $showExportSheet) {
-            ExportSheet(waypointStore: waypointStore, drawingStore: drawingStore)
+            ExportSheet(waypointStore: waypointStore, drawingStore: drawingStore, visibility: visibility)
                 .padSheetSizing()
         }
         .nightSheet(isPresented: $showGPXExporter) {
@@ -929,9 +954,8 @@ struct ContentView: View {
         .onReceive(syncManager.remoteUpdateSubject) { message in
             showTransientToast(message)
         }
-        // Feed every fix into the track recorder. It just ignores them unless recording.
-        .onReceive(locationService.$lastLocation.compactMap { $0 }) { loc in
-            trackRecorder.ingest(loc)
+        .onReceive(locationService.recordingFixes) { trackRecorder.ingest($0) }
+        .onReceive(locationService.$lastLocation.compactMap { $0 }) { _ in
             syncManager.locationDidUpdate()
         }
         .onChange(of: locationService.authorisationStatus) { status in
@@ -1042,12 +1066,14 @@ struct ContentView: View {
             }
         }
         .onChange(of: mapVM.selectedWaypointID) { id in
+            if graphicsLocked && id != nil { mapVM.selectedWaypointID = nil; return }
             // viewer: symbols still draw, but tapping one is a paywall not a card
             guard id != nil, !FeatureGate.allows(.symbology, fullVersion: access.isFullVersion) else { return }
             mapVM.selectedWaypointID = nil
             presentLocked(L10n.text("Symbology"))
         }
         .onChange(of: mapVM.selectedDrawingID) { id in
+            if graphicsLocked && id != nil { mapVM.selectedDrawingID = nil; return }
             guard id != nil, !FeatureGate.allows(.drawings, fullVersion: access.isFullVersion) else { return }
             mapVM.selectedDrawingID = nil
             presentLocked(L10n.text("Drawings"))
@@ -1322,10 +1348,8 @@ struct ContentView: View {
                 elevation: mapVM.centreElevation ?? mapVM.crosshairAltitude,
                 elevationIsApproximate: mapVM.centreElevationIsApproximate,
                 coordinate: headerCoordinate,
-                onDropPin: calibrationHeaderReadout == .notGeoreferenced ? nil : { coord, displayedCoordinate in
-                    let layerID = drawingStore.activeLayerID
-                        ?? drawingStore.layers.first?.id
-                        ?? DrawingLayer.legacyFallbackID
+                onDropPin: !canPlaceSymbol || calibrationHeaderReadout == .notGeoreferenced ? nil : { coord, displayedCoordinate in
+                    guard canPlaceSymbol, let layerID = visibleLayerIDForQuickSymbol() else { return }
                     do {
                         try DropPinMissionMutation.commit(
                             coordinate: coord,
@@ -1333,6 +1357,7 @@ struct ContentView: View {
                             layerID: layerID,
                             to: waypointStore
                         )
+                        visibility.waypointsVisible = true
                     } catch {
                         missionMutationMessage = Messages.displayTheDroppedSymbolWasNotAddedCheckAvailableStorageMessage("").withArgument(0, error.displayMessage)
                     }
@@ -1393,6 +1418,7 @@ struct ContentView: View {
                             showWaypointSheet = true
                         },
                         onDrawings:  gate(L10n.text("Drawings")) {
+                            guard !graphicsLocked else { showTransientToast(Messages.graphicsUnlockToEdit()); return }
                             showDrawingsSheet = false
                             drawingsPanelOpen.toggle()
                         },
@@ -1493,12 +1519,7 @@ struct ContentView: View {
                         }
                     }
 
-                    if !drawingSession.isDrawing,
-                       !measureSession.isActive,
-                       !calibration.isCalibrating,
-                       !graphicsLocked,
-                       !missionDataLocked,
-                       FeatureGate.allows(.symbology, fullVersion: access.isFullVersion) {
+                    if canPlaceSymbol {
                         QuickAddSymbolButton(action: beginQuickSymbolCreation)
                             .tourTarget(.add)
                     }
@@ -1539,7 +1560,7 @@ struct ContentView: View {
                         onTap: handleCompassTap
                     )
                     .tourTarget(.compass)
-                    if (canUndo || canRedo) && !calibration.isCalibrating {
+                    if (canUndo || canRedo) && !calibration.isCalibrating && !graphicsLocked {
                         UndoRedoButtons(
                             canUndo: canUndo,
                             canRedo: canRedo,
@@ -1547,10 +1568,12 @@ struct ContentView: View {
                             onRedo: { undoManager?.redo() }
                         )
                     }
-                    if !calibration.isCalibrating {
+                    if !calibration.isCalibrating && !drawingSession.isDrawing {
                         LockButton(locked: graphicsLocked) {
                             graphicsLocked.toggle()
                             if graphicsLocked {
+                                drawingsPanelOpen = false
+                                quickSymbolDraft = nil
                                 mapVM.selectedWaypointID = nil
                                 mapVM.selectedDrawingID = nil
                             }
@@ -1604,7 +1627,7 @@ struct ContentView: View {
         } else {
             // viewer: the onChange handlers clear these and open the paywall, the
             // access check here just keeps a card from flashing in between
-            if let id = mapVM.selectedWaypointID, access.isFullVersion {
+            if let id = mapVM.selectedWaypointID, access.isFullVersion, !graphicsLocked {
                 SymbolControlsCard(
                     waypointStore: waypointStore,
                     drawingStore: drawingStore,
@@ -1615,7 +1638,7 @@ struct ContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, max(bottomInset - 32, 0))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let id = mapVM.selectedDrawingID, access.isFullVersion {
+            } else if let id = mapVM.selectedDrawingID, access.isFullVersion, !graphicsLocked {
                 DrawingControlsCard(
                     drawingStore: drawingStore,
                     drawingID: id,
@@ -1747,6 +1770,7 @@ struct ContentView: View {
 
     /// Opens the symbol builder for a long-pressed map point.
     private func beginQuickSymbolCreation(at coordinate: CLLocationCoordinate2D) {
+        guard canPlaceSymbol else { return }
         drawingsPanelOpen = false
         mapVM.selectedWaypointID = nil
         mapVM.selectedDrawingID = nil
@@ -1760,13 +1784,8 @@ struct ContentView: View {
     }
 
     private func visibleLayerIDForQuickSymbol() -> UUID? {
-        if let activeID = drawingStore.activeLayerID,
-           let active = drawingStore.layer(id: activeID),
-           active.visible {
-            return active.id
-        }
-        if let visible = drawingStore.layers.first(where: \.visible) {
-            return visible.id
+        if let visible = DropPinMissionMutation.visibleLayerID(active: drawingStore.activeLayerID, layers: drawingStore.layers) {
+            return visible
         }
         if let activeID = drawingStore.activeLayerID,
            let active = drawingStore.layer(id: activeID) {

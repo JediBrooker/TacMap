@@ -4,6 +4,10 @@ import com.tacmap.localization.L10n
 import com.tacmap.localization.Messages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Pentagon
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.RadioButtonChecked
@@ -69,30 +72,61 @@ internal enum class ExportPreviewKind { GEOJSON, GPX }
 /** One summary line of an export: a catalogue plural noun and its count. */
 internal data class ExportCount(val noun: String, val count: Int)
 
-/** Lines with more points than this count as free-draws, as on iOS. */
-internal const val FREE_DRAW_MIN_POINTS = 21
-
 /** How much of an export file its preview shows, in UTF-8 bytes (iOS: 4000). */
 internal const val EXPORT_PREVIEW_MAX_BYTES = 4_000
 
 /**
  * Per-type counts for the GeoJSON export preview, in the order of iOS
- * `ExportSheet`: units, tasks, markers, lines, free-draws, areas and points.
+ * `ExportSheet`: units, tasks, markers, lines, areas and points.
+ * Android stores freehand strokes as lines. Match the file’s geometry kind
+ * without inferring the drawing tool from the number of vertices.
  * Types with nothing to export are left out. Markers cover plain points and
  * airsoft / SAR / POI markers alike, so every exported symbol is counted.
  */
 internal fun geoJsonExportCounts(waypoints: List<Waypoint>, drawings: List<DrawingFeature>): List<ExportCount> {
-    val lines = drawings.filter { it.geometry == DrawingGeometry.LINE }
-    val freeDraws = lines.count { it.points.size >= FREE_DRAW_MIN_POINTS }
     return listOf(
         ExportCount("unit", waypoints.count { it.kind is WaypointKind.Military }),
         ExportCount("task", waypoints.count { it.kind is WaypointKind.ControlMeasure }),
         ExportCount("marker", waypoints.count { it.kind == WaypointKind.Generic || it.kind is WaypointKind.Marker }),
-        ExportCount("line", lines.size - freeDraws),
-        ExportCount("free-draw", freeDraws),
+        ExportCount("line", drawings.count { it.geometry == DrawingGeometry.LINE }),
         ExportCount("area", drawings.count { it.geometry == DrawingGeometry.POLYGON }),
         ExportCount("point", drawings.count { it.geometry == DrawingGeometry.POINT }),
     ).filter { it.count > 0 }
+}
+
+/** Freeze mission data when the dialog opens, including the visibility of each layer. */
+internal class GeoJsonExportSnapshot(
+    waypoints: List<Waypoint>,
+    drawings: List<DrawingFeature>,
+    layers: List<DrawingLayer>,
+    private val symbolsVisible: Boolean = true,
+    private val drawingsVisible: Boolean = true,
+) {
+    private val waypoints = waypoints.toList()
+    private val drawings = drawings.map { it.copy(points = it.points.toList()) }
+    private val layers = layers.toList()
+    private val visibleIds = this.layers.filter { it.isVisible }.mapTo(mutableSetOf()) { it.id }
+    private val hiddenCount = this.waypoints.count { !symbolsVisible || it.layerId !in visibleIds } +
+        this.drawings.count { !drawingsVisible || it.layerId !in visibleIds }
+
+    class Selection(
+        val waypoints: List<Waypoint>,
+        val drawings: List<DrawingFeature>,
+        val layers: List<DrawingLayer>,
+        val hiddenCount: Int,
+    ) {
+        val counts = geoJsonExportCounts(waypoints, drawings)
+    }
+
+    fun select(allLayers: Boolean, includeNotes: Boolean): Selection {
+        val pins = waypoints.mapNotNull {
+            if (!allLayers && (!symbolsVisible || it.layerId !in visibleIds)) null else if (includeNotes) it else it.copy(notes = null)
+        }
+        val shapes = drawings.mapNotNull {
+            if (!allLayers && (!drawingsVisible || it.layerId !in visibleIds)) null else if (includeNotes) it else it.copy(notes = null)
+        }
+        return Selection(pins, shapes, layers, hiddenCount)
+    }
 }
 
 /** The start of an export's text for its preview, and whether it was cut short. */
@@ -130,21 +164,49 @@ internal fun GeoJsonExportPreviewDialog(
     waypoints: List<Waypoint>,
     drawings: List<DrawingFeature>,
     layers: List<DrawingLayer>,
+    symbolsVisible: Boolean,
+    drawingsVisible: Boolean,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val counts = remember(waypoints, drawings) { geoJsonExportCounts(waypoints, drawings) }
+    val source = remember { GeoJsonExportSnapshot(waypoints, drawings, layers, symbolsVisible, drawingsVisible) }
+    var allLayers by remember { mutableStateOf(false) }
+    var includeNotes by remember { mutableStateOf(false) }
+    val selection = remember(allLayers, includeNotes) { source.select(allLayers, includeNotes) }
+    val empty = selection.counts.isEmpty()
     ExportPreviewDialog(
         title = L10n.text("Export GeoJSON"),
-        summary = if (counts.isEmpty()) {
-            listOf(Icons.Default.Inbox to L10n.text("Nothing to export."))
-        } else {
-            counts.map { exportCountIcon(it.noun) to L10n.quantity(it.noun, it.count) }
+        summary = selection.counts.map { exportCountIcon(it.noun) to L10n.quantity(it.noun, it.count) },
+        contentKey = selection,
+        options = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !allLayers, onClick = { allLayers = false },
+                    label = { Text(Messages.exportVisibleLayers()) })
+                FilterChip(selected = allLayers, onClick = { allLayers = true },
+                    label = { Text(Messages.exportAllLayers()) })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = includeNotes, onCheckedChange = null)
+                Spacer(Modifier.size(10.dp))
+                Text(Messages.exportIncludeNotes(), color = Color.White)
+            }
+            if (selection.hiddenCount > 0) {
+                Text(
+                    Messages.exportHiddenCount(selection.hiddenCount.toString()),
+                    color = if (allLayers) Color(0xFFFFB74D) else Color.LightGray,
+                )
+            }
         },
         formatNote = Messages.exportGeojsonFormat(),
         shareLabel = Messages.exportShareGeojson(),
         exportLabel = GEOJSON_EXPORT_LABEL,
-        generate = { geoJsonExportText(context, waypoints, drawings, layers) },
+        generate = if (empty) null else {
+            { geoJsonExportText(context, selection.waypoints, selection.drawings, selection.layers) }
+        },
+        unavailableMessage = if (empty) L10n.text("Nothing to export.") else null,
         share = { content -> shareGeoJson(context, content) },
         onDismiss = onDismiss,
     )
@@ -199,11 +261,14 @@ private fun ExportPreviewDialog(
     share: suspend (String) -> Unit,
     onDismiss: () -> Unit,
     unavailableMessage: String? = null,
+    contentKey: Any = Unit,
+    options: @Composable () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    var content by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Changing either option invalidates the old share action immediately.
+    var content by remember(contentKey) { mutableStateOf<String?>(null) }
+    var failed by remember(contentKey) { mutableStateOf(false) }
+    LaunchedEffect(contentKey) {
         val producer = generate ?: return@LaunchedEffect
         try {
             content = withContext(Dispatchers.Default) { producer() }
@@ -227,7 +292,7 @@ private fun ExportPreviewDialog(
             shape = RoundedCornerShape(14.dp),
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -248,6 +313,7 @@ private fun ExportPreviewDialog(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    options()
                     summary.forEach { (icon, text) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
@@ -294,11 +360,9 @@ private fun ExportPreviewDialog(
                     )
                     Box(
                         modifier = Modifier
-                            .weight(1f, fill = false)
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
-                            .verticalScroll(rememberScrollState())
                             .padding(10.dp),
                     ) {
                         Text(

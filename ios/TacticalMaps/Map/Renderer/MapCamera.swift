@@ -38,19 +38,25 @@ struct MapCamera: Equatable {
 
     /// Coordinate -> screen point (points, origin top-left).
     func screenPoint(for coord: CLLocationCoordinate2D) -> CGPoint {
-        let w = WebMercator.worldPoint(coord, zoom: zoom)
+        let w = WebMercator.worldPoint(coord, zoom: zoom, allowWorldCopies: true)
         let c = WebMercator.worldPoint(center, zoom: zoom)
         let d = rotate(dx: w.x - c.x, dy: w.y - c.y, byDegrees: -headingDegrees)
         return CGPoint(x: viewportCenter.x + d.dx, y: viewportCenter.y + d.dy)
     }
 
     /// Screen point -> coordinate. Inverse of `screenPoint(for:)`.
-    func coordinate(for screen: CGPoint) -> CLLocationCoordinate2D {
+    func coordinate(for screen: CGPoint, wrapLongitude: Bool = false) -> CLLocationCoordinate2D {
         let px = Double(screen.x - viewportCenter.x)
         let py = Double(screen.y - viewportCenter.y)
         let d = rotate(dx: px, dy: py, byDegrees: headingDegrees)
         let c = WebMercator.worldPoint(center, zoom: zoom)
-        return WebMercator.coordinate(fromWorld: CGPoint(x: c.x + d.dx, y: c.y + d.dy), zoom: zoom)
+        var x = c.x + d.dx
+        if wrapLongitude {
+            // Measurement taps can be on the adjacent copy of a visible tile.
+            let width = WebMercator.mapSize(zoom: zoom)
+            if x < 0 || x > width { x -= floor(x / width) * width }
+        }
+        return WebMercator.coordinate(fromWorld: CGPoint(x: x, y: c.y + d.dy), zoom: zoom)
     }
 
     /// Metres per screen point at the current centre + zoom.

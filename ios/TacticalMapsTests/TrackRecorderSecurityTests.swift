@@ -65,6 +65,119 @@ final class TrackRecorderSecurityTests: XCTestCase {
         Data(SHA256.hash(data: salt + Data(pin.utf8) + salt))
     }
 
+    func testRejectsCachedDuplicateAndInvalidFixesAndOmitsInvalidElevation() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let recorder = TrackRecorder(fileURL: url)
+        XCTAssertTrue(recorder.start())
+        let now = Date()
+        func fix(_ lon: Double, _ seconds: Double, horizontal: Double = 5, vertical: Double = 3) -> CLLocation {
+            CLLocation(coordinate: .init(latitude: 10, longitude: lon), altitude: 567,
+                       horizontalAccuracy: horizontal, verticalAccuracy: vertical, timestamp: now.addingTimeInterval(seconds))
+        }
+        recorder.ingest(fix(9, -60))
+        recorder.ingest(fix(10, 0, horizontal: -1))
+        recorder.ingest(fix(11, 0, vertical: 0))
+        recorder.ingest(fix(12, 0))
+        recorder.ingest(fix(13, -1))
+        recorder.ingest(fix(11.000001, 0.1))
+        recorder.ingest(fix(14, 0.2))
+        recorder.stop()
+        XCTAssertEqual(recorder.points.map { $0.coordinate.longitude }, [11, 14])
+        XCTAssertNil(recorder.points.first?.elevation)
+        XCTAssertEqual(TrackRecorder(fileURL: url).points.count, 2)
+    }
+
+    @MainActor func testInvalidLastFixDoesNotHideNewestValidOne() {
+        let service = LocationService()
+        let first = CLLocation(latitude: 11, longitude: 12)
+        let bad = CLLocation(coordinate: first.coordinate, altitude: 0, horizontalAccuracy: -1,
+                             verticalAccuracy: -1, timestamp: Date())
+        service.locationManager(CLLocationManager(), didUpdateLocations: [first, bad])
+        XCTAssertEqual(service.lastLocation, first)
+    }
+
+    @MainActor func testBatchedBendSurvivesPersistenceAndGPXExport() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let recorder = TrackRecorder(fileURL: url)
+        let location = LocationService()
+        let subscription = location.recordingFixes.sink { recorder.ingest($0) }
+        defer { subscription.cancel() }
+        XCTAssertTrue(recorder.start())
+        let now = Date()
+        let fixes = [(45.0, 10.0), (45.001, 10.0), (45.001, 10.001)].enumerated().map { index, pair in
+            CLLocation(coordinate: .init(latitude: pair.0, longitude: pair.1), altitude: 52,
+                       horizontalAccuracy: 4, verticalAccuracy: 3, timestamp: now.addingTimeInterval(Double(index)))
+        }
+        location.locationManager(CLLocationManager(), didUpdateLocations: [fixes[2], fixes[0], fixes[1], fixes[1]])
+        XCTAssertEqual(location.lastLocation, fixes[2])
+        recorder.stop()
+        let points = TrackRecorder(fileURL: url).points
+        XCTAssertEqual(points.map { $0.coordinate.latitude }, [45.0, 45.001, 45.001])
+        XCTAssertEqual(points.map { $0.coordinate.longitude }, [10.0, 10.0, 10.001])
+        XCTAssertEqual(GPXExporter.export(points: points).components(separatedBy: "<trkpt ").count - 1, 3)
+    }
+
+    func testTruncatedTailKeepsEarlierPointsEvenWithLargeFileMetadata() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let writer = TrackRecorder(fileURL: url)
+        XCTAssertTrue(writer.start())
+        writer.ingest(CLLocation(latitude: 45, longitude: 10))
+        writer.stop()
+        let file = try FileHandle(forWritingTo: url)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data("v1:truncated".utf8))
+        try file.close()
+        for extra in 0...1 {
+            let recording = TrackRecorder(fileURL: url, attributeReader: { _ in
+                [.size: NSNumber(value: 64 * 1024 * 1024 + extra)]
+            })
+            XCTAssertTrue(recording.recovered)
+            XCTAssertEqual(recording.points.count, 1)
+            XCTAssertNotNil(recording.persistError)
+            XCTAssertFalse(recording.start())
+        }
+    }
+
+    func testOversizedUnreadableLineKeepsTheFileUntilExplicitRemoval() throws {
+        let url = temporaryFile()
+        let directory = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        try file.truncate(atOffset: 64 * 1024 * 1024 + 1)
+        try file.close()
+        let recording = TrackRecorder(fileURL: url)
+        XCTAssertTrue(recording.hasSavedTrack)
+        XCTAssertFalse(recording.requiresUnlock)
+        XCTAssertNotNil(recording.persistError)
+        XCTAssertFalse(recording.recovered)
+        XCTAssertFalse(recording.start())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(recording.discard())
+        XCTAssertFalse(recording.hasSavedTrack)
+        XCTAssertTrue(recording.start())
+    }
+
+    func testUnverifiedRemovalRetainsPointsAndReportsTheFailure() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let writer = TrackRecorder(fileURL: url)
+        XCTAssertTrue(writer.start())
+        writer.ingest(CLLocation(latitude: 45, longitude: 10))
+        writer.stop()
+        let recording = TrackRecorder(fileURL: url, removeRecording: { _ in })
+        XCTAssertFalse(recording.discard())
+        XCTAssertTrue(recording.hasSavedTrack)
+        XCTAssertTrue(recording.recovered)
+        XCTAssertEqual(recording.points.count, 1)
+        XCTAssertNotNil(recording.persistError)
+        XCTAssertFalse(recording.start())
+    }
+
     func testFreshInstallTreatsActuallyMissingRecordingAsAbsent() throws {
         let url = temporaryFile()
         let directory = url.deletingLastPathComponent()
@@ -138,9 +251,9 @@ final class TrackRecorderSecurityTests: XCTestCase {
 
         let recorder = TrackRecorder(
             fileURL: url,
-            textReader: { url in
+            openRecording: { url in
                 guard gate.available else { throw CocoaError(.fileReadNoPermission) }
-                return try String(contentsOf: url, encoding: .utf8)
+                return try FileHandle(forReadingFrom: url)
             }
         )
 

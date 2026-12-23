@@ -165,9 +165,12 @@
     <string name="drawings_rename_title">"Zeichnung umbenennen"</string>
     <string name="drawings_stroke_width">"Linienbreite"</string>
     <string name="drawings_stroke_width_value">"%1$s pt"</string>
+    <string name="export_all_layers">"Alle Ebenen"</string>
     <string name="export_geojson_format">"Format: GeoJSON FeatureCollection (RFC 7946) mit simplestyle-spec-Stilen. Kann in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS und Google Earth (über einen GeoJSON-KML-Konverter) geöffnet werden."</string>
     <string name="export_gpx_empty">"Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track."</string>
     <string name="export_gpx_format">"Format: GPX 1.1 – kompatibel mit Garmin, Strava, Gaia GPS, QGIS, Google Earth und den meisten GPS-Anwendungen."</string>
+    <string name="export_hidden_count">"Ausgeblendete oder nicht zugeordnete Objekte (%1$s)"</string>
+    <string name="export_include_notes">"Notizen einschließen"</string>
     <string name="export_kml_title">"KML exportieren"</string>
     <string name="export_kmz_row">"KMZ mit Symbolen"</string>
     <string name="export_kmz_title">"KMZ mit Symbolen exportieren"</string>
@@ -175,9 +178,11 @@
     <string name="export_preview_truncated">"… (gekürzt; vollständige Datei über „Teilen“)"</string>
     <string name="export_share_geojson">"GeoJSON-Datei teilen"</string>
     <string name="export_share_gpx">"GPX-Datei teilen"</string>
+    <string name="export_visible_layers">"Sichtbare Ebenen"</string>
     <string name="feature_export">"Der Export deiner Daten"</string>
     <string name="feature_import_vector">"Der Import von GeoJSON- und KML-Dateien"</string>
     <string name="feature_track_recording">"Die Trackaufzeichnung"</string>
+    <string name="graphics_unlock_to_edit">"Zum Bearbeiten die Grafiken entsperren."</string>
     <string name="import_collision_summary">"%1$s Wegen Konflikten neu vergebene Objekt-IDs: %2$s."</string>
     <string name="import_complete_summary">"%1$s und %2$s importiert."</string>
     <string name="import_failed">"Import fehlgeschlagen: %1$s"</string>

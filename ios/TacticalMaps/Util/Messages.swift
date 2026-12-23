@@ -348,6 +348,9 @@ enum Messages {
     static func coordinateCopyHintMessage(_ value: String) -> LocalizedMessage {
         LocalizedMessage(id: "id.coordinate_copy_hint", fallback: "Tap to copy the displayed %1$@ coordinate. Long-press to drop a pin here.", arguments: [value])
     }
+    static func coordinateCopyOnly() -> String {
+        L10n.message("id.coordinate_copy_only", fallback: "Tap to copy the displayed coordinate.")
+    }
     static func displayFailureContext(_ summary: String, _ detail: String, _ recovery: String) -> String {
         L10n.message("id.display_failure_context", fallback: "%1$@ %2$@ %3$@", summary, detail, recovery)
     }
@@ -360,6 +363,15 @@ enum Messages {
     static func drawingsQuarantinedMessage(_ value: String) -> LocalizedMessage {
         LocalizedMessage(id: "id.drawings_quarantined", fallback: "Saved drawings could not be read and were set aside (%1$@). Starting with an empty map.", arguments: [value])
     }
+    static func exportAllLayers() -> String {
+        L10n.message("id.export_all_layers", fallback: "All layers")
+    }
+    static func exportHiddenCount(_ count: String) -> String {
+        L10n.message("id.export_hidden_count", fallback: "Hidden or unassigned objects (%1$@)", count)
+    }
+    static func exportIncludeNotes() -> String {
+        L10n.message("id.export_include_notes", fallback: "Include notes")
+    }
     static func exportKmlTitle() -> String {
         L10n.message("id.export_kml_title", fallback: "Export KML")
     }
@@ -369,6 +381,9 @@ enum Messages {
     static func exportKmzTitle() -> String {
         L10n.message("id.export_kmz_title", fallback: "Export KMZ with Symbols")
     }
+    static func exportVisibleLayers() -> String {
+        L10n.message("id.export_visible_layers", fallback: "Visible layers")
+    }
     static func featureExport() -> String {
         L10n.message("id.feature_export", fallback: "Exporting your data")
     }
@@ -377,6 +392,9 @@ enum Messages {
     }
     static func featureTrackRecording() -> String {
         L10n.message("id.feature_track_recording", fallback: "Track recording")
+    }
+    static func graphicsUnlockToEdit() -> String {
+        L10n.message("id.graphics_unlock_to_edit", fallback: "Unlock graphics to make changes.")
     }
     static func importCompleteLayersSkippedSummary(_ waypoints: String, _ drawings: String, _ layers: String, _ skipped: String) -> String {
         L10n.message("id.import_complete_layers_skipped_summary", fallback: "Imported %1$@ and %2$@ across %3$@; skipped %4$@ already-present objects.", waypoints, drawings, layers, skipped)
@@ -1352,6 +1370,18 @@ enum Messages {
     }
     static func tourWelcomeTitle() -> String {
         L10n.message("id.tour_welcome_title", fallback: "Welcome to TacMap")
+    }
+    static func trackDiscardWarning() -> String {
+        L10n.message("id.track_discard_warning", fallback: "This permanently deletes the saved track, including any points that could not be recovered.")
+    }
+    static func trackRemovalFailed(_ detail: String) -> String {
+        L10n.message("id.track_removal_failed", fallback: "Could not delete the saved track. %1$@", detail)
+    }
+    static func trackRemovalFailedMessage(_ detail: String) -> LocalizedMessage {
+        LocalizedMessage(id: "id.track_removal_failed", fallback: "Could not delete the saved track. %1$@", arguments: [detail])
+    }
+    static func trackRemovalTitle() -> String {
+        L10n.message("id.track_removal_title", fallback: "Permanently delete the saved track?")
     }
     static func trialExpiredDetails(_ value: String) -> String {
         L10n.message("id.trial_expired_details", fallback: "Your %1$@-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools.", value)

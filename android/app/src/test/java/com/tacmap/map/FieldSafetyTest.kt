@@ -1,10 +1,20 @@
 package com.tacmap.map
 
+import com.tacmap.drawings.DrawingLayer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FieldSafetyTest {
+    @Test fun quickPinPrefersVisibleActiveLayerThenVisibleFallback() {
+        val first = DrawingLayer(name = "First")
+        val active = DrawingLayer(name = "Active")
+        assertEquals(active.id, visibleSymbolLayerId(listOf(first, active), active.id))
+        val hidden = active.copy(isVisible = false)
+        assertEquals(first.id, visibleSymbolLayerId(listOf(first, hidden), active.id))
+        assertEquals(null, visibleSymbolLayerId(listOf(hidden), active.id))
+    }
+
     @Test fun typingLocalNameDoesNotRequestPlacesEvenWithOnlineWeatherEnabled() = runBlocking {
         val offline = searchOffline("Cedar Grove", emptyList(), emptyList(), emptyList())
         performOnlinePlaceLookup("Cedar Grove", offline, onlineLookups = true) {

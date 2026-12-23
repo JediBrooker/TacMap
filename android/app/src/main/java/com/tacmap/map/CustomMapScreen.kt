@@ -87,6 +87,7 @@ internal fun CustomMapScreen(
     drawingLayers: List<DrawingLayer> = emptyList(),
     draftDrawing: DrawingFeature? = null,
     /** Active measure-tool points (lat, lng); drawn even with drawings hidden. */
+    measuring: Boolean = false,
     measurePoints: List<Pair<Double, Double>> = emptyList(),
     graphicsLocked: Boolean = false,
     drawingInputEnabled: Boolean = false,
@@ -382,6 +383,7 @@ internal fun CustomMapScreen(
         MapInputOverlay(
             camera = camera, density = density,
             drawingInputEnabled = drawingInputEnabled,
+            measuring = measuring,
             freeDrawActive = freeDrawActive,
             onDrawingTap = onDrawingTap,
             onFreeDrawPoint = onFreeDrawPoint,
