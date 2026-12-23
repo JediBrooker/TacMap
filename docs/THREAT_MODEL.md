@@ -550,7 +550,10 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   target opens, Home, recents or screen off), and closing the sheet back into
   TacMap locks nothing. While that sheet is up the mission stores stay attached,
   the key stays cached and Unit Sync keeps processing. Before clearing the cache,
-  Android waits up to two seconds for Unit Sync sealed writes already queued on
+  Android first gives a track recording you have just started up to 0.3 seconds to
+  finish preparing and reach its foreground service (so locking the phone straight
+  after tapping Start does not cancel it), then
+  waits up to two seconds for Unit Sync sealed writes already queued on
   its persistence worker, which normally includes the presence clean point; if
   another sync write holds the store at that moment, the clean point fails
   closed instead and the next reload applies the safe presence floor. Once cleared, the
@@ -585,14 +588,17 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   mission-data key is locked (with the auth-bound key, after every trip out of the
   foreground), so either one also covers whatever TacMap had presented when it
   locked: sheets (Unit Sync with the join code, waypoint and drawing lists, the
-  map library, export), the system share sheet, file pickers and alerts. Those
+  map library, export, saved tracks), the system share sheet, file pickers and
+  alerts. Those
   stay presented underneath (nothing is dismissed, so they are back after unlock)
   but while locked they cannot be seen or touched, are hidden from VoiceOver, and
   lose text-input focus; if anything underneath claims keyboard focus while
   locked, the lock window takes it back. App Lock comes first; once its PIN is
   entered, the mission data screen takes its place in the same window until the
   key is unlocked, so a sheet left open is never uncovered in between. TacMap Chat
-  is still closed and its secrets cleared on lock. App Lock arms when the app
+  is still closed and its secrets cleared on lock. An export that is still being
+  prepared when the mission-data key locks is stopped and no file is written; one
+  that is already prepared stays, with its share sheet, underneath. App Lock arms when the app
   enters the background, not on a transient `.inactive`; the auth-bound key locks
   on any `.inactive`. Prompts drawn by iOS itself (permission alerts, Face ID) are
   outside the app and can still appear above it. Alerts TacMap raises while one of
@@ -604,6 +610,25 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   Overwritten plaintext from a pre-encryption build is replaced in place by an
   atomic rename. On flash storage the old blocks may survive until wear-levelling
   reclaims them, protected only by the platform's own full-disk encryption.
+
+  Recorded tracks stay on the device until you discard them. Each fix is sealed
+  and appended to the current log as it arrives. Starting another recording no
+  longer requires exporting or discarding the previous outing: it is kept, still
+  sealed, in Saved Tracks. Older outings therefore accumulate, with their per-fix
+  timestamps, until you remove them there. A finished log normally has a sealed
+  summary that binds it to a digest of its exact bytes, and TacMap will not archive
+  or record over a log that fails that check. (If the summary cannot be written,
+  for example because storage is full, the outing is kept and can be exported, and
+  the summary is written when the next recording starts; a restart before then
+  shows it as an interrupted recording.) Treat this as protection against
+  accidental damage and silent overwrite, not as tamper-proofing: anyone who can
+  write to the app's storage can delete a summary, after which the log reads as an
+  interrupted recording, and the order of fixes in an interrupted log is not
+  authenticated. If some fixes in the current log cannot be opened, the ones that
+  can are shown and can be exported as a recovered track; that log is never given
+  a summary or archived, and has to be discarded before a new recording starts. A
+  log whose fixes all open but which no longer matches its summary is treated as
+  altered and is not offered for export.
 
   Per-room Chat and rollback-state files, and on Android the sealed legacy-v2
   wire-id casing file (object UUIDs only, no content), use DEK-bound opaque
