@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -41,6 +42,7 @@ import com.tacmap.localization.L10n
 import com.tacmap.localization.Messages
 import com.tacmap.models.SavedTrack
 import com.tacmap.models.SavedTrack.Status
+import com.tacmap.models.SavedTrackStore
 import com.tacmap.models.TrackPoint
 import com.tacmap.models.TrackRecorder
 import com.tacmap.ui.AlertDialog
@@ -61,8 +63,12 @@ internal fun SavedTracksSheet(
     val recording by recorder.isRecording.collectAsState()
     val saving by recorder.savingTrack.collectAsState()
     val canExport by recorder.canExportTrack.collectAsState()
-    val unreadable by recorder.hasUnreadableTracks.collectAsState()
+    val blocked by recorder.currentTrackBlocked.collectAsState()
+    val archiveWarning by recorder.archiveWarning.collectAsState()
+    val unreadableTracks by recorder.unreadableTracks.collectAsState()
     var pendingRemoval by remember { mutableStateOf<SavedTrack?>(null) }
+    var pendingUnreadable by remember { mutableStateOf<SavedTrackStore.Unreadable?>(null) }
+    var pendingCurrentDiscard by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<List<TrackPoint>?>(null) }
 
@@ -97,21 +103,43 @@ internal fun SavedTracksSheet(
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
             if (saving) {
                 item { Text(Messages.fieldSaving(), Modifier.padding(vertical = 12.dp)) }
-            } else if (unreadable) {
-                item {
-                    Text(
-                        Messages.fieldArchiveWarning(),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                    TextButton(onClick = recorder::retrySavedTracks) { Text(L10n.text("Retry")) }
+            } else {
+                if (blocked) {
+                    // the current log didnt verify. if part of it can be salvaged its the row below
+                    item {
+                        Text(
+                            if (canExport) Messages.trackPartialRecovered() else Messages.trackUnreadable(),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        Row {
+                            TextButton(onClick = recorder::retrySavedTracks) { Text(L10n.text("Retry")) }
+                            // nothing exportable = no row to hang the delete on, so it lives here
+                            if (!canExport) {
+                                TextButton(onClick = { pendingCurrentDiscard = true }) {
+                                    Text(L10n.text("Discard"), color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
                 }
-            } else if (saved.isEmpty() && current == null) {
-                item {
-                    Text(
-                        if (recording) Messages.fieldNoFix() else Messages.fieldNoTracks(),
-                        Modifier.padding(vertical = 20.dp),
-                    )
+                if (archiveWarning) {
+                    item {
+                        Text(
+                            Messages.fieldArchiveWarning(),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        TextButton(onClick = recorder::retrySavedTracks) { Text(L10n.text("Retry")) }
+                    }
+                }
+                if (!blocked && !archiveWarning && saved.isEmpty() && current == null) {
+                    item {
+                        Text(
+                            if (recording) Messages.fieldNoFix() else Messages.fieldNoTracks(),
+                            Modifier.padding(vertical = 20.dp),
+                        )
+                    }
                 }
             }
             val active = current?.takeIf { recording && it.status == Status.Recording && canExport }
@@ -131,6 +159,11 @@ internal fun SavedTracksSheet(
                     )
                 }
             }
+            if (!saving) {
+                items(unreadableTracks, key = { "unreadable:" + it.name }) { entry ->
+                    UnreadableRow(entry, busy, onDiscard = { pendingUnreadable = entry })
+                }
+            }
         }
     }
 
@@ -139,10 +172,10 @@ internal fun SavedTracksSheet(
             onDismissRequest = { pendingRemoval = null },
             title = { Text(L10n.text("Discard saved track?")) },
             text = {
-                Text(
-                    DisplayFormat.dateTime(Date(track.startEpochMs)) + "\n" +
-                        Messages.recordingDiscardSaved(DisplayFormat.number(track.pointCount.toDouble(), 0)),
-                )
+                // a log that only partly read loses more than the points it lists
+                val detail = if (blocked && track.id == current?.id) Messages.trackDiscardWarning()
+                    else Messages.recordingDiscardSaved(DisplayFormat.number(track.pointCount.toDouble(), 0))
+                Text(DisplayFormat.dateTime(Date(track.startEpochMs)) + "\n" + detail)
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -156,8 +189,75 @@ internal fun SavedTracksSheet(
             },
         )
     }
+    if (pendingCurrentDiscard) {
+        AlertDialog(
+            onDismissRequest = { pendingCurrentDiscard = false },
+            title = { Text(L10n.text("Discard saved track?")) },
+            text = { Text(Messages.trackDiscardWarning()) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingCurrentDiscard = false
+                    recorder.discard()
+                }) { Text(L10n.text("Discard"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCurrentDiscard = false }) { Text(L10n.text("Cancel")) }
+            },
+        )
+    }
+    pendingUnreadable?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingUnreadable = null },
+            title = { Text(L10n.text("Discard saved track?")) },
+            text = {
+                Text(DisplayFormat.dateTime(Date(entry.modifiedEpochMs)) + "\n" + Messages.trackDiscardWarning())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingUnreadable = null
+                    busy = entry.name
+                    recorder.removeUnreadableTrack(entry) { busy = null }
+                }) { Text(L10n.text("Discard"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnreadable = null }) { Text(L10n.text("Cancel")) }
+            },
+        )
+    }
     if (isFullVersion) preview?.let { points ->
         GpxExportPreviewDialog(points = points, onDismiss = { preview = null })
+    }
+}
+
+/** An archived log that wont open. No summary to show, so the files own date has to do. */
+@Composable
+private fun UnreadableRow(entry: SavedTrackStore.Unreadable, busy: String?, onDiscard: () -> Unit) {
+    val title = Messages.trackUnreadableRow()
+    val date = DisplayFormat.dateTime(Date(entry.modifiedEpochMs))
+    val discardLabel = L10n.text("Discard")
+    HorizontalDivider()
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(date, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = onDiscard,
+                enabled = busy == null,
+                modifier = Modifier.semantics { contentDescription = "$discardLabel, $title, $date" },
+            ) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Text(discardLabel, Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
+            }
+            if (entry.name == busy) CircularProgressIndicator(Modifier.size(20.dp))
+        }
     }
 }
 

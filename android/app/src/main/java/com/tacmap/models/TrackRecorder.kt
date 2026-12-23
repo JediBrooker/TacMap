@@ -14,13 +14,17 @@ import com.tacmap.util.SafeStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.sin
@@ -89,9 +93,28 @@ internal class TrackPointSnapshot(
 }
 
 /**
+ * fsync a directory so a rename inside it survives a power cut. java cant open a dir on
+ * android (libcore throws EISDIR), so straight to Os. Some filesystems refuse fsync on a
+ * dir with EINVAL, nothing to be done there, everything else goes up.
+ */
+private fun fsyncDirectory(dir: File) {
+    val fd = android.system.Os.open(dir.path, android.system.OsConstants.O_RDONLY, 0)
+    try {
+        android.system.Os.fsync(fd)
+    } catch (e: android.system.ErrnoException) {
+        if (e.errno != android.system.OsConstants.EINVAL) throw e
+    } finally {
+        runCatching { android.system.Os.close(fd) }
+    }
+}
+
+/**
  * One app-scoped owner. The main thread handles permission and service events.
- * The serial worker owns the files, including recovery, migration and archival.
- * It drains accepted fixes before closing a session or preparing another one.
+ * The serial worker owns the current log: appends, recovery, migration and the
+ * archive move. It drains accepted fixes before closing a session or preparing
+ * another one. Work that only touches the saved folder (listing it, exporting
+ * or removing an older outing) runs on the archive worker, so a long export
+ * can never sit in front of a fix thats waiting to be written.
  */
 class TrackRecorder internal constructor(
     private val logFile: File,
@@ -99,13 +122,17 @@ class TrackRecorder internal constructor(
     private val scheduleActivationTimeout: (Long, () -> Unit) -> Unit = { _, _ -> },
     private val worker: Executor = Executor { it.run() },
     private val main: Executor = Executor { it.run() },
+    private val archiveWorker: Executor = Executor { it.run() },
+    syncDirectory: (File) -> Unit = {},
     private val recordingKeyProvider: () -> ByteArray = { SafeStore.keyProvider.key() },
 ) {
     constructor(context: Context) : this(
         logFile = File(context.applicationContext.filesDir, "tracks/recording.ndjson"),
         recordingKeyProvider = DataKey::key,
         worker = Executors.newSingleThreadExecutor { Thread(it, "Track recorder") },
+        archiveWorker = Executors.newSingleThreadExecutor { Thread(it, "Track archive") },
         main = Executor { Handler(Looper.getMainLooper()).post(it) },
+        syncDirectory = ::fsyncDirectory,
         stopRecordingService = { TrackRecordingService.stop(context.applicationContext) },
         scheduleActivationTimeout = { delayMillis, action ->
             Handler(Looper.getMainLooper()).postDelayed(action, delayMillis)
@@ -120,12 +147,23 @@ class TrackRecorder internal constructor(
         var failed = false
     }
 
+    /** A start the worker is still preparing, or that is waiting for its main-thread callback. */
+    private class PendingStart(val generation: Long, val onReady: () -> Unit) {
+        val prepared = CountDownLatch(1)
+        @Volatile var ok = false
+    }
+
+    /** A current log the user has been shown but that couldnt be certified. */
+    private class Unverified(val fingerprint: String?)
+
     // Services and Activity callbacks share this short-lived authority. No disk
     // operation runs under the recorder monitor on Android.
     private var session: Session? = null
     private var nextSessionGeneration = 0L
     private var currentSessionGeneration: Long? = null
     private var awaitingDispatch: Long? = null
+    private var pendingStart: PendingStart? = null
+    private var watchdogGeneration: Long? = null
     private var lockEpoch = 0L
     private var missionLocked = false
 
@@ -150,10 +188,41 @@ class TrackRecorder internal constructor(
     private val _hasUnreadableTracks = MutableStateFlow(false)
     val hasUnreadableTracks = _hasUnreadableTracks.asStateFlow()
 
+    /**
+     * The current log didnt verify (a record wouldnt open, or the file isnt what its summary
+     * says). It has to be discarded before another recording can start, and nothing partial
+     * ever gets certified or archived. If it was damage, [canExportTrack] says the part that
+     * read can be exported first.
+     */
+    private val _currentTrackBlocked = MutableStateFlow(false)
+    val currentTrackBlocked = _currentTrackBlocked.asStateFlow()
+
+    /** Archived logs that wont open. Listed so they can be deleted instead of nagging forever. */
+    private val _unreadableTracks = MutableStateFlow<List<SavedTrackStore.Unreadable>>(emptyList())
+    internal val unreadableTracks = _unreadableTracks.asStateFlow()
+    private val _archiveWarning = MutableStateFlow(false)
+    /** The saved folder couldnt be listed, or something in it wont open. */
+    val archiveWarning = _archiveWarning.asStateFlow()
+
+    private val store = SavedTrackStore(logFile, syncDirectory)
+
     // Serial worker only. A dismissed warning never authorises a new log.
-    private val store = SavedTrackStore(logFile)
     private var recoveryReady = false
+    // Not looked at yet, or the key was locked when we tried. The next unlock retries it.
+    private var recoveryPending = true
     private var currentReceipt: Receipt? = null
+    // false = the receipt only exists in memory (its summary wouldnt write, think full disk)
+    private var receiptOnDisk = false
+    private var unverified: Unverified? = null
+    // the message recovery itself put up, so a later good pass only clears its own
+    private var recoveryMessage: LocalizedMessage? = null
+
+    // Written by the archive worker, read by the recorder worker.
+    @Volatile private var libraryPending = true
+    @Volatile private var libraryFailed = false
+    // archive files that failed their digest at export or removal since launch
+    private val mismatched: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val warningLock = Any()
 
     init { reloadAfterUnlock() }
 
@@ -175,69 +244,179 @@ class TrackRecorder internal constructor(
         missionLocked = false
         if (_uiState.value.isAuthorizedSession) return
         worker.execute {
-            if (!recoveryReady) recover()
+            if (recoveryPending) recover() else if (libraryPending) requestLibrary()
         }
     }
 
     private fun recover() {
+        recoveryPending = false
+        recoveryReady = false
+        currentReceipt = null
+        receiptOnDisk = false
+        unverified = null
         _canExportTrack.value = false
+        var shown: String? = null
+        var reencrypt: Exception? = null
+        // Damage = something wouldnt open (a record, the summary). What did open is still
+        // authentic, so it can be exported. A log that opens fine but isnt the bytes its
+        // summary certified has been altered, and that never gets offered as a track.
+        var damaged = false
         try {
             var restored = TrackLog.read(logFile)
-            val prior = withKey { store.currentReceipt(it) }
-            if (restored.points.isNotEmpty()) {
-                _points.value = restored.points
-                _recovered.value = true
-                _currentTrack.value = SavedTrack.from(
-                    prior?.track?.id ?: UUID.randomUUID().toString(), restored.points, Status.Recovered,
-                )
+            shown = restored.fingerprint
+            // Trail first. A summary that wont open must never hide fixes that did.
+            _points.value = restored.points
+            _recovered.value = restored.points.isNotEmpty()
+            damaged = restored.hadInvalidLines && !restored.hadLegacyLines
+            val prior = try {
+                withKey { store.currentReceipt(it) }
+            } catch (locked: DataKey.LockedException) {
+                throw locked
+            } catch (failure: Exception) {
+                damaged = !restored.hadLegacyLines
+                throw failure
             }
             check(!restored.hadInvalidLines)
             if (restored.hadLegacyLines) {
                 check(prior == null)
                 try {
                     TrackLog.reseal(logFile, restored.points)
+                } catch (locked: DataKey.LockedException) {
+                    throw locked
                 } catch (failure: Exception) {
-                    _persistError.value = Messages.trackReencryptFailedMessage(failure.message.orEmpty())
-                    return
+                    reencrypt = failure
+                    throw failure
                 }
                 restored = TrackLog.read(logFile)
+                shown = restored.fingerprint
                 check(!restored.hadLegacyLines && !restored.hadInvalidLines && restored.points == _points.value)
             }
             if (restored.points.isEmpty()) {
                 check(prior == null)
                 clearCurrent()
+            } else if (prior != null) {
+                // The digest is the thing a receipt certifies, so hold the log to that and not
+                // to a summary recomputed from scratch (float sums, future format tweaks).
+                check(prior.fingerprint == restored.fingerprint && prior.track.pointCount == restored.points.size)
+                publishStopped(prior, onDisk = true)
             } else {
-                val track = checkNotNull(_currentTrack.value).copy(status = prior?.track?.status ?: Status.Recovered)
+                val track = SavedTrack.from(UUID.randomUUID().toString(), restored.points, Status.Recovered)
                 val receipt = Receipt(track, checkNotNull(restored.fingerprint))
-                if (prior == null) withKey { store.saveReceipt(receipt, it) } else check(receipt == prior)
-                publishStopped(receipt)
+                // Every fix read fine. A summary that wont write (disk full) isnt a reason to
+                // call the track broken, so keep the receipt in memory and try again later.
+                val written = try {
+                    withKey { store.saveReceipt(receipt, it) }
+                    true
+                } catch (locked: DataKey.LockedException) {
+                    throw locked
+                } catch (_: Exception) {
+                    false
+                }
+                publishStopped(receipt, onDisk = written)
+                if (!written) reportSummaryPending()
             }
             recoveryReady = true
-            _persistError.value = null
-        } catch (failure: Exception) {
-            _persistError.value = Messages.trackReadFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
+            unblockCurrent()
+            clearRecoveryMessage()
+        } catch (_: DataKey.LockedException) {
+            // Not an error, we just cant look yet. Saying "could not read" here is how a cold
+            // start behind App Lock ended up greeting people with a bogus alert.
+            recoveryPending = true
+        } catch (_: Exception) {
+            val fingerprint = shown ?: try { store.currentFingerprint() } catch (_: Exception) { null }
+            markUnverified(fingerprint, reencrypt, salvage = damaged)
         } finally {
-            loadLibrary()
+            requestLibrary()
         }
     }
 
+    /**
+     * Worker. The log cant be certified, so nothing gets built on it: no summary, no archive,
+     * no new recording until its discarded. With salvage the part that read can be exported
+     * first. Without it (the log opens but isnt what its summary certified, or nothing
+     * opens at all) it isnt drawn either, same as iOS. Either way the discard is on offer.
+     */
+    private fun markUnverified(fingerprint: String?, reencrypt: Exception?, salvage: Boolean) {
+        unverified = Unverified(fingerprint)
+        // a legacy log that only failed to re-encrypt is intact, keep showing that one
+        if (!salvage && reencrypt == null) {
+            _points.value = emptyList()
+            _recovered.value = false
+        }
+        val points = _points.value
+        _currentTrack.value = if (points.isEmpty()) null
+            else SavedTrack.from(UUID.randomUUID().toString(), points, Status.Recovered)
+        val exportable = salvage && points.isNotEmpty()
+        _canExportTrack.value = exportable
+        _currentTrackBlocked.value = true
+        publishWarning()
+        setRecoveryMessage(
+            when {
+                reencrypt != null -> Messages.trackReencryptFailedMessage(reencrypt.message.orEmpty())
+                exportable -> Messages.trackPartialRecoveredMessage()
+                else -> Messages.trackUnreadableMessage()
+            }
+        )
+    }
+
+    private fun unblockCurrent() {
+        if (!_currentTrackBlocked.value) return
+        _currentTrackBlocked.value = false
+        publishWarning()
+    }
+
+    // A message someone else put up (a failed fix, a failed discard) is more use than ours.
+    private fun setRecoveryMessage(message: LocalizedMessage) {
+        val showing = _persistError.value
+        if (showing == null || showing === recoveryMessage) _persistError.value = message
+        recoveryMessage = message
+    }
+
+    private fun clearRecoveryMessage() {
+        val mine = recoveryMessage ?: return
+        recoveryMessage = null
+        if (_persistError.value === mine) _persistError.value = null
+    }
+
+    private fun reportSummaryPending() {
+        if (_persistError.value == null) _persistError.value = Messages.trackSummaryPendingMessage()
+    }
+
+    private fun publishWarning() = synchronized(warningLock) {
+        val archive = libraryFailed || _unreadableTracks.value.isNotEmpty()
+        _archiveWarning.value = archive
+        _hasUnreadableTracks.value = archive || _currentTrackBlocked.value
+    }
+
+    private fun requestLibrary() = archiveWorker.execute { loadLibrary() }
+
+    /** Archive worker. */
     private fun loadLibrary() {
         val library = try {
-            withKey { store.library(it) }
+            withKey { store.library(it, mismatched) }
+        } catch (_: DataKey.LockedException) {
+            // keep whatever is listed and look again after the unlock
+            libraryPending = true
+            return
         } catch (_: Exception) {
-            SavedTrackStore.Library(unreadable = true)
+            SavedTrackStore.Library(failed = true)
         }
-        val latest = _currentTrack.value?.takeUnless { it.status == Status.Recording }
-        _savedTracks.value = (listOfNotNull(latest) + library.tracks).distinctBy { it.id }
-            .sortedByDescending { it.startEpochMs }
-        _hasUnreadableTracks.value = library.unreadable || !recoveryReady
+        libraryPending = false
+        libraryFailed = library.failed
+        _unreadableTracks.value = library.unreadable
+        // read the current track inside the update: a stop landing mid way retries the lambda
+        _savedTracks.update {
+            val latest = _currentTrack.value?.takeUnless { it.status == Status.Recording }
+            (listOfNotNull(latest) + library.tracks).distinctBy { it.id }.sortedByDescending { it.startEpochMs }
+        }
+        publishWarning()
     }
 
     @Synchronized
     internal fun retrySavedTracks() {
         if (missionLocked) return
         worker.execute {
-            if (recoveryReady) loadLibrary() else recover()
+            if (recoveryReady) requestLibrary() else recover()
         }
     }
 
@@ -256,19 +435,63 @@ class TrackRecorder internal constructor(
             return
         }
         val epoch = lockEpoch
+        fun deliver(result: List<TrackPoint>?) = main.execute {
+            onLoaded(result.takeIf { synchronized(this) { epoch == lockEpoch } })
+        }
         worker.execute {
-            val current = track.id == _currentTrack.value?.id
-            val result = try {
-                check(!current || _canExportTrack.value)
-                withKey { store.points(track, current, it) }
-            } catch (_: Exception) {
-                _hasUnreadableTracks.value = true
-                null
+            if (track.id == _currentTrack.value?.id) {
+                deliver(currentPointsForExport(track))
+                return@execute
             }
-            main.execute {
-                onLoaded(result.takeIf { synchronized(this) { epoch == lockEpoch } })
+            // An older outing. Decoding a long one takes a while, keep it off the fix writer.
+            archiveWorker.execute {
+                val result = try {
+                    withKey { store.points(track, isCurrent = false, it) }
+                } catch (_: DataKey.LockedException) {
+                    null
+                } catch (_: Exception) {
+                    flagIfDamaged(track)
+                    null
+                }
+                deliver(result)
             }
         }
+    }
+
+    /** Worker. */
+    private fun currentPointsForExport(track: SavedTrack): List<TrackPoint>? {
+        if (!_canExportTrack.value || _currentTrack.value != track) return null
+        val receipt = currentReceipt
+        if (receipt == null) {
+            // No receipt = the log only partly read. What did read is already in memory, and
+            // each of those records passed its own tag check on the way in.
+            return _points.value.takeIf { unverified != null && it.size == track.pointCount }
+        }
+        return try {
+            withKey { store.points(track, isCurrent = true, it, held = receipt) }
+        } catch (_: DataKey.LockedException) {
+            null
+        } catch (_: Exception) {
+            // not the bytes we certified any more, go and see what is really there
+            recover()
+            null
+        }
+    }
+
+    /**
+     * Archive worker, after an export or delete of an older outing failed. If the file itself
+     * is the problem it moves to the unreadable rows, where it can still be deleted. A one
+     * off I/O hiccup leaves it where it was.
+     */
+    private fun flagIfDamaged(track: SavedTrack) {
+        val intact = try {
+            withKey { store.isIntact(track, it) }
+        } catch (_: Exception) {
+            return
+        }
+        if (intact) return
+        mismatched += "${track.id}.ndjson"
+        loadLibrary()
     }
 
     /** A stale confirmation can never target the next outing. */
@@ -279,35 +502,68 @@ class TrackRecorder internal constructor(
             return
         }
         worker.execute {
+            if (track.id == _currentTrack.value?.id) {
+                discardCurrentLog(expected = track)
+                main.execute(onFinished)
+                return@execute
+            }
+            // An older outing needs the key to open its summary. Its fetched in the task and
+            // never carried across a lock: if the app locks first this fails, says so, and
+            // the user asks again after unlocking.
+            archiveWorker.execute {
+                try {
+                    withKey { store.remove(track, isCurrent = false, it) }
+                    _savedTracks.update { saved -> saved.filterNot { it.id == track.id } }
+                } catch (failure: Exception) {
+                    if (failure !is DataKey.LockedException) flagIfDamaged(track)
+                    _persistError.value = Messages.trackDiscardFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
+                }
+                main.execute(onFinished)
+            }
+        }
+    }
+
+    /** The user was shown this archive entry as unreadable and confirmed deleting it. */
+    @Synchronized
+    internal fun removeUnreadableTrack(entry: SavedTrackStore.Unreadable, onFinished: () -> Unit) {
+        if (missionLocked) {
+            onFinished()
+            return
+        }
+        archiveWorker.execute {
             try {
-                val current = track.id == _currentTrack.value?.id
-                check(!current || _canExportTrack.value)
-                withKey { store.remove(track, current, it) }
-                if (current) clearCurrent()
-                _savedTracks.value = _savedTracks.value.filterNot { it.id == track.id }
+                withKey { store.removeUnreadable(entry.name, it) }
+                // either its gone, or it reads fine after all and belongs back in the list
+                mismatched -= entry.name
             } catch (failure: Exception) {
-                _hasUnreadableTracks.value = true
                 _persistError.value = Messages.trackDiscardFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
             }
+            loadLibrary()
             main.execute(onFinished)
         }
     }
 
     private fun clearCurrent() {
         currentReceipt = null
+        receiptOnDisk = false
+        unverified = null
         _currentTrack.value = null
         _points.value = emptyList()
         _recovered.value = false
         _canExportTrack.value = false
+        unblockCurrent()
     }
 
-    private fun publishStopped(receipt: Receipt) {
+    private fun publishStopped(receipt: Receipt, onDisk: Boolean) {
         currentReceipt = receipt
+        receiptOnDisk = onDisk
         _currentTrack.value = receipt.track
         _recovered.value = receipt.track.status == Status.Recovered
         _canExportTrack.value = true
-        _savedTracks.value = (listOf(receipt.track) + _savedTracks.value.filterNot { it.id == receipt.track.id })
-            .sortedByDescending { it.startEpochMs }
+        _savedTracks.update { saved ->
+            (listOf(receipt.track) + saved.filterNot { it.id == receipt.track.id })
+                .sortedByDescending { it.startEpochMs }
+        }
     }
 
     @Synchronized
@@ -335,17 +591,44 @@ class TrackRecorder internal constructor(
         val generation = currentSessionGeneration ?: return
         if (!isPending(generation) || awaitingDispatch != null) return
         awaitingDispatch = generation
+        val pending = PendingStart(generation, onReady)
+        pendingStart = pending
+        // Armed here and not once the worker gets round to it, so a start stuck behind a
+        // busy worker still times out instead of sitting on STARTING for ever.
+        armActivationTimeout(generation)
         worker.execute {
-            if (prepareStart(generation)) main.execute {
-                val ready = synchronized(this) {
-                    if (awaitingDispatch != generation) false else {
-                        awaitingDispatch = null
-                        preparedServiceGeneration() == generation
-                    }
-                }
-                if (ready) onReady()
+            pending.ok = prepareStart(generation)
+            pending.prepared.countDown()
+            if (pending.ok) main.execute { dispatch(pending) }
+        }
+    }
+
+    /** Main. Whoever gets here first (the posted callback or [settlePendingStart]) wins, the other is a no-op. */
+    private fun dispatch(pending: PendingStart) {
+        val ready = synchronized(this) {
+            if (pendingStart === pending) pendingStart = null
+            if (awaitingDispatch != pending.generation) false else {
+                awaitingDispatch = null
+                preparedServiceGeneration() == pending.generation
             }
         }
+        if (ready) pending.onReady()
+    }
+
+    /**
+     * Main thread, right before the mission key locks. A start the user already tapped gets
+     * a moment to finish preparing and reach its service. Without this, tapping Start and
+     * pocketing the phone cancelled the recording without a sound.
+     */
+    fun settlePendingStart(timeoutMillis: Long) {
+        val pending = synchronized(this) { pendingStart } ?: return
+        val prepared = try {
+            pending.prepared.await(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (prepared && pending.ok) dispatch(pending)
     }
 
     internal fun prepareStart(): Boolean {
@@ -357,10 +640,18 @@ class TrackRecorder internal constructor(
     private fun isPending(generation: Long) = currentSessionGeneration == generation &&
         session == null && _uiState.value.phase == TrackRecordingPhase.Starting
 
+    private fun armActivationTimeout(generation: Long) {
+        synchronized(this) {
+            if (watchdogGeneration == generation) return
+            watchdogGeneration = generation
+        }
+        scheduleActivationTimeout(ACTIVATION_TIMEOUT_MILLIS) { onServiceActivationTimedOut(generation) }
+    }
+
     private fun prepareStart(generation: Long): Boolean {
         if (!isPending(generation)) return false
         if (!recoveryReady) {
-            failStart(generation, _persistError.value ?: Messages.recordingVerifyFailedMessage())
+            failStart(generation, blockedStartMessage())
             return false
         }
         _persistError.value = null
@@ -368,13 +659,36 @@ class TrackRecorder internal constructor(
             withKey { key ->
                 val receipt = currentReceipt
                 if (receipt != null) {
+                    // a summary that couldnt be written when the track was saved gets its retry here
+                    if (!receiptOnDisk) {
+                        store.saveReceipt(receipt, key)
+                        receiptOnDisk = true
+                    }
                     store.archive(receipt, key)
                     clearCurrent()
+                    // a listing that was already under way read the folder before the move
+                    requestLibrary()
                 }
                 check(store.currentReceipt(key) == null)
             }
+            // before the new log exists at the old path, see SavedTrackStore.syncArchive
+            store.syncArchive()
             if (!isPending(generation)) return false
-            TrackLog.prepareEmpty(logFile)
+            try {
+                TrackLog.prepareEmpty(logFile)
+            } catch (failure: Exception) {
+                // Something is at the log path that we thought was empty (a first fix that
+                // failed and couldnt be rolled back leaves exactly that). Go and look, so it
+                // turns into a state with a discard instead of a start that fails for ever.
+                recover()
+                failStart(
+                    generation,
+                    if (recoveryReady) {
+                        Messages.recordingStartFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
+                    } else blockedStartMessage(),
+                )
+                return false
+            }
             if (!isPending(generation)) return false
             val supplied = recordingKeyProvider()
             try {
@@ -386,18 +700,25 @@ class TrackRecorder internal constructor(
             } finally {
                 supplied.fill(0)
             }
-            scheduleActivationTimeout(ACTIVATION_TIMEOUT_MILLIS) { onServiceActivationTimedOut(generation) }
+            armActivationTimeout(generation)
             return true
         } catch (_: SavedTrackStore.CurrentLogChanged) {
-            recoveryReady = false
-            _canExportTrack.value = false
-            _hasUnreadableTracks.value = true
-            failStart(generation, Messages.recordingVerifyFailedMessage())
+            // The log isnt the one its receipt certified any more. Read it again so whats
+            // really there gets shown (and can be exported) instead of a dead end.
+            recover()
+            failStart(generation, blockedStartMessage())
             return false
         } catch (failure: Exception) {
             failStart(generation, Messages.recordingStartFailedMessage(failure.message ?: Messages.recordingVerifyFailed()))
             return false
         }
+    }
+
+    /** Worker. Why a start cant go ahead right now. */
+    private fun blockedStartMessage(): LocalizedMessage = when {
+        unverified == null -> _persistError.value ?: Messages.recordingVerifyFailedMessage()
+        _canExportTrack.value -> Messages.recordingExistingTrackMessage()
+        else -> Messages.trackUnreadableMessage()
     }
 
     @Synchronized
@@ -424,7 +745,10 @@ class TrackRecorder internal constructor(
 
     @Synchronized
     internal fun onServiceActivationTimedOut(generation: Long) {
-        if (preparedServiceGeneration() == generation) failRecording(Messages.recordingActivationTimeoutMessage())
+        // Covers a start that never got as far as its service too (worker stuck, callback lost).
+        if (currentSessionGeneration == generation && _uiState.value.phase == TrackRecordingPhase.Starting) {
+            failRecording(Messages.recordingActivationTimeoutMessage())
+        }
     }
 
     internal fun onServiceDestroyed(generation: Long) {
@@ -449,6 +773,7 @@ class TrackRecorder internal constructor(
     private fun endSession(status: Status) {
         currentSessionGeneration = null
         awaitingDispatch = null
+        pendingStart = null
         val closing = session ?: return
         session = null
         _savingTrack.value = true
@@ -460,13 +785,28 @@ class TrackRecorder internal constructor(
                     val outcome = if (closing.failed) Status.Recovered else status
                     val track = SavedTrack.from(closing.id, points, outcome, closing.distance)
                     val receipt = Receipt(track, Base64.getEncoder().encodeToString(closing.digest.digest()))
-                    store.saveReceipt(receipt, closing.key)
-                    publishStopped(receipt)
+                    store.verifyCurrent(receipt)
+                    // Every fix is on disk at this point. If the little summary wont write (full
+                    // disk is the usual one) the track is still fine: keep the receipt in memory,
+                    // say so, and have another go when the next recording starts.
+                    val written = try {
+                        store.writeCurrentReceipt(receipt, closing.key)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    publishStopped(receipt, onDisk = written)
+                    if (!written) reportSummaryPending()
+                } else if (closing.failed) {
+                    // the very first fix failed. if its rollback failed too there are bytes
+                    // in the log that nobody knows about yet
+                    recover()
                 }
-            } catch (failure: Exception) {
-                recoveryReady = false
-                _hasUnreadableTracks.value = true
-                _persistError.value = Messages.trackReadFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
+            } catch (_: Exception) {
+                // Whats on disk isnt what this session wrote (a failed write that couldnt be
+                // rolled back, or the file went away). Read it again so the user gets whatever
+                // is really there instead of a trail they cant do anything with.
+                recover()
             } finally {
                 closing.key.fill(0)
                 _savingTrack.value = false
@@ -482,31 +822,41 @@ class TrackRecorder internal constructor(
             _persistError.value = Messages.trackStopBeforeDiscardMessage()
             return false
         }
-        worker.execute {
-            try {
-                withKey { key ->
-                    val receipt = currentReceipt
-                    if (receipt != null) {
-                        store.remove(receipt.track, isCurrent = true, key)
-                    } else {
-                        // A confirmed partial recovery may have no receipt. A locked
-                        // or wholly unreadable file was never presented for consent.
-                        check(_points.value.isNotEmpty() || (recoveryReady && logFile.length() == 0L))
-                        store.discardCurrent()
-                    }
-                }
-                clearCurrent()
-                recoveryReady = true
-                _persistError.value = null
-                loadLibrary()
-            } catch (failure: Exception) {
-                _canExportTrack.value = false
-                recoveryReady = false
-                _hasUnreadableTracks.value = true
-                _persistError.value = Messages.trackDiscardFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
-            }
-        }
+        worker.execute { discardCurrentLog() }
         return true
+    }
+
+    /**
+     * Worker. Needs no key on purpose: the phone can lock between the confirm tap and this
+     * running, and a discard that failed on the lock used to come back as a saved track
+     * with the error already cleared.
+     */
+    private fun discardCurrentLog(expected: SavedTrack? = null) {
+        val removed = _currentTrack.value
+        try {
+            check(expected == null || expected == removed)
+            val receipt = currentReceipt
+            val pending = unverified
+            when {
+                receipt != null -> store.removeCurrent(receipt)
+                pending != null -> store.removeCurrentUnverified(pending.fingerprint)
+                else -> {
+                    // Nothing was ever presented for consent, so only an empty prepared log may go.
+                    check(recoveryReady && logFile.length() == 0L)
+                    store.discardCurrent()
+                }
+            }
+            clearCurrent()
+            recoveryReady = true
+            recoveryMessage = null
+            _persistError.value = null
+            if (removed != null) _savedTracks.update { saved -> saved.filterNot { it.id == removed.id } }
+        } catch (failure: Exception) {
+            // The log isnt what was on screen when they said yes. Show what is there now and
+            // let them decide again. The failure stays up until its acknowledged.
+            recover()
+            _persistError.value = Messages.trackDiscardFailedMessage(failure.message ?: Messages.recordingVerifyFailed())
+        }
     }
 
     internal fun onLocation(generation: Long, loc: Location) {

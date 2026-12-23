@@ -18,6 +18,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -106,6 +108,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalDensity
@@ -252,6 +255,7 @@ internal fun MapScreen(
     val trackPoints by vm.trackRecorder.points.collectAsState()
     val savingTrack by vm.trackRecorder.savingTrack.collectAsState()
     val trackPersistMessage by vm.trackRecorder.persistError.collectAsState()
+    val trackBlocked by vm.trackRecorder.currentTrackBlocked.collectAsState()
     val trackPersistError = trackPersistMessage?.text
     val mapSource by vm.mapSource.collectAsState()
     val mapSelectionPersistenceIssue by vm.mapSelectionPersistenceIssue.collectAsState()
@@ -299,7 +303,9 @@ internal fun MapScreen(
         uncalibratedPdf -> Messages.pdfMapUncalibratedLabel()
         importedMapLoaded -> L10n.text("Offline basemap")
         onlineTilesActive -> L10n.text("Online basemap")
-        else -> null
+        // nothing imported and online tiles gated off = an empty canvas. say so, always,
+        // or it just looks broken (the add-map prompt hides during the tour, recording etc)
+        else -> L10n.text("No basemap")
     }
     val basemapColor = when {
         calibrating -> Color(0xFFFFB300)
@@ -307,7 +313,9 @@ internal fun MapScreen(
         pdfDrawing -> Color(com.tacmap.map.render.pdf.PdfRenderRules.PREPARING_COLOR)
         uncalibratedPdf -> Color(0xFFFFB300)
         importedMapLoaded -> Color(com.tacmap.map.render.pdf.PdfRenderRules.READY_COLOR)
-        else -> Color(0xFFFF5A5A)
+        onlineTilesActive -> Color(0xFFFF5A5A)
+        // no basemap: neutral, its neither the offline green nor the online red
+        else -> Color(0xFFBBBBBB)
     }
     val waypointStore = remember(unitSyncForegroundEpoch) { WaypointStore(context) }
     val waypoints by waypointStore.waypoints.collectAsState()
@@ -368,7 +376,9 @@ internal fun MapScreen(
     var showGeoJsonPreview by remember { mutableStateOf(false) }
     var showReadiness by remember { mutableStateOf(false) }
     var showSavedTracks by remember { mutableStateOf(false) }
-    var offlinePromptDismissed by rememberSaveable { mutableStateOf(false) }
+    val offlinePromptDismissed by vm.offlinePromptDismissed.collectAsState()
+    // landscape on a small phone: not much room under the header
+    val shortScreen = LocalConfiguration.current.screenHeightDp < 500
     var showOpsecSettings by remember { mutableStateOf(false) }
     var showDiscardTrackConfirmation by remember { mutableStateOf(false) }
     var hamburgerOpen by remember { mutableStateOf(false) }
@@ -1525,8 +1535,9 @@ internal fun MapScreen(
         // Crosshair now renders inside CustomMapScreen (under the user-location
         // dot) so the dot isn't swallowed when the map follows the user.
 
-        // Place the tool rails after the measured header, including larger
-        // fonts, sync status, and recording controls. Do not cover the map target.
+        // Place the tool rails after the measured header, including larger fonts and
+        // sync status. Only the header goes above them: the notices and the REC pill
+        // sit between the rails so they cant shove the buttons off a short screen.
         Column(
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1583,40 +1594,18 @@ internal fun MapScreen(
                 }
             })
         )
-        if (onlineTilesActive && onlineTilesUnavailable && !calibrating) {
-            Text(
-                L10n.text("Online basemap temporarily unavailable"),
-                color = Color.White,
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black.copy(alpha = 0.82f))
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            )
-        }
-
-        // Track-recording pill: REC while recording, and also while awaiting
-        // location, starting or interrupted, as on iOS. What a tap does
-        // depends on the state (see recordingPillAction).
-        if (trackRecordingState.phase != TrackRecordingPhase.Idle) {
-            RecordingIndicator(
-                phase = trackRecordingState.phase,
-                pointCount = trackPoints.size,
-                onTap = when (recordingPillAction(trackRecordingState.phase)) {
-                    RecordingPillAction.STOP -> { { vm.stopTrackRecording() } }
-                    RecordingPillAction.DISMISS -> { { vm.trackRecorder.dismissRecordingMessage() } }
-                    RecordingPillAction.NONE -> null
-                },
-                modifier = Modifier.padding(top = 6.dp)
-            )
-        }
 
         Row(
             modifier = Modifier.padding(top = 8.dp, start = 12.dp, end = 12.dp).fillMaxWidth(),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // scrolls when the screen is too short for every button, instead of squashing
+            // the last ones down to a few dp
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
             // calibrating: the ✕ takes the hamburger's corner, as far from Finish as it gets
             if (calibrating) CalibrationLeaveButton(onLeave = ::leaveCalibration)
             if (!calibrating) Box(Modifier.tourTarget(tourTargets, TourTarget.MENU)) {
@@ -1898,20 +1887,58 @@ internal fun MapScreen(
                 NightModeToggle(active = nightModeOn) { vm.opsec.setNightMode(!nightModeOn) }
             }
             }
-            if (!offlinePromptDismissed && !onlineBasemapsEnabled &&
-                mapSource is com.tacmap.calibration.OnlineRasterMapSourceAndroid &&
-                !showTips && !calibrating && !measureSession.isActive && activeDrawTool == null &&
-                draftGeometry == null && selectedDrawingId == null && importsAllowed &&
-                trackRecordingState.phase == TrackRecordingPhase.Idle
+            // Middle slot, between the rails. On a short screen the notice and the pill
+            // hug the left rail so they stay clear of the crosshair in the centre.
+            Column(
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                horizontalAlignment = if (shortScreen) Alignment.Start else Alignment.CenterHorizontally,
             ) {
-                OfflineMapPrompt(
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    onAdd = ::addMap,
-                    onSettings = { showOpsecSettings = true },
-                    onDismiss = { offlinePromptDismissed = true },
-                )
+                if (onlineTilesActive && onlineTilesUnavailable && !calibrating) {
+                    Text(
+                        L10n.text("Online basemap temporarily unavailable"),
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black.copy(alpha = 0.82f))
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+
+                // Track-recording pill: REC while recording, and also while awaiting
+                // location, starting or interrupted, as on iOS. What a tap does
+                // depends on the state (see recordingPillAction).
+                if (trackRecordingState.phase != TrackRecordingPhase.Idle) {
+                    RecordingIndicator(
+                        phase = trackRecordingState.phase,
+                        pointCount = trackPoints.size,
+                        onTap = when (recordingPillAction(trackRecordingState.phase)) {
+                            RecordingPillAction.STOP -> { { vm.stopTrackRecording() } }
+                            RecordingPillAction.DISMISS -> { { vm.trackRecorder.dismissRecordingMessage() } }
+                            RecordingPillAction.NONE -> null
+                        },
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+
+                if (!offlinePromptDismissed && !onlineBasemapsEnabled &&
+                    mapSource is com.tacmap.calibration.OnlineRasterMapSourceAndroid &&
+                    !showTips && !calibrating && !measureSession.isActive && activeDrawTool == null &&
+                    draftGeometry == null && selectedDrawingId == null && importsAllowed &&
+                    trackRecordingState.phase == TrackRecordingPhase.Idle
+                ) {
+                    OfflineMapPrompt(
+                        modifier = Modifier.fillMaxWidth(),
+                        onAdd = ::addMap,
+                        onSettings = { showOpsecSettings = true },
+                        onDismiss = { vm.offlinePromptDismissed.value = true },
+                    )
+                }
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Box(Modifier.tourTarget(tourTargets, TourTarget.COMPASS)) {
                     MapCompassChip(
                         vm = vm,
@@ -2547,6 +2574,9 @@ internal fun MapScreen(
                 Text(
                     if (isRecordingTrack) {
                         Messages.recordingDiscardActive(DisplayFormat.number((trackPoints.size).toDouble(), 0))
+                    } else if (trackBlocked) {
+                        // the log didnt fully read, so the point count would undersell whats going
+                        Messages.trackDiscardWarning()
                     } else {
                         Messages.recordingDiscardSaved(DisplayFormat.number((trackPoints.size).toDouble(), 0))
                     }
@@ -2602,7 +2632,17 @@ internal fun MapScreen(
                         }
                     ) { Text(L10n.text("Settings")) }
                 }
-            },
+            } ?: if (trackBlocked) {
+                // the message says export or discard it, so take them to where both are
+                {
+                    TextButton(
+                        onClick = {
+                            vm.trackRecorder.dismissRecordingMessage()
+                            showSavedTracks = true
+                        }
+                    ) { Text(Messages.fieldTracks()) }
+                }
+            } else null,
         )
     }
 
@@ -2862,7 +2902,8 @@ internal fun MapScreen(
                     )
                 } }
             },
-            hasSavedTrack = trackPoints.isNotEmpty(),
+            // a log that wont read at all has no points to show but still needs a way out
+            hasSavedTrack = trackPoints.isNotEmpty() || trackBlocked,
             isRecordingTrack = isRecordingTrack,
             onDiscardTrack = {
                 showImportExportSheet = false

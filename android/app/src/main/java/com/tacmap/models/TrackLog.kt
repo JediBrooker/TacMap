@@ -29,8 +29,8 @@ import java.util.Base64
  *
  * The line format does not authenticate the order of an interrupted log.
  * On completion SavedTrackStore seals a summary with the digest of the
- * full ciphertext. Recovery reports any invalid record so the caller can
- * display surviving points without replacing or exporting a partial log.
+ * full ciphertext. Recovery reports any invalid record, so the caller can show
+ * and export what survived but wont certify or archive a partial log.
  */
 object TrackLog {
     private val json = Json { ignoreUnknownKeys = true }
@@ -58,12 +58,36 @@ object TrackLog {
             LABEL
         )
         val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
-        FileOutputStream(file, /* append = */ true).use { fos ->
-            fos.write(bytes)
-            fos.flush()
-            fos.fd.sync()
-        }
+        appendDurably(file, bytes)
         digest?.update(bytes)
+    }
+
+    /**
+     * Write + fsync one record, or leave the file how it was. A disk that fills
+     * up mid line would otherwise leave half a record at the tail, and one
+     * unreadable record is enough for recovery to refuse to certify the outing.
+     * The write param is only there so tests can fail a write half way.
+     */
+    internal fun appendDurably(
+        file: File,
+        bytes: ByteArray,
+        write: (FileOutputStream, ByteArray) -> Unit = { out, data -> out.write(data) },
+    ) {
+        FileOutputStream(file, /* append = */ true).use { fos ->
+            val before = fos.channel.size()
+            try {
+                write(fos, bytes)
+                fos.flush()
+                fos.fd.sync()
+            } catch (failure: Exception) {
+                // best effort. if the chop fails too, recovery still copes with a torn tail
+                runCatching {
+                    fos.channel.truncate(before)
+                    fos.fd.sync()
+                }
+                throw failure
+            }
+        }
     }
 
     /**

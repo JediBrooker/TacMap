@@ -57,6 +57,27 @@ class TrackLogTest {
         assertFalse(recovered.hadLegacyLines)
     }
 
+    @Test fun writeThatFailsHalfWayIsRolledBack() {
+        val f = preparedFile()
+        append(f, pt(0))
+        val before = f.readBytes()
+
+        // what a disk filling up mid record looks like: some of the bytes land, then it throws
+        val failure = runCatching {
+            TrackLog.appendDurably(f, "v1:half-a-record\n".toByteArray()) { out, data ->
+                out.write(data, 0, data.size / 2)
+                throw java.io.IOException("No space left on device")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertTrue("the torn half must not stay at the tail", before.contentEquals(f.readBytes()))
+
+        append(f, pt(1))
+        val recovered = TrackLog.read(f)
+        assertEquals(listOf(pt(0), pt(1)), recovered.points)
+        assertFalse(recovered.hadInvalidLines)
+    }
+
     @Test fun everyLineOnDiskIsSealed() {
         val f = preparedFile()
         (0 until 3).forEach { append(f, it.let(::pt)) }

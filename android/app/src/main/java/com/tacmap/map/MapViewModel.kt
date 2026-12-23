@@ -185,6 +185,11 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     val trackRecorder = (app as com.tacmap.app.TacticalApp).trackRecorder
 
+    /** User closed the "add an offline map" prompt. Lives here because MapScreen gets torn
+     *  down on every pause (key lock), which took screen-held state with it and brought
+     *  the prompt back after each app switch, permission dialog or file picker. */
+    val offlinePromptDismissed = MutableStateFlow(false)
+
     // Camera centre published by MapScreen on every camera-idle event.
     private val _cameraLat = MutableStateFlow(0.0)
     val cameraLat: StateFlow<Double> = _cameraLat.asStateFlow()

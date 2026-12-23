@@ -107,10 +107,126 @@ class SavedTrackStoreTest {
         val store = SavedTrackStore(file)
         assertTrue(runCatching { store.points(old, false, key) }.isFailure)
         assertTrue(runCatching { store.remove(old, false, key) }.isFailure)
+        // Listing reads summaries only now, so the damage shows up when the track gets used.
+        val reopened = TrackRecorder(file)
+        assertFalse(reopened.hasUnreadableTracks.value)
+        assertEquals(recorder.savedTracks.value, reopened.savedTracks.value)
+        var exported: List<TrackPoint>? = emptyList()
+        reopened.loadForExport(old) { exported = it }
+        assertEquals(null, exported)
+        assertTrue(reopened.hasUnreadableTracks.value)
+        assertTrue(reopened.archiveWarning.value)
+        assertEquals(listOf(recorder.savedTracks.value.first()), reopened.savedTracks.value)
+        assertEquals(listOf(archive.name), reopened.unreadableTracks.value.map { it.name })
+        assertTrue(archive.exists())
+    }
+
+    @Test fun unreadableArchiveGetsItsOwnConfirmedDeleteAndTheWarningClears() {
+        val recorder = twoOutings()
+        val old = recorder.savedTracks.value.last()
+        val archive = root.root.walk().single { it.extension == "ndjson" && it != file }
+        archive.appendText("v1:torn")
+        val reopened = TrackRecorder(file)
+        // the ordinary delete still refuses a file thats not what its summary says...
+        reopened.removeSavedTrack(old) {}
+        assertTrue(archive.exists())
+        assertNotNull(reopened.persistError.value)
+        // ...but it now lands in the unreadable rows, which can be binned
+        val entry = reopened.unreadableTracks.value.single()
+        var finished = false
+        reopened.removeUnreadableTrack(entry) { finished = true }
+        assertTrue(finished)
+        assertFalse(archive.exists())
+        assertFalse(File(archive.path + ".summary").exists())
+        assertFalse(reopened.hasUnreadableTracks.value)
+        assertTrue(reopened.unreadableTracks.value.isEmpty())
+        assertEquals(listOf(later), reopened.points.value)
+    }
+
+    @Test fun unreadableDeleteLeavesAHealthyTrackAlone() {
+        val recorder = twoOutings()
+        val old = recorder.savedTracks.value.last()
+        val archive = root.root.walk().single { it.extension == "ndjson" && it != file }
+        val store = SavedTrackStore(file)
+        assertFalse("a track that reads fine isnt what anyone agreed to delete", store.removeUnreadable(archive.name, key))
+        assertTrue(archive.exists())
+        assertEquals(listOf(first, second), store.points(old, false, key))
+        assertTrue(runCatching { store.removeUnreadable("../recording.ndjson", key) }.isFailure)
+        assertTrue(file.exists())
+    }
+
+    @Test fun deleteThatDiedHalfWayIsFinishedByTheNextListing() {
+        val recorder = twoOutings()
+        val latest = recorder.savedTracks.value.first()
+        val archive = root.root.walk().single { it.extension == "ndjson" && it != file }
+        // the point of no return in a delete is the summary being renamed. die right after it
+        val marker = File(archive.path + ".removing")
+        assertTrue(File(archive.path + ".summary").renameTo(marker))
+        val temporary = File(archive.parentFile, "summary-123.tmp").apply { writeText("x") }
+
+        val reopened = TrackRecorder(file)
+        assertFalse("the user already confirmed this delete", archive.exists())
+        assertFalse(marker.exists())
+        assertFalse(temporary.exists())
+        assertFalse(reopened.hasUnreadableTracks.value)
+        assertEquals(listOf(latest), reopened.savedTracks.value)
+    }
+
+    @Test fun summaryWhoseLogWentMissingIsKeptReportedAndRemovable() {
+        twoOutings()
+        val archive = root.root.walk().single { it.extension == "ndjson" && it != file }
+        val orphan = File(archive.path + ".summary")
+        assertTrue(archive.delete())
+
         val reopened = TrackRecorder(file)
         assertTrue(reopened.hasUnreadableTracks.value)
-        assertEquals(listOf(recorder.savedTracks.value.first()), reopened.savedTracks.value)
-        assertTrue(archive.exists())
+        assertTrue("nothing disappears without the user saying so", orphan.exists())
+        assertEquals(1, reopened.savedTracks.value.size)
+        val entry = reopened.unreadableTracks.value.single()
+        assertEquals(archive.name, entry.name)
+        reopened.removeUnreadableTrack(entry) {}
+        assertFalse(orphan.exists())
+        assertFalse(reopened.hasUnreadableTracks.value)
+    }
+
+    @Test fun archiveThatOnlyGotAsFarAsItsSummaryIsNotReportedAndStillCompletes() {
+        val recorder = TrackRecorder(file)
+        start(recorder)
+        recorder.recordPoint(first)
+        recorder.stop()
+        val track = recorder.savedTracks.value.single()
+        // died between writing the archive summary and moving the log: same receipt, sealed again
+        val receipt = requireNotNull(SavedTrackStore(file).currentReceipt(key))
+        val saved = File(root.root, "saved").apply { mkdirs() }
+        File(saved, "${track.id}.ndjson.summary").writeBytes(
+            SealedEnvelope.sealFile(
+                key,
+                Json.encodeToString(SavedTrackStore.Receipt.serializer(), receipt).toByteArray(),
+                "tracks/recording.ndjson.summary",
+            )
+        )
+
+        val reopened = TrackRecorder(file)
+        assertFalse(reopened.hasUnreadableTracks.value)
+        assertEquals(listOf(track), reopened.savedTracks.value)
+        start(reopened)
+        assertEquals(listOf(first), SavedTrackStore(file).points(track, false, key))
+        assertFalse(reopened.hasUnreadableTracks.value)
+    }
+
+    @Test fun archivedLogWithNoSummaryIsListedAsUnreadableAndCanBeRemoved() {
+        twoOutings()
+        val saved = File(root.root, "saved")
+        val stray = File(saved, "0d9f7a52-64a5-4a0c-8a3e-0c9b7c1d2e3f.ndjson").apply { writeText("v1:whatever\n") }
+        val reopened = TrackRecorder(file)
+        assertTrue(reopened.hasUnreadableTracks.value)
+        assertEquals(2, reopened.savedTracks.value.size)
+        val entry = reopened.unreadableTracks.value.single()
+        assertEquals(stray.name, entry.name)
+        reopened.removeUnreadableTrack(entry) {}
+        assertFalse(stray.exists())
+        assertFalse(reopened.hasUnreadableTracks.value)
+        assertEquals(2, reopened.savedTracks.value.size)
     }
 
     @Test fun failedArchiveKeepsCurrentLogAndDoesNotRetainARecordingKey() {
@@ -359,14 +475,23 @@ class SavedTrackStoreTest {
         val recorder = twoOutings()
         val source = file.readBytes()
         file.appendText("v1:broken")
+        val changed = file.readBytes()
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
         assertFalse(recorder.prepareStart())
-        assertFalse(recorder.canExportTrack.value)
+        // Nothing gets archived or overwritten, but the part that still reads isnt held hostage.
+        assertTrue(changed.contentEquals(file.readBytes()))
+        assertTrue(recorder.currentTrackBlocked.value)
+        assertTrue(recorder.canExportTrack.value)
         assertTrue(recorder.hasUnreadableTracks.value)
         assertEquals(listOf(later), recorder.points.value)
+        assertEquals(
+            com.tacmap.localization.Messages.recordingExistingTrackMessage(),
+            recorder.persistError.value,
+        )
         file.writeBytes(source)
         recorder.retrySavedTracks()
         assertTrue(recorder.canExportTrack.value)
+        assertFalse(recorder.currentTrackBlocked.value)
         assertFalse(recorder.hasUnreadableTracks.value)
     }
 
@@ -416,7 +541,9 @@ class SavedTrackStoreTest {
         assertEquals(1, stops)
         assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
         assertFalse(recorder.hasRetainedRecordingKey())
-        assertEquals(listOf(first), recorder.points.value)
+        // The log went away under the session, so the close re-reads the disk. A trail that
+        // exists nowhere and cant be exported is not left on the map.
+        assertTrue(recorder.points.value.isEmpty())
         assertNotNull(recorder.persistError.value)
         assertFalse(recorder.canExportTrack.value)
         assertFalse(file.exists())

@@ -427,6 +427,11 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     override fun ownShareSheetLaunchFailed() = shareSheetLock.shareSheetLaunchFailed()
 
     private fun lockForBackground() {
+        // Start tapped a moment ago and still preparing? let it get to its service before
+        // anything else in here, otherwise pocketing the phone right after Start cancels
+        // the recording. First and short on purpose: the service has to be started while
+        // this Activity still counts as on screen, and the sync drain below can take 2 s.
+        (application as TacticalApp).trackRecorder.settlePendingStart(PENDING_TRACK_START_GRACE_MS)
         // Reduce an eligible v3 client to egress-only presence before the
         // mission key and its screen-owned stores are torn down. It also waits
         // (bounded) for the sealed writes it queued, so they use the key that's
@@ -723,7 +728,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         recorder.prepareStartAsync {
             // Archiving a long outing may outlive the Activity or its permission.
             // The service must still be started by a visible, unlocked Activity.
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            // STARTED and not RESUMED: onPause hands a just-prepared start over before it
+            // locks (settlePendingStart), and the Activity is still on screen at that point
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
                 isFinishing || locked.value || !missionKeyReady.value
             ) {
                 recorder.failRecording(Messages.recordingVisibleRequiredMessage())
@@ -748,7 +755,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
                 recorder.failRecording(Messages.recordingBackgroundStartFailedMessage(it.message ?: "null"))
                 return@prepareStartAsync
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            // only once, so dont spend it on a start that got handed over mid pause
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
@@ -811,6 +820,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     private companion object {
         const val LIVE_MAP_LOCATION_PREFS = "live_map_location_ui_v1"
         const val LIVE_MAP_LOCATION_REQUESTED = "permission_requested"
+        // how long onPause waits for a Start thats still preparing. well under the ~500 ms
+        // the system gives onPause, so the service start still happens while we're on screen
+        const val PENDING_TRACK_START_GRACE_MS = 300L
         // savedInstanceState keys, same names the old prefs file used
         const val PENDING_IMPORT_TOKEN = PendingDocumentImportRestore.KEY_TOKEN
         const val PENDING_IMPORT_KIND = PendingDocumentImportRestore.KEY_KIND

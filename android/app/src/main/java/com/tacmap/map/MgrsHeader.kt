@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -127,6 +128,10 @@ fun MgrsHeader(
             .then(highlightModifier)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xCC000000))
+            // Only the coordinate line and the chips do anything now, but the rest of the
+            // card still has to swallow touches. clip + background alone dont hit test, so
+            // a tap on ELEV went straight to the map underneath (and placed a vertex there)
+            .pointerInput(Unit) {}
             // Tight padding so it doesn't dominate the map. Matches
             // the iOS card's 5pt vertical / 14pt horizontal.
             .padding(horizontal = 14.dp, vertical = 5.dp),
