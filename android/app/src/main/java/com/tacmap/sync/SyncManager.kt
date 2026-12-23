@@ -2881,7 +2881,9 @@ class SyncManager internal constructor(
         // spare block when background presence is on. Still persisted before signing.
         val persisted = HelloEpochPolicy.parse(replay.getHelloEpoch(actor))
         val rejected = rejectedHelloEpoch
-        val floor = HelloEpochPolicy.floor(persisted, syncClock.wallClockMs(), rejected != null, rejected)
+        val floor = HelloEpochPolicy.floor(
+            persisted, syncClock.wallClockMs(), rejected != null, rejected, signingIdentity?.initialRoomEpoch,
+        )
         val spare = if (backgroundPresenceOptIn()) HelloEpochPolicy.BACKGROUND_SPARE_BLOCK else 0
         val planned = HelloEpochPolicy.reserve(persisted, floor, spare)
         if (planned is HelloEpochPolicy.Result.Exhausted) return HelloResult.EXHAUSTED

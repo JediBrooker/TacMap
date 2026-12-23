@@ -102,7 +102,11 @@ ciphertext.
   retained for later room admission checks. This token is distinct from the
   mission-payload encryption key but is also derived from the join code.
 - The **IP addresses** of connected devices, and therefore approximate
-  geographic origin.
+  geographic origin. Cloudflare and the front-end Worker still see the
+  source address on each connection. In the 3.2 private mode the Worker
+  forwards it to the room only if the room requests first admission and
+  the per-IP creation limit is configured. The compatibility mode and
+  earlier releases can forward it on every join.
 - **Traffic metadata:** when devices connect, how often they send, message sizes
   and timing.
 - That a set of devices **belong to the same room** (co-membership).
@@ -139,30 +143,42 @@ and daily while anyone is connected; no message traffic writes it more than
 once an hour, but a device that keeps reconnecting writes it on each
 disconnect), the latest sealed record of each
 synced object, tombstones (the sealed, signed delete proof with its signer's
-public key and session ID), and one pin per device actor (public key, first-seen
-time, the hour of its latest session announcement, and that signed
-announcement). Once idle expiry drops a pin, the relay keeps that device's
-epoch floor instead: its pseudonymous room-scoped actor ID and the number
-(epoch) of its latest accepted session, nothing else. It also keeps relay-only
-bookkeeping rows: the hour each delete landed, the time of the last idle
+public key and session ID), and one pin per device actor. In 3.2 a pin holds
+the public key, latest session number, and hour of the latest accepted
+announcement. A signed announcement remains on the live socket through
+hibernation so that new arrivals can verify the sender. Older pins can retain
+the full announcement and exact first-seen time until the next valid, newer
+session or idle expiry. In a continuously active room this can be indefinite.
+
+Idle expiry replaces each pin with its replay floor, consisting of a
+pseudonymous room-scoped actor ID and the latest session number. The relay
+also keeps the hour each delete landed, the time of the last idle
 expiry, the sequence number of the last expiry or compaction, the newest
 session-announcement hour among the device pins dropped at expiry (one value,
 no device identity), an index marker (0 in rooms created since SP1; in older
 rooms the hour the relay first indexed their deletes, which is about the SP1
 deploy time, not the room's creation), and a marker while an expiry pass is
-unfinished. No stored time that outlives idle
-expiry records when the room was created (device pins, with their first-seen
-times, go at expiry). An epoch floor holds no time either, but current apps
-start a device's session number at the Unix minute of its first session in the
-room and only count up from there, so a floor shows that the device joined no
-later than that minute (roughly when, for a device with few sessions since).
-Presence, chat, and chat keys are never written to storage.
+unfinished. Updated apps start a newly created room key's counter at a
+random value independent of the clock. Existing counters keep advancing.
+Older clients, a restored key without a counter, or recovery from a stale
+session can still produce counters based on Unix minutes. These can suggest
+when a device joined. Presence, chat, and chat keys are never written to
+the room database.
+
+**Cloudflare recovery.** The following timers describe active storage.
+Cloudflare supports [point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+of the SQLite database, including key-value records, over the preceding
+30 days. An earlier state can remain recoverable after a full purge.
+A test with isolated synthetic data restored a deleted record and a cleared
+room. Recovery also rolled back later sequence numbers. A restore could
+undo deletions and replay protection. The relay exposes no recovery
+operation. Code rollbacks must leave the database in place.
 
 - About 7 days after the last recorded activity, with no connection open, the
   relay deletes every live object and swaps every actor pin for its epoch
   floor. A room that never stored an object or a delete and in which no
   device ever announced a session (a legacy v2 room nobody wrote to, or a
-  drive-by connection) is deleted entirely. Otherwise, rooms used only for
+  drive-by connection) is cleared from live storage. Otherwise, rooms used only for
   position sharing or chat included, the relay keeps the token
   hash, protocol, sequence and high-water values, counters, last-activity time,
   the bookkeeping above, the floors and tombstones, so a device that returns
@@ -173,16 +189,17 @@ Presence, chat, and chat keys are never written to storage.
   its floor back into a pin.
 - About 90 days after the last recorded activity (or after the last idle
   expiry, if no activity was ever recorded), with no connection open, the
-  relay deletes everything it still holds for the room: token hash, counters,
-  timestamps, bookkeeping, epoch floors and every remaining tombstone. Nothing
-  is left. Any recorded activity in between restarts both clocks. A device that comes back after that finds a fresh, empty room: its
+  relay clears the live room, including the token hash, counters, timestamps,
+  bookkeeping, replay floors, and all remaining tombstones. Any recorded
+  activity in between restarts both clocks. A device that comes back after
+  that finds an empty room. Its
   sequence fence is lower than the one it saw before, so the app shows the
   rollback warning, and a device whose version counters had run more than
   10,000 ahead gets counter-window rejections. Treat it as a new room and move
   to a new join code. In legacy v2 rooms whoever connects first afterwards pins
   the fresh room, as at idle expiry before SP1; v3 room IDs are bound to the
   join code. See §7,
-  *Expired rooms are remembered for up to 90 days*.
+  *Idle rooms retain metadata*.
 - In v3 rooms a tombstone is deleted once it is 30 days old **and** its author
   device is not connected now and has not started a session (signed hello)
   in the last 30 days. Once idle expiry has dropped the device
@@ -914,7 +931,7 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   to be async-signal-safe (no allocation or crypto), and doing keystore crypto
   inside a crash handler is fragile. Stack traces rarely contain coordinates but
   can carry an imported map's file name; clear it if that matters.
-- **Expired rooms are remembered for up to 90 days.** A room that ever stored
+- **Idle rooms retain metadata.** A room that ever stored
   anything, or in which any device announced a session (so every v3 room
   that was actually used, position sharing only included), keeps about a
   dozen small relay rows (token hash, sequence and
@@ -922,18 +939,16 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   one epoch floor per device (room-scoped device ID and latest session number)
   after idle expiry, so devices returning within that time resume cleanly and
   old sessions stay refused (§4).
-  They hold no mission content, but until they go they show that the room
-  existed, roughly when it was last used, how many devices took part and,
-  through each floor, when each device joined at the latest, and the token
-  hash lets whoever holds relay storage confirm a join-code guess just as the
-  routing ID does (see *A weak join code*). After 90 days with no activity the relay deletes
-  all of it; rooms that never stored anything and never saw a session
-  announcement go at 7 days. Room creation is
-  only rate limited per IP address, so relay storage holds rows for every room
-  used in the last 90 days. A device returning after the purge gets the
-  rollback warning and must move to a new join code (§4). If even 90 days is
-  too long for an operation, self-host and wipe the relay's storage when the
-  operation ends.
+  These records indicate that the room existed, roughly when it was last
+  used, and how many identities took part. Time-based counters can also
+  suggest when someone joined. The token hash can confirm guesses of the
+  join code (see *A weak join code*). The relay clears the active room after
+  about 90 idle days, or about seven for an unused room with no records or
+  sessions. Activity restarts the idle timers. Earlier database states may
+  still be recoverable for up to 30 days after a purge (§4). A device returning
+  after a purge can see a rollback warning. Move to a new join code. If the
+  retention period is too long, choose a hosting arrangement whose active
+  storage, backups, and recovery policies meet the needs of the operation.
 - **A room member can get another member's connection dropped.** When the
   relay's room-wide processing backlog is full it closes the connection with
   the largest backlog. A member who runs several device identities can keep

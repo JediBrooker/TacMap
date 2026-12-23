@@ -369,6 +369,9 @@ final class SyncManagerSessionTests: XCTestCase {
     }
 
     func testStaleHelloEpochEscalatesFromTheTimeFloor() throws {
+        // An existing membership with no saved epoch needs the recovery floor.
+        harness.join()
+        manager.leave()
         harness.join()
         harness.beginSnapshot()
         harness.page([])
@@ -376,15 +379,31 @@ final class SyncManagerSessionTests: XCTestCase {
         let firstVs = try XCTUnwrap(harness.lastHello?["vs"] as? String)
         let first = try XCTUnwrap(UInt64(firstVs.prefix(16), radix: 16))
         XCTAssertEqual(first, UInt64(harness.scheduler.wallMs / 60_000),
-                       "a fresh replay state starts at the unix-minute floor, not 1")
+                       "a returning identity without an epoch uses the recovery floor")
         harness.socket.remoteClose(code: 4014)
         harness.advanceUntilNewSocket()
-        XCTAssertEqual(harness.socketCount, 2)
+        XCTAssertEqual(harness.socketCount, 3)
         harness.beginSnapshot(seq: 2)
         harness.page([])
         harness.endSnapshot(seq: 2)
         let secondVs = try XCTUnwrap(harness.lastHello?["vs"] as? String)
         XCTAssertEqual(UInt64(secondVs.prefix(16), radix: 16), first * 2)
+    }
+
+    func testNewRoomEpochOmitsJoinMinuteAndStillRecoversAfter4014() throws {
+        harness.join()
+        harness.beginSnapshot()
+        harness.page([])
+        harness.endSnapshot()
+        let first = try XCTUnwrap(UInt64(try XCTUnwrap(harness.lastHello?["vs"] as? String).prefix(16), radix: 16))
+        XCTAssertTrue((1...0x00ff_ffff).contains(first))
+        harness.socket.remoteClose(code: 4014)
+        harness.advanceUntilNewSocket()
+        harness.beginSnapshot(seq: 2)
+        harness.page([])
+        harness.endSnapshot(seq: 2)
+        let second = try XCTUnwrap(harness.lastHello?["vs"] as? String)
+        XCTAssertEqual(UInt64(second.prefix(16), radix: 16), max(first * 2, UInt64(harness.scheduler.wallMs / 60_000)))
     }
 
     // MARK: watchdogs and heartbeat (S2-03, S3-05)

@@ -601,9 +601,25 @@ class SyncManagerScenarioTest {
 
     @Test
     fun lostReplayStateStartsTheEpochAtTheTimeFloor() {
+        // Persist the signing choice, then interrupt the join before reserving an epoch.
+        h.join()
+        h.manager.leave()
         val hello = connected()
         val epoch = BigInteger(hello.getString("vs").substringBefore(':'), 16)
         assertTrue(epoch >= BigInteger.valueOf(SyncHarness.WALL_MS / 60_000L))
+    }
+
+    @Test
+    fun newRoomEpochOmitsJoinMinuteAndStillRecoversAfter4014() {
+        val first = connected().getString("vs").substringBefore(':').toLong(16)
+        assertTrue(first in 1L..0x00ff_ffffL)
+        h.socket.serverClose(4014, "stale hello epoch")
+        awaitNewSocket()
+        h.beginSnapshot()
+        h.snapshotPage(emptyList())
+        h.endSnapshot()
+        val second = h.socket.sentOfType("hello").single().getString("vs").substringBefore(':').toLong(16)
+        assertEquals(maxOf(2 * first, SyncHarness.WALL_MS / 60_000L), second)
     }
 
     @Test

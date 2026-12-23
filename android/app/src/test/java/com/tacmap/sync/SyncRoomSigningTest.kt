@@ -96,7 +96,9 @@ class SyncRoomSigningTest {
         val pub = installLegacySeed()
         assertTrue(h.manager.updatePresenceConfig(h.manager.presenceConfig.copy(
             roomNamesById = mapOf(h.keys().roomId to "Existing"))))
-        assertEquals(pub, hello().first)
+        val (actorKey, stamp) = hello()
+        assertEquals(pub, actorKey)
+        assertEquals(SyncHarness.WALL_MS / 60_000L, stamp.take(16).toLong(16))
     }
 
     @Test fun selectionIsSealedBeforeSocketAndSurvivesAnInterruptedHandshake() {
@@ -107,7 +109,8 @@ class SyncRoomSigningTest {
         val before = record.readBytes()
         assertTrue(SealedEnvelope.isSealedFile(before))
         h.manager.leave()
-        hello()
+        val resumed = hello().second.take(16).toLong(16)
+        assertEquals(SyncHarness.WALL_MS / 60_000L, resumed)
         assertArrayEquals(before, record.readBytes())
     }
 
@@ -202,7 +205,7 @@ class SyncRoomSigningTest {
         h.manager.leave()
         val (again, next) = hello()
         assertEquals(a, again)
-        assertTrue(next > epoch)
+        assertEquals(epoch.take(16).toLong(16) + 1, next.take(16).toLong(16))
         assertEquals(b, hello(other).first)
     }
 

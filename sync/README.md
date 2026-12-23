@@ -52,9 +52,15 @@ code may therefore use different local names for the same cryptographic room.
 Both v3 routes check the binding before room lookup. The Worker sends the
 Durable Object a fresh request at a constant internal URL with upgrade and
 admission headers, the authoritative room and protocol, and the connection
-address only when the creation limiter is configured. The room verifies the
-binding again. The connection and creation limits keep their existing IP
-buckets across routes. Creation is charged only when the room needs a pin.
+address only when a room needs first admission and the creation limiter is
+configured. The room verifies the binding again. With the limiter enabled,
+private mode first uses an internal `2-existing` or `3-existing` request
+without the IP. Only a 409 with `X-Requires-Creation: 1` triggers one retry
+with the original address. The room rechecks admission under a concurrency
+gate. A competing first join cannot overwrite a pin or incur a duplicate
+creation charge. The per-IP connection limit (60 per minute) and creation
+limit (10 per minute) keep their original buckets across routes. Cloudflare
+still sees every source address.
 
 The fixed path reduces accidental exposure in URL logs. The relay still
 receives the admission token and sees the room, IP, timing, membership and
@@ -88,6 +94,27 @@ completion, reconnect latency and HTTP responses using synthetic clients.
    to an identifying URL requires an explicit build configuration change.
    Timeouts, redirects, rate limits and authentication errors never cause
    automatic path or protocol fallback.
+
+### Upgrading a 3.1 relay
+
+1. Run the tests, fixture checks, type checks, and dry run below. Stage two
+   versions of this same source with `wrangler versions upload`. Set
+   `--var RELAY_JOIN_MODE:compat` for the first version and omit the override
+   for the second. Neither upload changes live traffic. Record both version IDs.
+2. Deploy the **compat** version to all traffic first. It accepts both
+   internal protocols, writes compact member records, and keeps the old
+   address handling. Wait for propagation. Check the deployed version and
+   `X-TacMap-Join-Mode: compat` on `/health` alongside both v3 routes, v2,
+   and a room created before the deploy. A single health response does not
+   establish that all requests use the new version.
+3. Only then switch to **private** mode. Check `X-TacMap-Join-Mode: private`,
+   first creation, reconnects, stale-session rejection, and existing snapshots.
+   Both versions tolerate each other. A pre-3.2 room rejects an existing-only
+   request with 426, so do not mix 3.1 directly with private mode.
+4. Roll back to **compat** if necessary. Keep this version available or
+   rebuild it from the same pinned release. Avoid the old 3.1 writer. At
+   the storage limit, expanding a compact pin can prevent an existing member
+   from rejoining. Never restore room data to roll back code.
 
 ## Legacy v2 wire protocol (JSON over WebSocket)
 
@@ -382,20 +409,29 @@ Documented so the trade-offs are explicit rather than surprising:
 The relay stores, per room: a hash of the admission token, the protocol, the
 room `seq` and counter `highWater`, record/byte counters, the last-activity
 time, the latest sealed record per object, tombstones, and one pin per v3 actor
-(public key, first-seen time, the hour of its latest hello, the latest signed
-hello), which idle expiry swaps for that actor's epoch floor (`epoch:<actorId>`,
-just the 16-hex epoch of its latest accepted hello). Relay-only bookkeeping
+(public key, hour of the latest accepted hello, and latest hello epoch).
+The verified announcement stays on the live socket through hibernation.
+Older pins can include an exact first-seen time and a signed hello. Leave
+them intact until the next strictly newer, verified hello replaces the row
+and adjusts its byte charge, or until idle expiry. A continuously active
+room can retain old rows indefinitely. Idle expiry swaps each pin for its
+epoch floor (`epoch:<actorId>`, just the latest 16-hex epoch). Relay-only bookkeeping
 rows (`tomb:<id>` delete hour, `meta:tombIndexAt`, `meta:expiredAt`,
 `meta:horizonSeq`, `meta:droppedPinsSeen`, and `meta:expiring` while an
 expiry pass is unfinished) and the floors are never sent to clients and never
-change the record shape in snapshots. `meta:tombIndexAt` is 0 in rooms this
-relay creates, so no stored time survives idle expiry that records when the
-room was created (pin first-seen times go with the pins); rooms from before
-SP1 get the hour they were first indexed (about the deploy time). A floor
-holds no time either, but current apps start a device's epoch at the Unix
-minute of its first hello in the room and only count up from there, so a
-floor still shows that device joined no later than that minute. Presence,
-chat and chat keys are never stored.
+change the record shape in snapshots. `meta:tombIndexAt` is 0 for new
+rooms. Rooms from before SP1 get the hour they were first indexed. Updated
+apps start only a newly generated room key at a random positive epoch.
+Existing keys keep advancing. Older clients and recovery can still use
+Unix minutes, which can reveal an approximate join time. Presence, chat,
+and chat keys are never written to the room database.
+
+**Provider recovery.** These timers govern active storage. Cloudflare’s
+[point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+covers the previous 30 days of SQL and key-value data. A disposable hosted
+test recovered synthetic records even after `deleteAll()` and `deleteAlarm()`.
+Restoration rewrites the same object and can undo later deletes, sequence
+numbers, and replay floors. The production Worker has no restore handler.
 
 - **No write per frame.** `meta:lastActivity` is written at most once an hour
   for joins, hellos, accepted writes, relayed presence, routed chat and
@@ -433,9 +469,8 @@ chat and chat keys are never stored.
   deletes everything left for the room, meta rows, tombstones and epoch floors
   included, in one atomic `deleteAll`, then its alarm. Any activity in between restarts the
   clock, and a failed purge leaves the room whole and is retried within an
-  hour. So: objects and pins go after 7 idle days, counters, tombstones and
-  epoch floors after at most 90, then nothing. A device returning after the
-  purge finds a fresh room at `seq` 0, which shipped clients report as a rollback, and if
+  hour. A device returning after the purge finds a fresh live room at
+  `seq` 0, which shipped clients report as a rollback, and if
   its counters had passed 10,000 its writes are nacked `counter-window`; it
   has to move to a new join code (SP2 clients say so plainly). In v2
   whoever connects first afterwards pins the fresh room, as before SP1. A join that
@@ -488,17 +523,17 @@ store-and-forward (a late joiner receives current state in its snapshot).
 ```bash
 cd sync
 npm ci
+npm run typecheck
 npm test          # required Workers/Vitest protocol suite
 npm run check     # wrangler deploy --dry-run — validate config + bundle (no deploy)
 npm run fixtures:check   # regenerate testdata/sync_protocol_v3.json vectors and diff
 npm run soak -- --spawn --route mixed --clients 8 --seconds 90 --restart-at 30,60
                   # --route fixed (default), legacy or mixed. Use synthetic data only.
 npm run dev       # local: ws://127.0.0.1:8787/v3/connect
-npm run deploy    # deploy to the configured Cloudflare account
+npm run deploy    # first installation only when ready to serve traffic
 ```
 
-**Self-hosting**: a unit clones this folder and runs `npm run deploy` against
-their own Cloudflare account — their own private relay, no shared infrastructure.
-
-> Deploy is gated: nothing is pushed to a Cloudflare account without an explicit
-> `wrangler deploy`.
+For a new self-hosted instance, use your own Cloudflare account. For an
+existing instance, follow [Upgrading a 3.1 relay](#upgrading-a-31-relay).
+`wrangler versions upload` stages code on Cloudflare. An explicit
+`wrangler versions deploy` or `wrangler deploy` sends it live.

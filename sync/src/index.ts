@@ -10,6 +10,9 @@ export interface Env {
   SYNC_ROOM: DurableObjectNamespace
   CONN_LIMITER?: RateLimit
   ROOM_LIMITER?: RateLimit
+  // Temporary bridge for an upgrade from 3.1 or an address-handling rollback.
+  // Both modes always write compact actor records.
+  RELAY_JOIN_MODE?: string
 }
 
 const ROOM_V2_RE = /^\/room\/([A-Za-z0-9_-]{32,128})$/
@@ -70,12 +73,11 @@ interface SyncRecordV3 {
 
 interface ActorRecord {
   pubkey: string
-  firstSeen: number
+  firstSeen?: number // only on legacy pins
   // hour of the latest accepted hello. only used to tell whether an author
   // could still come back and resend its own tombstones
   lastSeen?: number
   helloEpoch?: string
-  hello?: HelloFrame
 }
 
 interface HelloFrame {
@@ -658,6 +660,7 @@ export default {
           "content-type": "text/plain; charset=utf-8",
           "x-tacmap-relay-release": RELAY_RELEASE_ID,
           "x-tacmap-v3-connect": "1",
+          "x-tacmap-join-mode": env.RELAY_JOIN_MODE === "compat" ? "compat" : "private",
         },
       })
     }
@@ -694,10 +697,20 @@ export default {
       "X-Protocol": v2 ? "2" : "3",
       "X-Room-Id": roomId,
     })
-    // Keep the original per-IP bucket for the separate first-create quota.
-    // The room does not need this header if that binding is absent.
-    if (env.ROOM_LIMITER) headers.set("CF-Connecting-IP", rateKey)
-    return stub.fetch(new Request("https://sync.internal/socket", { headers }))
+    const internal = "https://sync.internal/socket"
+    if (env.ROOM_LIMITER) {
+      if (env.RELAY_JOIN_MODE !== "compat") {
+        // An older room rejects an unknown protocol before pinning or charging
+        // a shared "unknown" IP bucket. Roll out the compatible room side first.
+        headers.set("X-Protocol", v2 ? "2-existing" : "3-existing")
+        const response = await stub.fetch(new Request(internal, { headers }))
+        if (response.status !== 409 || response.headers.get("X-Requires-Creation") !== "1") return response
+        headers.set("X-Protocol", v2 ? "2" : "3")
+      }
+      // Retry only an uninitialised room, once, with the original rate key.
+      headers.set("CF-Connecting-IP", rateKey)
+    }
+    return stub.fetch(new Request(internal, { headers }))
   },
 }
 
@@ -731,10 +744,53 @@ export class SyncRoom {
 
   constructor(private state: DurableObjectState, private env: Env) {}
 
+  // Read the pair together so a concurrent creation or purge cannot make
+  // a complete room appear partially initialised.
+  private async admission(protocol: 2 | 3, tokenHash: string): Promise<"new" | "existing" | Response> {
+    const meta = await this.state.storage.get(["meta:auth", "meta:protocol"])
+    if (meta.size === 0) return "new"
+    const auth = meta.get("meta:auth")
+    if (typeof auth !== "string" || !meta.has("meta:protocol")) {
+      return new Response("Room metadata incomplete", { status: 503 })
+    }
+    if (meta.get("meta:protocol") !== protocol) return new Response("Protocol mismatch", { status: 426 })
+    if (!constantTimeEqual(auth, tokenHash)) return new Response("Forbidden", { status: 403 })
+    return "existing"
+  }
+
+  private async createRoom(protocol: 2 | 3, tokenHash: string, req: Request): Promise<Response | null> {
+    // Serialise only first creation. A second applicant may already have
+    // pinned the room while the Worker was retrying. Do not charge it twice.
+    return this.state.blockConcurrencyWhile(async () => {
+      try {
+        const admission = await this.admission(protocol, tokenHash)
+        if (admission !== "new") return admission === "existing" ? null : admission
+        if (this.env.ROOM_LIMITER) {
+          const { success } = await this.env.ROOM_LIMITER.limit({ key: req.headers.get("CF-Connecting-IP") ?? "unknown" })
+          if (!success) {
+            metric("room_rate_limited")
+            return new Response("Too many rooms", { status: 429 })
+          }
+        }
+        // Arm cleanup first so a failed initial snapshot cannot orphan a pin.
+        await this.ensureAlarm(Date.now() + MAINTENANCE_INTERVAL_MS)
+        // One atomic write. No tombstones need backfilling in a new room,
+        // so the index marker need not reveal a creation time.
+        await this.state.storage.put({ "meta:auth": tokenHash, "meta:protocol": protocol, "meta:tombIndexAt": 0 })
+        return null
+      } catch {
+        // Throwing across the concurrency gate would reset the whole room.
+        return new Response("Room initialization failed", { status: 503 })
+      }
+    })
+  }
+
   async fetch(req: Request): Promise<Response> {
     const token = admissionToken(req.headers)
     if (!token) return new Response("Unauthorized", { status: 401 })
-    const protocolRaw = req.headers.get("X-Protocol") ?? "2"
+    const mode = req.headers.get("X-Protocol") ?? "2"
+    const existingOnly = mode === "2-existing" || mode === "3-existing"
+    const protocolRaw = existingOnly ? mode[0] : mode
     if (protocolRaw !== "2" && protocolRaw !== "3") return new Response("Protocol mismatch", { status: 426 })
     const protocol = Number(protocolRaw) as 2 | 3
     const roomId = req.headers.get("X-Room-Id") ?? ""
@@ -746,39 +802,16 @@ export class SyncRoom {
     }
 
     const tokenHash = await hashToken(token)
-    const storedProtocol = await this.state.storage.get<number>("meta:protocol")
-    const pinned = await this.state.storage.get<string>("meta:auth")
-    if ((storedProtocol === undefined) !== (pinned === undefined)) return new Response("Room metadata incomplete", { status: 503 })
-    if (storedProtocol !== undefined && storedProtocol !== protocol) return new Response("Protocol mismatch", { status: 426 })
-    if (pinned !== undefined && !constantTimeEqual(pinned, tokenHash)) return new Response("Forbidden", { status: 403 })
-
-    if (pinned === undefined) {
-      if (this.env.ROOM_LIMITER) {
-        const { success } = await this.env.ROOM_LIMITER.limit({ key: req.headers.get("CF-Connecting-IP") ?? "unknown" })
-        if (!success) {
-          metric("room_rate_limited")
-          return new Response("Too many rooms", { status: 429 })
-        }
-      }
-      try {
-        await this.state.storage.transaction(async txn => {
-          const auth = await txn.get<string>("meta:auth")
-          const existingProtocol = await txn.get<number>("meta:protocol")
-          if (auth !== undefined && !constantTimeEqual(auth, tokenHash)) throw new Error("auth race")
-          if (existingProtocol !== undefined && existingProtocol !== protocol) throw new Error("protocol race")
-          await txn.put("meta:auth", tokenHash)
-          await txn.put("meta:protocol", protocol)
-          // a brand new room has no tombstones to backfill into tomb: rows.
-          // 0 and not the current hour, so the relay doesn't keep a creation
-          // time around. only legacy rooms get a real index hour (alarm())
-          if (existingProtocol === undefined) await txn.put("meta:tombIndexAt", 0)
+    const admission = await this.admission(protocol, tokenHash)
+    if (admission instanceof Response) return admission
+    if (admission === "new") {
+      if (existingOnly) {
+        return new Response(null, {
+          status: 409, headers: { "X-Requires-Creation": "1", "Cache-Control": "no-store" },
         })
-      } catch {
-        return new Response("Room initialization failed", { status: 503 })
       }
-      // if this first join dies further down nothing else arms an alarm, and
-      // the pin would sit there with nobody ever cleaning it up
-      await this.ensureAlarm(Date.now() + MAINTENANCE_INTERVAL_MS)
+      const failure = await this.createRoom(protocol, tokenHash, req)
+      if (failure) return failure
     }
 
     // A throw inside blockConcurrencyWhile resets the whole object and drops
@@ -1488,7 +1521,7 @@ export class SyncRoom {
             let seen = authorSeen.get(record.by)
             if (seen === undefined) {
               const pin = protocol === 3 ? await txn.get<ActorRecord>("actor:" + record.by) : undefined
-              seen = pin ? (pin.lastSeen ?? Math.max(pin.firstSeen, indexedAt)) : unpinnedSeen
+              seen = pin ? (pin.lastSeen ?? Math.max(pin.firstSeen ?? 0, indexedAt)) : unpinnedSeen
               authorSeen.set(record.by, seen)
             }
             if (seen > cutoff) {
@@ -1836,12 +1869,13 @@ export class SyncRoom {
       const pinned = storedEpoch(existing?.helloEpoch)
       const floored = storedEpoch(floor)
       if (incomingEpoch.value <= (pinned > floored ? pinned : floored)) { result = "replay"; return }
+      // Replace a legacy pin only after checking its key and replay floor.
+      // The signed announcement belongs to the live socket, including while
+      // hibernating. Never copy it or an exact join timestamp to the database.
       const actor: ActorRecord = {
         pubkey: frame.pub,
-        firstSeen: existing?.firstSeen ?? Date.now(),
         lastSeen: coarseHour(Date.now()),
         helloEpoch: incomingEpoch.hex,
-        hello: frame,
       }
       const total = (await txn.get<number>("meta:totalRecords")) ?? 0
       const bytes = (await txn.get<number>("meta:bytes")) ?? 0

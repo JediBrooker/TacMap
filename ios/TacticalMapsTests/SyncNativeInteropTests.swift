@@ -24,9 +24,8 @@ final class SyncNativeInteropTests: XCTestCase {
         let waypoints = WaypointStore(storageURL: directory.appendingPathComponent("waypoints.json"))
         let drawings = DrawingStore(storageURL: directory.appendingPathComponent("drawings.json"))
         let location = LocationService()
-        let observer = NativeInteropSocketObserver(code: code)
         let manager = SyncManager(
-            defaults: defaults, socketFactory: observer, storageRoot: directory, relayURLProvider: { relay },
+            defaults: defaults, socketFactory: URLSessionSyncSocketFactory(), storageRoot: directory, relayURLProvider: { relay },
             fixedV3Origins: env["TACMAP_FIXED_V3"] == "1" ? [relay] : RelayEndpointPolicy.fixedV3Origins
         )
         manager.configure(waypointStore: waypoints, drawingStore: drawings, locationService: location)
@@ -49,11 +48,10 @@ final class SyncNativeInteropTests: XCTestCase {
             var nextDiagnostic = Date()
             while Date() < deadline {
                 if Date() >= nextDiagnostic {
-                    print("INTEROP_IOS_WAIT \(description) waypoints=\(waypoints.waypoints.map(\.name)) drawings=\(drawings.shapes.compactMap(\.name)) peers=\(manager.peers.keys.sorted()) members=\(manager.onlineMembers.keys.sorted()) status=\(manager.status) issue=\(manager.lastError ?? "none")")
-                    let reflected = Mirror(reflecting: manager)
-                    let peerKeyCount = reflected.children.first { $0.label == "chatPeerKeys" }.map { Mirror(reflecting: $0.value).children.count } ?? -1
-                    print("INTEROP_IOS_MANAGER_CHAT peerKeys=\(peerKeyCount) recipients=\(manager.chatRecipients.count)")
-                    print("INTEROP_IOS_CHAT issue=\(manager.chatSessionIssue ?? "none") messages=\(manager.chatStore.messages.map { "\($0.id)|\($0.body)|out=\($0.isOutgoing)|state=\($0.deliveryState)|failure=\($0.failureCode ?? "none")" })")
+                    // This runs with decrypted chat and model data. Only emit phase names and counts.
+                    print("INTEROP_IOS_WAIT \(description) waypoints=\(waypoints.waypoints.count) " +
+                          "drawings=\(drawings.shapes.count) peers=\(manager.peers.count) " +
+                          "recipients=\(manager.chatRecipients.count) messages=\(manager.chatStore.messages.count)")
                     fflush(stdout)
                     nextDiagnostic = Date().addingTimeInterval(5)
                 }
@@ -62,7 +60,7 @@ final class SyncNativeInteropTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
             throw NSError(domain: "SyncNativeInterop", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Timed out: \(description), status=\(manager.status), issue=\(manager.lastError ?? "none")"])
+                userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for \(description)"])
         }
         func cleanup() async {
             manager.leave()
@@ -79,9 +77,9 @@ final class SyncNativeInteropTests: XCTestCase {
         if lifecycle == "resume" {
             XCTAssertEqual(waypoints.waypoints.count, 2)
             XCTAssertEqual(drawings.shapes.count, 2)
-            XCTAssertEqual(Set(waypoints.waypoints.map(\.name)), Set(["LIFE_IOS_WP:\(run)", "LIFE_ANDROID_WP:\(run)"]))
-            XCTAssertEqual(Set(drawings.shapes.compactMap(\.name)), Set(["LIFE_IOS_DRAW:\(run)", "LIFE_ANDROID_DRAW:\(run)"]))
-            print("LIFECYCLE_IOS_PREJOIN_RECOVERED records=2 drawings=2 \(run)")
+            XCTAssertTrue(Set(waypoints.waypoints.map(\.name)) == Set(["LIFE_IOS_WP:\(run)", "LIFE_ANDROID_WP:\(run)"]))
+            XCTAssertTrue(Set(drawings.shapes.compactMap(\.name)) == Set(["LIFE_IOS_DRAW:\(run)", "LIFE_ANDROID_DRAW:\(run)"]))
+            print("LIFECYCLE_IOS_PREJOIN_RECOVERED records=2 drawings=2")
         }
         do {
             if full { freshFix() }
@@ -132,7 +130,7 @@ final class SyncNativeInteropTests: XCTestCase {
                 try await barrier("DELETED_SEEN")
                 XCTAssertTrue(waypoints.waypoints.isEmpty)
                 XCTAssertTrue(drawings.shapes.isEmpty)
-                print("FULL_SYNC_INTEROP_IOS_OK presence waypointCRUD drawingCRUD \(run)")
+                print("FULL_SYNC_INTEROP_IOS_OK presence waypointCRUD drawingCRUD")
             }
             if let lifecycle {
                 func barrier(_ phase: String) async throws {
@@ -152,7 +150,7 @@ final class SyncNativeInteropTests: XCTestCase {
                     try await barrier("SEEDED")
                     XCTAssertEqual(waypoints.waypoints.count, 2)
                     XCTAssertEqual(drawings.shapes.count, 2)
-                    print("LIFECYCLE_IOS_KILL_READY records=2 drawings=2 \(run)")
+                    print("LIFECYCLE_IOS_KILL_READY records=2 drawings=2")
                     fflush(stdout)
                     // The runner is deliberately killed before teardown to prove durable recovery.
                     try await Task.sleep(nanoseconds: 180_000_000_000)
@@ -160,7 +158,7 @@ final class SyncNativeInteropTests: XCTestCase {
                 } else {
                     XCTAssertEqual(waypoints.waypoints.count, 2)
                     XCTAssertEqual(drawings.shapes.count, 2)
-                    print("LIFECYCLE_IOS_RELAUNCH_LOADED records=2 drawings=2 \(run)")
+                    print("LIFECYCLE_IOS_RELAUNCH_LOADED records=2 drawings=2")
                     var own = try XCTUnwrap(waypoints.waypoints.first { $0.name == "LIFE_IOS_WP:\(run)" })
                     own.name += ":resumed"
                     XCTAssertTrue(try waypoints.commitEdit(own))
@@ -177,7 +175,7 @@ final class SyncNativeInteropTests: XCTestCase {
                         XCTAssertTrue(before.senderActorId == after.senderActorId, "Actor changed across restart")
                     }
                     let previousSession = try XCTUnwrap(manager.chatRecipients[target.actorId]?.sessionDomain)
-                    print("LIFECYCLE_IOS_RELAY_RESTART_READY \(run)")
+                    print("LIFECYCLE_IOS_RELAY_RESTART_READY")
                     fflush(stdout)
                     try await waitUntil("new Android session after actual relay restart") {
                         manager.status == .connected && manager.chatSessionReady
@@ -185,7 +183,7 @@ final class SyncNativeInteropTests: XCTestCase {
                             && manager.chatRecipients[target.actorId]?.sessionDomain != previousSession
                     }
                     try await barrier("RELAY_RESTARTED")
-                    print("LIFECYCLE_IOS_RELAY_RESTART_OK \(run)")
+                    print("LIFECYCLE_IOS_RELAY_RESTART_OK")
                     try await waitUntil("Android background signed retention") {
                         (manager.peers[target.actorId]?.retentionWindow ?? 0) > 45
                     }
@@ -193,7 +191,7 @@ final class SyncNativeInteropTests: XCTestCase {
                     XCTAssertThrowsError(try manager.sendChat(body: "BLOCKED_BACKGROUND:\(run)", kind: .text,
                         scope: .direct, recipient: backgroundTarget)) { error in
                         guard case SyncManager.ChatSendError.recipientInBackground = error else {
-                            XCTFail("Expected recipientInBackground, got \(error)")
+                            XCTFail("Expected recipientInBackground")
                             return
                         }
                     }
@@ -204,14 +202,14 @@ final class SyncNativeInteropTests: XCTestCase {
                     try await waitUntil("background room challenge routed") {
                         manager.chatStore.messages.contains { $0.id == challengeID && $0.deliveryState == .routed }
                     }
-                    print("LIFECYCLE_IOS_ANDROID_BACKGROUND_OK directBlocked roomChallenge modelChallenge \(run)")
+                    print("LIFECYCLE_IOS_ANDROID_BACKGROUND_OK directBlocked roomChallenge modelChallenge")
                     try await waitUntil("Android foreground fresh chat session") {
                         manager.chatRecipients[target.actorId]?.sessionDomain != nil
                             && manager.chatRecipients[target.actorId]?.sessionDomain != backgroundTarget.sessionDomain
                             && (manager.peers[target.actorId]?.retentionWindow ?? 0) == 45
                     }
                     try await barrier("FOREGROUND")
-                    print("LIFECYCLE_IOS_ANDROID_FOREGROUND_OK \(run)")
+                    print("LIFECYCLE_IOS_ANDROID_FOREGROUND_OK")
                 }
             }
             let roomID = try manager.sendChat(body: "IOS_TO_ANDROID_ROOM::\(run)", kind: .report, scope: .room, recipient: nil)
@@ -224,7 +222,7 @@ final class SyncNativeInteropTests: XCTestCase {
                     && messages.contains { !$0.isOutgoing && $0.body == "ANDROID_TO_IOS_DIRECT::\(run)" && $0.scope == .direct && $0.kind == .text }
             }
             XCTAssertNotEqual(manager.lastIssueKind, .security)
-            print("CHAT_INTEROP_IOS_OK room direct \(run)")
+            print("CHAT_INTEROP_IOS_OK room direct")
             // Keep both native processes alive until each has observed its acks.
             try await Task.sleep(nanoseconds: 2_000_000_000)
             await cleanup()
@@ -233,71 +231,4 @@ final class SyncNativeInteropTests: XCTestCase {
             throw error
         }
     }
-}
-
-
-/// Observes the real URLSession transport without changing frame contents or delivery.
-@MainActor
-private final class NativeInteropSocketObserver: SyncSocketFactory {
-    let factory = URLSessionSyncSocketFactory()
-    let keys: SyncCrypto.V3RoomKeys
-    let local: TacMapChatCrypto.LocalSession
-    var hellos: [String: [String: Any]] = [:]
-    var peerKeys: [String: [String: Any]] = [:]
-    init(code: String) {
-        keys = SyncCrypto.deriveRoomV3(String(code.dropFirst(2)))
-        local = try! TacMapChatCrypto.makeLocalSession(roomIdRaw: keys.roomIdRaw,
-            actorId: Data(repeating: 0x11, count: 32).base64URLEncodedStringNoPad(),
-            sessionDomain: Data(repeating: 0x12, count: 32), signingSeed: Data(repeating: 0x13, count: 32))
-    }
-    func makeSocket(request: URLRequest) -> SyncSocket {
-        NativeInteropObservedSocket(base: factory.makeSocket(request: request), observer: self)
-    }
-    func observe(_ message: SyncSocketMessage) {
-        let data: Data
-        switch message { case .string(let text): data = Data(text.utf8); case .data(let value): data = value }
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let type = obj["t"] as? String else { return }
-        let actor = obj["by"] as? String ?? ""
-        if type == "hello" { hellos[actor] = obj }
-        if type == "chat-key" { peerKeys[actor] = obj; print("INTEROP_IOS_RAW_KEY fields=\(obj.keys.sorted()) actor=\(actor) sd=\(obj["sd"] ?? "") kid=\(obj["kid"] ?? "")") }
-        guard type == "chat" else { return }
-        print("INTEROP_IOS_RAW_CHAT by=\(actor) sd=\(obj["sd"] ?? "") vs=\(obj["vs"] ?? "") fromKid=\(obj["fromKid"] ?? "") mid=\(obj["mid"] ?? "") hello=\(hellos[actor] != nil) peerKey=\(peerKeys[actor] != nil)")
-        // The diagnostic local session is only valid for room frames; actual manager opens direct frames.
-        guard obj["scope"] as? String == "room" else { return }
-        if let hello = hellos[actor], let publicKey = hello["pub"] as? String,
-           let peerObject = peerKeys[actor],
-           let sd = peerObject["sd"] as? String, let kx = peerObject["kx"] as? String,
-           let kid = peerObject["kid"] as? String, let sig = peerObject["sig"] as? String {
-            let verified = TacMapChatCrypto.decodeAndVerifyPeerKey(peerObject, roomIdRaw: keys.roomIdRaw, signingPublicKey: publicKey) != nil
-            print("INTEROP_IOS_RAW_CHAT_KEY verified=\(verified) sdMatches=\(sd == obj["sd"] as? String) kidMatches=\(kid == obj["fromKid"] as? String)")
-            let peer = TacMapChatCrypto.PeerKey(actorId: actor, sessionDomain: sd, keyExchange: kx, keyId: kid, signature: sig)
-            do {
-                _ = try TacMapChatCrypto.open(obj, roomIdRaw: keys.roomIdRaw, roomKey: keys.roomKey,
-                    localSession: local, senderKey: peer, senderSigningPublicKey: publicKey)
-                print("INTEROP_IOS_RAW_CHAT_OPEN success=true")
-            } catch { print("INTEROP_IOS_RAW_CHAT_OPEN success=false error=\(error)") }
-        } else { print("INTEROP_IOS_RAW_CHAT_OPEN endpointVerified=false") }
-        fflush(stdout)
-    }
-}
-
-@MainActor
-private final class NativeInteropObservedSocket: SyncSocket {
-    let base: SyncSocket
-    let observer: NativeInteropSocketObserver
-    init(base: SyncSocket, observer: NativeInteropSocketObserver) { self.base = base; self.observer = observer }
-    var onOpen: (@MainActor () -> Void)? { get { base.onOpen } set { base.onOpen = newValue } }
-    var closeCode: Int { base.closeCode }
-    var httpStatusCode: Int? { base.httpStatusCode }
-    func resume() { base.resume() }
-    func send(text: String, completion: @escaping @MainActor (Error?) -> Void) { base.send(text: text, completion: completion) }
-    func receive(completion: @escaping @MainActor (Result<SyncSocketMessage, Error>) -> Void) {
-        base.receive { [observer] result in
-            if case .success(let message) = result { observer.observe(message) }
-            completion(result)
-        }
-    }
-    func sendPing(completion: @escaping @MainActor (Error?) -> Void) { base.sendPing(completion: completion) }
-    func cancel(closeCode: Int, reason: Data?) { base.cancel(closeCode: closeCode, reason: reason) }
 }

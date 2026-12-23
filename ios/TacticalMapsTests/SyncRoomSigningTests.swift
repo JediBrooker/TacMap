@@ -83,7 +83,9 @@ final class SyncRoomSigningTests: XCTestCase {
         var config = h.manager.presenceConfig
         config.setRoomName("Existing", for: h.keys.roomId)
         XCTAssertTrue(h.manager.updatePresenceConfig(config))
-        XCTAssertEqual(try hello(h.joinCode).pub, pub)
+        let legacy = try hello(h.joinCode)
+        XCTAssertEqual(legacy.pub, pub)
+        XCTAssertEqual(UInt64(legacy.epoch.prefix(16), radix: 16), UInt64(h.scheduler.wallMs / 60_000))
     }
 
     func testSelectionIsSealedBeforeSocketAndSurvivesAnInterruptedHandshake() throws {
@@ -94,7 +96,8 @@ final class SyncRoomSigningTests: XCTestCase {
         let before = try Data(contentsOf: record)
         XCTAssertTrue(SealedEnvelope.isSealedFile(before))
         h.manager.leave()
-        _ = try hello(h.joinCode)
+        let resumed = try hello(h.joinCode)
+        XCTAssertEqual(UInt64(resumed.epoch.prefix(16), radix: 16), UInt64(h.scheduler.wallMs / 60_000))
         XCTAssertEqual(try Data(contentsOf: record), before)
     }
 
@@ -195,7 +198,8 @@ final class SyncRoomSigningTests: XCTestCase {
         h.manager.leave()
         let again = try hello(h.joinCode)
         XCTAssertEqual(again.pub, a.pub)
-        XCTAssertGreaterThan(again.epoch, a.epoch)
+        let first = try XCTUnwrap(UInt64(a.epoch.prefix(16), radix: 16))
+        XCTAssertEqual(UInt64(again.epoch.prefix(16), radix: 16), first + 1)
         XCTAssertEqual(try hello(other).pub, b.pub)
     }
 

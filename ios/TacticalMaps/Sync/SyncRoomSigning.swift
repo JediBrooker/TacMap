@@ -3,14 +3,18 @@ import Foundation
 /// One signing key for every signed frame in the current membership.
 struct SyncSigningIdentity {
     let seed: Data
+    // Only the call that generated a new room key can choose a non-clock
+    // starting point. Never persist it separately or infer it on restore.
+    let initialRoomEpoch: UInt64?
     let publicKeyRaw: Data
     var publicKey: String { SyncIdentity.urlB64Encode(publicKeyRaw) }
 
-    init(seed: Data) throws {
+    init(seed: Data, initialRoomEpoch: UInt64? = nil) throws {
         guard seed.count == 32, let raw = SyncSigning.publicKeyRaw(seed) else {
             throw SafeStore.SealError()
         }
         self.seed = seed
+        self.initialRoomEpoch = initialRoomEpoch
         publicKeyRaw = raw
     }
 
@@ -67,7 +71,8 @@ struct SyncSigningIdentity {
             if try hasReplay || knownName || hasChat(in: root, room: keys.roomId, key: key) {
                 identity = device
             } else {
-                identity = try SyncSigningIdentity(seed: SyncSigning.generateSeed())
+                identity = try SyncSigningIdentity(
+                    seed: SyncSigning.generateSeed(), initialRoomEpoch: UInt64.random(in: 1...0x00ff_ffff))
             }
         }
 

@@ -662,7 +662,7 @@ describe("v3 authenticated actors and convergence metadata", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const actor = await state.storage.get<any>(`actor:${A.actor_id}`)
       expect(actor.helloEpoch).toBe("0000000000000002")
-      expect(actor.hello).toEqual(hello2())
+      expect(actor).toEqual({ pubkey: A.pubkey_base64url, helloEpoch: "0000000000000002", lastSeen: expect.any(Number) })
     })
     current.close()
   })

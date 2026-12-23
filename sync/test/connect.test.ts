@@ -143,10 +143,10 @@ describe("v3 private upgrade", () => {
     expect(names[2]).toBe(new URL(roomUrl()).pathname.split("/").pop())
     for (const [index, req] of forwarded.entries()) {
       expect(req.url).toBe("https://sync.internal/socket")
-      expect([...req.headers.keys()].sort()).toEqual(["authorization", "cf-connecting-ip", "upgrade", "x-protocol", "x-room-id"])
-      expect(req.headers.get("x-protocol")).toBe(index === 2 ? "2" : "3")
+      expect([...req.headers.keys()].sort()).toEqual(["authorization", "upgrade", "x-protocol", "x-room-id"])
+      expect(req.headers.get("x-protocol")).toBe(index === 2 ? "2-existing" : "3-existing")
       expect(req.headers.get("x-room-id")).toBe(index === 2 ? names[2] : V3.room_id)
-      expect(req.headers.get("cf-connecting-ip")).toBe("192.0.2.42")
+      expect(req.headers.get("cf-connecting-ip")).toBeNull()
     }
   })
 

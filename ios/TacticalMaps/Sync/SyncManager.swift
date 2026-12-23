@@ -3927,7 +3927,7 @@ final class SyncManager: ObservableObject {
               signingIdentity != nil, let rs = replayState else {
             failClosedV3(Messages.syncCouldNotConstructAuthenticatedHelloMessage()); return
         }
-        // Lost/fresh replay state starts at the unix-minute floor and a 4014
+        // A recovered identity starts at the Unix-minute floor and a 4014
         // doubles the rejected epoch, so one attempt usually clears the
         // relay's stored epoch instead of N full snapshots (S3-11).
         let persisted = rs.getHelloEpoch(actorId).flatMap { UInt64($0, radix: 16) }
@@ -3941,7 +3941,8 @@ final class SyncManager: ObservableObject {
                 persisted: persisted,
                 nowMs: scheduler.wallMs,
                 after4014: joinState.after4014,
-                rejected: joinState.rejectedEpoch)
+                rejected: joinState.rejectedEpoch,
+                initialRoomEpoch: signingIdentity?.initialRoomEpoch)
             rs.beginBatch()
             epoch = try rs.reserveHelloEpoch(actorId: actorId, pubkey: myPublicKey, floor: floor, spare: spare, deferPersistence: true)
         } catch HelloEpochPolicy.Failure.exhausted, SyncReplayState.ReplayError.counterExhausted {

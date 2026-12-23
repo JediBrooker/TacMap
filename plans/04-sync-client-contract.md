@@ -615,21 +615,22 @@ Vectors: `ios_transient_inactive_keeps_session`, `android_pause_keeps_room`.
 
 Finding: S3-11.
 
-`HelloEpochPolicy.next(persisted, nowMs, after4014, rejected, bgOptIn)`:
+`HelloEpochPolicy.next(persisted, nowMs, after4014, rejected, bgOptIn, initialRoomEpoch)`:
 
 ```
 next = max(
   persisted + 1 (or 1 when nothing is persisted),
-  floor(nowMs / 60000)        if nothing is persisted for this actor or the last close was 4014,
+  initialRoomEpoch            if this is a new key, no epoch is persisted, and no 4014,
+  floor(nowMs / 60000)        if an existing key has no epoch or the last close was 4014,
   2 * rejected                if the last close was 4014
 )
 persist next, or next + 64 when background presence is opted in (section 21), before signing
 ```
 
-- The time floor (Unix minutes) only applies to a fresh or lost state and after
-  4014, so normal reservations keep incrementing by one and the existing replay
-  state tests stay valid. Implement it as optional `floor` and `spare` parameters
-  of the existing `reserveHelloEpoch` primitive.
+- Only a newly generated v3 room signing key gets an independent random
+  starting value from 1 through 16,777,215. Keep that value in memory only.
+  Loading a key from disk, even after an interrupted join, uses the existing
+  recovery rules. Saved epochs always advance by at least one.
 - At most `staleEpochEscalationsBeforeStop` (3) escalations per join; then
   PAUSED_ACTION_REQUIRED with `SESSION_COUNTER_BEHIND`. Overflow past
   `ffffffffffffffff` takes the same stop.
@@ -639,12 +640,10 @@ persist next, or next + 64 when background presence is opted in (section 21), be
   plausible connect rate, so after state loss one attempt normally succeeds; the
   doubling covers a wrong clock in two or three attempts, each costing one
   snapshot download.
-- Metadata: the first-join and post-recovery epoch reveals the minute of that
-  hello. The relay already records first-seen time and the hour of the latest
-  hello for each pin; minute precision of an event the relay observed live is the
-  only addition (doc change D3 records it).
+- Older clients and recovery can still produce time-based epochs. The relay
+  sees live connections and stores the hour of the last accepted hello.
 
-Vectors: `helloEpoch.vectors` in the fixture (`plain_increment`,
+Vectors: `helloEpoch.vectors` in the fixture (`new_room_random_start_with_background_reservation`, `plain_increment`,
 `bg_spare_block`, `lost_state_time_floor`, `stale_epoch_doubles`, `exhausted`).
 
 ## 15. Chat replay fences and history size

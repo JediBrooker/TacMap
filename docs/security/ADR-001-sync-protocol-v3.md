@@ -352,19 +352,22 @@ Each client persists per-room state, sealed at rest via SafeStore (label `"sync/
 - The local actor's hello epoch is durably reserved before each new WebSocket
   hello and is always strictly above the persisted value. It normally goes up
   by one, but may skip values (client contract `plans/04` section 14):
-  `next = max(persisted + 1, unix minutes, 2 * rejected)`, where the Unix-minute
-  floor applies only when nothing is persisted for this actor (fresh or lost
-  replay state) or the previous socket closed 4014, and the doubling only after
-  4014. With background presence opted in, the persisted value is `next + 64`
+  Only when generating a new per-room signing key, with no persisted epoch
+  and no 4014, choose a random starting value in `1...0x00ffffff`. This
+  range leaves room below the present Unix-minute recovery floor. The
+  initial choice is in memory only. Reloading the key, including after an
+  interrupted setup, uses normal recovery. For existing keys start at
+  `persisted + 1` (or 1 if missing). Apply a Unix-minute floor if the
+  counter is missing or the previous socket closed 4014. After 4014 also
+  take the maximum with twice the rejected epoch.
+  With background presence opted in, the persisted value is `next + 64`
   so the spare epochs above `next` are already covered on disk. After three
   4014 escalations in one join, or past `ffffffffffffffff`, the client stops
   and waits for Retry. Skipping values cannot make an old hello acceptable
   again: the relay and every peer accept only a strictly higher epoch, and the
-  client still persists before signing. The only new metadata is that the
-  first epoch after a fresh or lost state reveals the minute of a hello the
-  relay already observed live. Later epochs only count up from it, and the
-  relay's epoch floor (§16) keeps the latest one after idle expiry until the
-  90-day purge, so that bound on when the device joined is kept that long.
+  client still persists before signing. The relay observes connection times.
+  Time-based counters from older clients or recovery may still provide a clue
+  to the join minute after idle expiry (§16).
 - For a remote actor, a valid hello with a higher epoch atomically persists the
   new epoch and
   `presenceSeq[actorId] = { sd, counter: "0000000000000000" }`. A valid hello
@@ -525,9 +528,12 @@ classification.
 
 ### 11. Relay actor registration
 
-Storage key: `actor:<actorId>` -> `{ pubkey, firstSeen, lastSeen, helloEpoch, hello }`, where
-`hello` is the complete latest verified signed hello frame and `lastSeen` is the
-UTC hour of the latest accepted hello (used only by tombstone compaction, §16).
+The 3.2 relay writes `actor:<actorId>` as `{ pubkey, lastSeen, helloEpoch }`.
+`lastSeen` is the UTC hour of the latest accepted hello, used by tombstone
+compaction (§16). Only a live socket needs the full signed announcement for
+late joiners. Its attachment survives hibernation. An existing pin can still
+include `hello` and `firstSeen`. Account for the original bytes until a valid
+newer hello replaces it or idle expiry removes it. No bulk migration is needed.
 Actor pins count toward both `MAX_RECORDS` and `MAX_STORED_BYTES`, as do live
 objects and retained tombstones. Idle expiry swaps every actor pin for an
 epoch floor, `epoch:<actorId>` -> that pin's `helloEpoch` and nothing else,
@@ -536,9 +542,10 @@ which counts toward both quotas in the pin's place (§16).
 On receiving `hello`, the relay first strictly decodes `by/pub/sd/vs/sig`, recomputes actorId from roomId+pubkey, and verifies the hello signature. Only then:
 - If no stored actor, the incoming epoch is strictly greater than the actor's
   epoch floor (when it has one) and quota permits: in one transaction store
-  the pubkey, first-seen time, positive epoch and signed frame, delete the
-  floor and update record/byte accounting (the pin takes over the floor's
-  record).
+  the public key, latest hour, and positive epoch, delete the floor, and
+  update record and byte accounting.
+- A newer valid session for the same key replaces the pin and adjusts its
+  byte charge in that transaction. A rejected hello leaves the old row intact.
 - If stored and `pubkey != stored.pubkey`: reject with close code 4010 "actor key mismatch".
 - If the incoming epoch is not strictly greater than the stored one (the pin's,
   or after idle expiry the floor's): reject with close code 4014 "stale hello
@@ -555,7 +562,15 @@ Storage key: `meta:protocol` -> `2 | 3`
   `"v3:" + roomId`. Both `/v3/connect` and `/v3/room/<roomId>` select this same v3 object.
   The namespace prefix prevents a v2 room from preclaiming the same visible v3
   room ID and token/protocol metadata.
-- Set on first connection inside that protocol-scoped object.
+- Set on first connection inside that protocol-scoped object. For private
+  admission the Worker uses internal `2-existing` or `3-existing` probes.
+  An uninitialised object returns 409 with `X-Requires-Creation: 1` before
+  creating state. Only that response permits one retry with the source IP.
+  Recheck the token and protocol, serialise initialisation, charge the
+  original per-IP creation limit, and write the metadata together. Other
+  joins and errors require no address. Compatibility mode sends the original
+  internal protocol and address on the first request. Public routes and
+  signed frames stay the same.
 - Subsequent connections must match. A v3 client connecting to a v2 room (or vice versa) receives 426 "Protocol mismatch".
 - A room's protocol version never changes.
 
@@ -763,12 +778,9 @@ is unfinished, `meta:expiring`. Stored and snapshotted records keep exactly the
 
 `meta:tombIndexAt` marks that the room's tombstones have `tomb:` rows. Rooms
 created by an SP1 relay store 0 there, so no stored time that survives idle
-expiry records when the room was created (pin `firstSeen` times go with the
-pins). Epoch floors hold no time either, but current clients start a device's
-epoch at the Unix minute of its first hello in the room and only count up from
-there (§8), so a floor still shows that device joined no later than that
-minute, and the oldest device's floor bounds when the room was first used. A
-room created before SP1 gets the hour its first SP1 maintenance pass
+expiry records when the room was created. Epoch floors can still contain
+time-based values from older clients or recovery (§8). A room created
+before SP1 gets the hour its first SP1 maintenance pass
 indexed it (about the deploy time, not its creation); that hour is the
 conservative last-seen floor for its legacy pins and authors, which have no
 recorded hello time, and it goes with the room at the idle purge.
@@ -839,16 +851,21 @@ counters, pins and floors included, exactly before admitting the socket.
 
 **Idle purge.** About `ROOM_PURGE_TTL_MS` (90 days) after the last persisted
 activity (after the last idle expiry if no activity was ever recorded), with
-no socket open, the relay deletes everything it holds for the room with one
-`deleteAll`: meta rows, bookkeeping, every remaining tombstone and epoch
-floor, and then the alarm. Nothing is left, so room storage is bounded by
-rooms used in the last 90 days, whatever `ROOM_LIMITER` lets through. Any activity in between that
-moves `meta:lastActivity` (as listed above) restarts both the 7-day and the
-90-day clock. Every alarm pass that leaves an idle room still holding
-anything re-arms the next idle deadline (expiry or purge), so no room is
-stranded without one; a room whose very first join fails right after its
-trust-on-first-use pin also gets an alarm at pin time and is wiped like a
-drive-by room.
+no socket open, the relay issues one `deleteAll` to clear live meta rows,
+bookkeeping, remaining tombstones, and epoch floors, then deletes the alarm.
+
+Any update to `meta:lastActivity` restarts both the seven-day and the
+90-day idle timers. Every alarm pass that leaves an idle room with records
+arms its next expiry or purge. The first join arms cleanup before writing the
+admission pin, so a failed first snapshot cannot leave the room indefinitely.
+
+**Recovery history.** Cloudflare’s [SQLite recovery API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+covers the previous 30 days, including key-value writes. A hosted synthetic
+test recovered the previous state after both individual deletion and
+`deleteAll` plus alarm deletion. This includes previous versions of pins.
+A restore replaces the live object and could undo accepted mutations,
+tombstones, sequence fences, and replay floors. Never use a database restore
+to roll back a relay build. No production recovery endpoint is provided.
 
 A device returning after the purge gets a fresh room: `seq` 0 and zero
 `highWater`, no tombstones. Its `snapshot-begin.seq` is below its

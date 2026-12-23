@@ -3,9 +3,15 @@ package com.tacmap.sync
 import com.tacmap.util.SafeStore
 import com.tacmap.util.SealedEnvelope
 import java.io.File
+import java.math.BigInteger
+import java.security.SecureRandom
 
 /** One signing key for every signed frame in the current membership. */
-internal class SyncSigningIdentity(val seed: ByteArray) {
+internal class SyncSigningIdentity(
+    val seed: ByteArray,
+    // Only populated while generating a room key. Never inferred on restore.
+    val initialRoomEpoch: BigInteger? = null,
+) {
     init { require(seed.size == 32) }
 
     val publicKey = SyncSigning.publicKey(seed)
@@ -63,7 +69,10 @@ internal class SyncSigningIdentity(val seed: ByteArray) {
                 check(!hasHistory(record, label))
                 val root = checkNotNull(file.parentFile?.parentFile)
                 if (hasReplay || knownName || hasChat(root, keys.roomId)) device
-                else SyncSigningIdentity(SyncSigning.generateSeed())
+                else SyncSigningIdentity(
+                    SyncSigning.generateSeed(),
+                    initialRoomEpoch = BigInteger.valueOf(SecureRandom().nextInt(0x00ff_ffff) + 1L),
+                )
             }
             try {
                 val actor = SyncIdentity.actorId(keys.roomIdRaw, identity.publicKeyRaw)

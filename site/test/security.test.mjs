@@ -185,6 +185,14 @@ test("public disclosures cover screen-off Unit Sync on both platforms", async ()
   assert.match(generatedPrivacyPolicy, /location\s+foreground\s+service with an ongoing/i);
 });
 
+test("public retention disclosures distinguish a live purge from Cloudflare recovery", async () => {
+  for (const file of ["privacy.html", "de/privacy.html", "threat-model.html"]) {
+    const text = await readFile(new URL("../public/" + file, import.meta.url), "utf8");
+    assert.ok(text.includes("developers.cloudflare.com/durable-objects/api/sqlite-storage-api/"), file);
+    assert.ok(/Cloudflare[\s\S]{0,400}30\s+(?:days|Tage)/i.test(text), file);
+  }
+});
+
 test("public documentation keeps optional network features default-off", async () => {
   const [readme, threatModel, privacyPolicy] = await Promise.all([
     readFile(new URL("../../README.md", import.meta.url), "utf8"),
