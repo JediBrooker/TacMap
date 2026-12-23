@@ -52,9 +52,20 @@ struct SavedTrackStore {
         let digest: Data
     }
 
+    /// An archive entry that wont open. Just enough for a row with a delete on it.
+    struct Unreadable: Identifiable, Equatable {
+        /// the log file it is (or was) about, <uuid>.ndjson
+        let name: String
+        let modified: Date?
+        var id: String { name }
+    }
+
     struct Library {
         var tracks: [SavedTrack] = []
-        var hasUnreadableTracks = false
+        var unreadable: [Unreadable] = []
+        /// The folder itself couldnt be listed, so this says nothing about whats in it.
+        var failed = false
+        var hasUnreadableTracks: Bool { failed || !unreadable.isEmpty }
     }
 
     let currentURL: URL
@@ -63,10 +74,15 @@ struct SavedTrackStore {
         currentURL.deletingLastPathComponent().appendingPathComponent("saved", isDirectory: true)
     }
     private static let receiptLabel = "tracks/recording.ndjson.summary"
+    // One lock for the saved folder. The library runs off the main thread, and an archive
+    // or delete thats half way through looks just like the leftovers it reports.
+    private static let folderLock = NSLock()
 
     private func archivedURL(_ id: UUID) -> URL {
         directory.appendingPathComponent(id.uuidString).appendingPathExtension("ndjson")
     }
+
+    static func archiveName(_ track: SavedTrack) -> String { track.id.uuidString + ".ndjson" }
 
     private func verifyDirectory() throws {
         let attributes = try manager.attributesOfItem(atPath: directory.path)
@@ -124,7 +140,7 @@ struct SavedTrackStore {
         }
     }
 
-    private func validate(_ url: URL, receipt: Receipt) throws {
+    private func digest(of url: URL) throws -> Data {
         _ = try regularFileSize(url)
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
@@ -133,12 +149,28 @@ struct SavedTrackStore {
             try Task.checkCancellation()
             digest.update(data: bytes)
         }
-        guard Data(digest.finalize()) == receipt.digest else { throw SafeStore.SealError() }
+        return Data(digest.finalize())
+    }
+
+    private func validate(_ url: URL, receipt: Receipt) throws {
+        guard try digest(of: url) == receipt.digest else { throw SafeStore.SealError() }
     }
 
     func validateCurrent(_ expected: Receipt, key: Data) throws {
         guard try currentReceipt(key: key) == expected else { throw SafeStore.SealError() }
         try validate(currentURL, receipt: expected)
+    }
+
+    /// The current log is still byte for byte what this receipt certified. The caller holds
+    /// the receipt already, so nothing is read back from the summary on disk (which may
+    /// never have been written, see TrackRecorder.receiptOnDisk).
+    func verifyCurrent(_ held: Receipt) throws {
+        try validate(currentURL, receipt: held)
+    }
+
+    /// Same for a log that never got a receipt: still the bytes the user was shown?
+    func verifyCurrent(digest shown: Data) throws {
+        guard try digest(of: currentURL) == shown else { throw SafeStore.SealError() }
     }
 
     /// After a crash the prior rename may have succeeded before we could
@@ -156,62 +188,99 @@ struct SavedTrackStore {
     /// file in place. A crash after the move leaves a complete archive.
     func archive(_ expected: Receipt, key: Data) throws {
         try validateCurrent(expected, key: key)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        try verifyDirectory()
-        let destination = archivedURL(expected.track.id)
-        let summary = destination.appendingPathExtension("summary")
-        do {
-            try manager.copyItem(at: currentURL.appendingPathExtension("summary"), to: summary)
-        } catch CocoaError.fileWriteFileExists {
-            // A prior attempt may have stopped between the copy and rename.
-            guard try receipt(for: destination, key: key) == expected else { throw SafeStore.SealError() }
+        try Self.folderLock.withLock {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try verifyDirectory()
+            let destination = archivedURL(expected.track.id)
+            let summary = destination.appendingPathExtension("summary")
+            do {
+                try manager.copyItem(at: currentURL.appendingPathExtension("summary"), to: summary)
+            } catch CocoaError.fileWriteFileExists {
+                // A prior attempt may have stopped between the copy and rename.
+                guard try receipt(for: destination, key: key) == expected else { throw SafeStore.SealError() }
+            }
+            try manager.moveItem(at: currentURL, to: destination)
         }
-        try manager.moveItem(at: currentURL, to: destination)
     }
 
-    func library(key: Data) throws -> Library {
-        do {
-            try verifyDirectory()
-        } catch where TrackRecorder.isNoSuchFile(error) {
-            return Library()
-        }
-        let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        let names = Set(files.map(\.lastPathComponent))
-        var result = Library()
-        for file in files {
-            try Task.checkCancellation()
-            if file.pathExtension == "summary" {
-                if !names.contains(file.deletingPathExtension().lastPathComponent) {
-                    result.hasUnreadableTracks = true
-                }
-                continue
-            }
-            guard file.pathExtension == "ndjson" else { continue }
+    /// Lists from the sealed summaries alone. Hashing every log in here made opening Saved
+    /// Tracks (and the readiness sheet) cost as much as the users whole history, so the
+    /// digest gets checked when a track is actually exported or removed instead.
+    /// suspect = file names that already failed that check.
+    ///
+    /// Anything that wont open is kept and reported as its own entry, including a summary
+    /// whose log has gone missing. The one thing that does get tidied is a delete the user
+    /// already confirmed that died half way.
+    func library(key: Data, suspect: Set<String> = []) throws -> Library {
+        try Self.folderLock.withLock {
             do {
-                let sealed = try receipt(for: file, key: key)
-                guard file.lastPathComponent == archivedURL(sealed.track.id).lastPathComponent else {
-                    throw SafeStore.SealError()
-                }
-                try validate(file, receipt: sealed)
-                result.tracks.append(sealed.track)
-            } catch {
-                result.hasUnreadableTracks = true
+                try verifyDirectory()
+            } catch where TrackRecorder.isNoSuchFile(error) {
+                return Library()
             }
+            finishRemovals()
+            let files = try manager.contentsOfDirectory(at: directory,
+                                                        includingPropertiesForKeys: [.contentModificationDateKey])
+            let names = Set(files.map(\.lastPathComponent))
+            // an archive that got as far as copying its summary: the log is still the
+            // current one and the next start finishes the move. not worth a warning
+            let inFlight = try? Data(contentsOf: currentURL.appendingPathExtension("summary"))
+            var result = Library()
+            for file in files {
+                try Task.checkCancellation()
+                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                if file.pathExtension == "summary" {
+                    let log = file.deletingPathExtension().lastPathComponent
+                    if !names.contains(log), inFlight == nil || (try? Data(contentsOf: file)) != inFlight {
+                        result.unreadable.append(Unreadable(name: log, modified: modified))
+                    }
+                    continue
+                }
+                guard file.pathExtension == "ndjson" else { continue }
+                do {
+                    guard !suspect.contains(file.lastPathComponent) else { throw SafeStore.SealError() }
+                    _ = try regularFileSize(file)
+                    let sealed = try receipt(for: file, key: key)
+                    guard file.lastPathComponent == archivedURL(sealed.track.id).lastPathComponent else {
+                        throw SafeStore.SealError()
+                    }
+                    result.tracks.append(sealed.track)
+                } catch {
+                    result.unreadable.append(Unreadable(name: file.lastPathComponent, modified: modified))
+                }
+            }
+            result.tracks.sort { $0.date > $1.date }
+            result.unreadable.sort { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+            return result
         }
-        result.tracks.sort { $0.date > $1.date }
-        return result
+    }
+
+    // Caller holds the lock. A .removing marker is a delete the user already confirmed
+    // (see remove), so whatever is left of that outing goes.
+    private func finishRemovals() {
+        guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for marker in files where marker.pathExtension == "removing" {
+            let log = marker.deletingPathExtension()
+            if (try? regularFileSize(log)) != nil { try? manager.removeItem(at: log) }
+            try? manager.removeItem(at: marker)
+        }
     }
 
     /// Keep archive scans and GPX serialisation off the UI executor. Never
     /// borrow the recording writer's key for reading or sharing a track.
-    func loadLibrary() async throws -> Library {
+    func loadLibrary(suspect: Set<String> = []) async throws -> Library {
         let key = try SafeStore.keyProvider()
-        let result = try library(key: key)
+        let result = try library(key: key, suspect: suspect)
         guard try SafeStore.keyProvider() == key else { throw DataKey.LockedError() }
         return result
     }
 
-    func exportGPX(_ track: SavedTrack, current: [TrackPoint]?, name: String) async throws -> URL {
+    /// current = the fixes of the log thats still at the recording path, nil for an
+    /// archived outing. held = the receipt the recorder already has for it, so a summary
+    /// that never got written doesnt block the export. salvaged = that log only partly
+    /// read: there is no receipt to hold it to, and each fix passed its own tag check.
+    func exportGPX(_ track: SavedTrack, current: [TrackPoint]?, held: Receipt? = nil,
+                   salvaged: Bool = false, name: String) async throws -> URL {
         let key = try SafeStore.keyProvider()
         let points: [TrackPoint]
         if let current {
@@ -221,8 +290,8 @@ struct SavedTrackStore {
                   current.first?.time.timeIntervalSince1970 == track.date.timeIntervalSince1970 else {
                 throw SafeStore.SealError()
             }
-            if track.status != .recording {
-                guard let receipt = try currentReceipt(key: key), receipt.track == track else {
+            if track.status != .recording, !salvaged {
+                guard let receipt = try held ?? currentReceipt(key: key), receipt.track == track else {
                     throw SafeStore.SealError()
                 }
                 try validate(currentURL, receipt: receipt)
@@ -232,6 +301,9 @@ struct SavedTrackStore {
             points = try archivedPoints(for: track, key: key)
         }
         try Task.checkCancellation()
+        // decoding a long outing takes a moment. if the mission locked meanwhile, stop here,
+        // before any of it exists as plaintext on disk
+        guard try SafeStore.keyProvider() == key else { throw DataKey.LockedError() }
         let file = try GPXExporter.exportToFile(points: points, name: name, timestamp: Int(Date().timeIntervalSince1970))
         do {
             try Task.checkCancellation()
@@ -260,17 +332,81 @@ struct SavedTrackStore {
         return points
     }
 
+    /// Does this archived outing still open and match the digest in its summary?
+    func isIntact(_ track: SavedTrack, key: Data) -> Bool {
+        do {
+            try verifyDirectory()
+            let url = archivedURL(track.id)
+            let sealed = try receipt(for: url, key: key)
+            guard sealed.track == track else { return false }
+            try validate(url, receipt: sealed)
+            return true
+        } catch is CancellationError {
+            // the check got cancelled half way (sheet closed). thats "dont know", and
+            // dont know must not put a good outing in the unreadable rows
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func isIntactArchive(_ track: SavedTrack) async -> Bool {
+        guard let key = try? SafeStore.keyProvider() else { return true }
+        return isIntact(track, key: key)
+    }
+
     func remove(_ track: SavedTrack, key: Data) throws {
-        try verifyDirectory()
-        let url = archivedURL(track.id)
-        let sealed = try receipt(for: url, key: key)
-        guard sealed.track == track else { throw SafeStore.SealError() }
-        try validate(url, receipt: sealed)
-        try manager.removeItem(at: url)
-        try manager.removeItem(at: url.appendingPathExtension("summary"))
+        try Self.folderLock.withLock {
+            try verifyDirectory()
+            let url = archivedURL(track.id)
+            let sealed = try receipt(for: url, key: key)
+            guard sealed.track == track else { throw SafeStore.SealError() }
+            try validate(url, receipt: sealed)
+            // Renaming the summary is the point of no return. If we die after it, the next
+            // listing finishes the delete instead of showing half an outing (finishRemovals).
+            let marker = url.appendingPathExtension("removing")
+            try? manager.removeItem(at: marker)
+            try manager.moveItem(at: url.appendingPathExtension("summary"), to: marker)
+            try manager.removeItem(at: url)
+            try manager.removeItem(at: marker)
+        }
     }
 
     func removeArchive(_ track: SavedTrack) async throws {
         try remove(track, key: SafeStore.keyProvider())
+    }
+
+    /// Bin an archive entry the user was told is unreadable. There is no receipt to hold it
+    /// to, so the file name is the identity. Leaves it alone and returns false if it reads
+    /// fine after all, a flaky listing must not talk anyone into deleting a good track.
+    @discardableResult
+    func removeUnreadable(_ name: String, key: Data) throws -> Bool {
+        try Self.folderLock.withLock {
+            try verifyDirectory()
+            guard name.hasSuffix(".ndjson"), !name.hasPrefix("."),
+                  (name as NSString).lastPathComponent == name else { throw SafeStore.SealError() }
+            let url = directory.appendingPathComponent(name)
+            if let sealed = try? receipt(for: url, key: key), (try? validate(url, receipt: sealed)) != nil,
+               name == archivedURL(sealed.track.id).lastPathComponent {
+                return false
+            }
+            do {
+                // never a folder. attributesOfItem doesnt follow a link, and removeItem
+                // takes the link itself, not whatever it points at
+                let type = try manager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+                guard type != .typeDirectory else { throw SafeStore.SealError() }
+                try manager.removeItem(at: url)
+            } catch where TrackRecorder.isNoSuchFile(error) {}
+            for leftover in ["summary", "removing"] {
+                do {
+                    try manager.removeItem(at: url.appendingPathExtension(leftover))
+                } catch where TrackRecorder.isNoSuchFile(error) {}
+            }
+            return true
+        }
+    }
+
+    func removeUnreadableArchive(_ name: String) async throws -> Bool {
+        try removeUnreadable(name, key: SafeStore.keyProvider())
     }
 }

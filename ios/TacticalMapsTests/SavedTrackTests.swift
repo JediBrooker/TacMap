@@ -121,12 +121,16 @@ final class SavedTrackTests: XCTestCase {
         recorder.ingest(fix(10))
         recorder.stop()
         let complete = try Data(contentsOf: log)
-        for damaged in [complete + Data("v1:truncated".utf8), Data()] {
+        // A torn tail still has one fix that opens, and that is worth exporting. An emptied
+        // log has nothing. Neither one is ever archived or recorded over.
+        for (damaged, salvageable) in [(complete + Data("v1:truncated".utf8), true), (Data(), false)] {
             try damaged.write(to: log)
             let reopened = TrackRecorder(fileURL: log)
             reopened.persistError = nil
             XCTAssertFalse(reopened.canStartRecording)
-            XCTAssertFalse(reopened.canExportTrack)
+            XCTAssertTrue(reopened.currentTrackBlocked)
+            XCTAssertEqual(reopened.canExportTrack, salvageable)
+            XCTAssertEqual(reopened.trackIncomplete, salvageable)
             XCTAssertFalse(reopened.start())
             XCTAssertEqual(try Data(contentsOf: log), damaged)
         }
@@ -165,12 +169,31 @@ final class SavedTrackTests: XCTestCase {
         let saved = folder.appendingPathComponent("saved").appendingPathComponent(first.id.uuidString + ".ndjson")
         let damaged = try Data(contentsOf: saved).dropLast(4)
         try damaged.write(to: saved)
-        let library = try recorder.store.library(key: key)
-        XCTAssertTrue(library.hasUnreadableTracks)
-        XCTAssertEqual(library.tracks, [second])
+        // The list reads summaries only now, so the damage shows up when the track is used.
+        let listed = try recorder.store.library(key: key)
+        XCTAssertFalse(listed.hasUnreadableTracks)
+        XCTAssertEqual(Set(listed.tracks.map(\.id)), [first.id, second.id])
         XCTAssertThrowsError(try recorder.store.archivedPoints(for: first, key: key))
         XCTAssertThrowsError(try recorder.store.remove(first, key: key))
         XCTAssertEqual(try Data(contentsOf: saved), damaged)
+        XCTAssertFalse(recorder.store.isIntact(first, key: key))
+        XCTAssertTrue(recorder.store.isIntact(second, key: key))
+
+        // Once its known to be bad it gets its own row, and that row can be deleted.
+        let name = SavedTrackStore.archiveName(first)
+        let flagged = try recorder.store.library(key: key, suspect: [name])
+        XCTAssertTrue(flagged.hasUnreadableTracks)
+        XCTAssertEqual(flagged.tracks, [second])
+        XCTAssertEqual(flagged.unreadable.map(\.name), [name])
+        XCTAssertFalse(try recorder.store.removeUnreadable(SavedTrackStore.archiveName(second), key: key),
+                       "A track that reads fine is not what anyone agreed to delete")
+        XCTAssertThrowsError(try recorder.store.removeUnreadable("../recording.ndjson", key: key))
+        XCTAssertTrue(try recorder.store.removeUnreadable(name, key: key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.appendingPathExtension("summary").path))
+        let after = try recorder.store.library(key: key)
+        XCTAssertFalse(after.hasUnreadableTracks)
+        XCTAssertEqual(after.tracks, [second])
     }
 
     @MainActor func testGlobalKeyLockDoesNotInvalidateTheLiveWriterOrAllowANewStart() throws {
@@ -554,5 +577,269 @@ final class SavedTrackTests: XCTestCase {
         SafeStore.keyProvider = { [key] in key }
         next.retryRecoveryAfterUnlock()
         XCTAssertEqual(next.currentTrack, first.currentTrack)
+    }
+
+    // MARK: - damage, summaries that wont write, leftovers
+
+    /// One finished outing whose summary is then removed, ie what a recording that got
+    /// killed leaves behind: fixes on disk, no receipt.
+    @MainActor private func interruptedLog(fixes: Int = 2) throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        let start = Date()
+        for index in 0..<fixes {
+            recorder.ingest(fix(10 + Double(index) / 1_000, at: start.addingTimeInterval(Double(index) * 2)))
+        }
+        recorder.stop()
+        try FileManager.default.removeItem(at: log.appendingPathExtension("summary"))
+    }
+
+    @MainActor func testOneUnreadableRecordLeavesTheRestExportableButNeverArchived() async throws {
+        try interruptedLog()
+        let damaged = try Data(contentsOf: log) + Data("v1:torn".utf8)
+        try damaged.write(to: log)
+
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertEqual(recorder.points.count, 2)
+        XCTAssertTrue(recorder.currentTrackBlocked)
+        XCTAssertTrue(recorder.trackIncomplete)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.canStartRecording)
+        XCTAssertEqual(recorder.persistError, Messages.trackPartialRecovered())
+        let track = try XCTUnwrap(recorder.currentTrack)
+        XCTAssertEqual(track.status, .recovered)
+        XCTAssertEqual(track.pointCount, 2)
+
+        let source = try XCTUnwrap(recorder.currentExport(for: track))
+        XCTAssertNil(source.held, "A log that only partly read never gets a receipt")
+        let file = try await recorder.store.exportGPX(track, current: source.points, held: source.held,
+                                                      salvaged: source.salvaged, name: "Recovered")
+        defer { ExportFileSecurity.remove(file) }
+        let gpx = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertEqual(gpx.components(separatedBy: "<trkpt ").count - 1, 2)
+
+        // readable is not certified: nothing written beside it, nothing archived, no new log
+        recorder.persistError = nil
+        XCTAssertFalse(recorder.start())
+        XCTAssertEqual(try Data(contentsOf: log), damaged)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.appendingPathExtension("summary").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("saved").path))
+
+        XCTAssertTrue(recorder.discard())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.path))
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertTrue(recorder.start())
+        recorder.stop()
+    }
+
+    @MainActor func testFailedWriteReadsTheLogBackSoTheSavedPartCanBeExported() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        let start = Date()
+        let durable = expectation(description: "First fix durable")
+        let appended = recorder.trailChanges.sink { if case .append = $0 { durable.fulfill() } }
+        recorder.ingest(fix(10, at: start))
+        await fulfillment(of: [durable], timeout: 5)
+        appended.cancel()
+
+        // Same bytes at the same path, but not the file the writer has open, so the next
+        // append is refused. Stands in for any write that fails part way through an outing.
+        let copy = folder.appendingPathComponent("copy")
+        try FileManager.default.copyItem(at: log, to: copy)
+        try FileManager.default.removeItem(at: log)
+        try FileManager.default.moveItem(at: copy, to: log)
+
+        let readBack = expectation(description: "Log read back after the failed write")
+        let recovering = recorder.$isRecovering.dropFirst().filter { !$0 }.sink { _ in readBack.fulfill() }
+        defer { recovering.cancel() }
+        recorder.ingest(fix(10.001, at: start.addingTimeInterval(2)))
+        await fulfillment(of: [readBack], timeout: 5)
+
+        // no Retry needed and nothing to discard: the fix that made it is a recovered track
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(recorder.persistError, Messages.trackWriteFailed())
+        XCTAssertEqual(recorder.points.count, 1)
+        XCTAssertEqual(recorder.currentTrack?.status, .recovered)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertTrue(recorder.canStartRecording)
+    }
+
+    @MainActor func testWriteThatFailsHalfWayIsRolledBackAndTheRestIsRecovered() async throws {
+        final class Flag { var failing = false }
+        let flag = Flag()
+        let recorder = TrackRecorder(fileURL: log, writeLine: { file, line in
+            guard flag.failing else { return try file.write(contentsOf: line) }
+            // what a disk filling up mid record looks like: some of the bytes land, then it throws
+            try file.write(contentsOf: line.prefix(line.count / 2))
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        XCTAssertTrue(recorder.start())
+        let start = Date()
+        let durable = expectation(description: "First fix durable")
+        let appended = recorder.trailChanges.sink { if case .append = $0 { durable.fulfill() } }
+        recorder.ingest(fix(10, at: start))
+        await fulfillment(of: [durable], timeout: 5)
+        appended.cancel()
+        let before = try Data(contentsOf: log)
+
+        flag.failing = true
+        let readBack = expectation(description: "Log read back after the failed write")
+        let recovering = recorder.$isRecovering.dropFirst().filter { !$0 }.sink { _ in readBack.fulfill() }
+        defer { recovering.cancel() }
+        recorder.ingest(fix(10.001, at: start.addingTimeInterval(2)))
+        await fulfillment(of: [readBack], timeout: 5)
+
+        XCTAssertEqual(try Data(contentsOf: log), before, "The torn half must not stay at the tail")
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(recorder.persistError, Messages.trackWriteFailed())
+        XCTAssertEqual(recorder.points.count, 1)
+        XCTAssertEqual(recorder.currentTrack?.status, .recovered)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertFalse(recorder.trackIncomplete, "A rolled back write leaves a clean log, not a damaged one")
+    }
+
+    @MainActor func testDiscardOnlyRemovesTheLogThatWasShown() throws {
+        try interruptedLog(fixes: 1)
+        let shown = try Data(contentsOf: log) + Data("v1:torn\n".utf8)
+        try shown.write(to: log)
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.trackIncomplete)
+
+        // the file changes after the user has seen it and is about to confirm
+        let changed = shown + Data("v1:something-else\n".utf8)
+        try changed.write(to: log)
+        XCTAssertFalse(recorder.discard())
+        XCTAssertEqual(try Data(contentsOf: log), changed)
+        XCTAssertNotNil(recorder.persistError)
+
+        // Retry puts whats really there on screen, and then the confirmation counts
+        recorder.retrySavedTrack()
+        XCTAssertTrue(recorder.discard())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.path))
+    }
+
+    @MainActor func testSummaryThatWontWriteDoesNotMakeAGoodTrackLookBroken() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        let start = Date()
+        recorder.ingest(fix(10, at: start))
+        recorder.ingest(fix(10.001, at: start.addingTimeInterval(2)))
+        // stands in for a full disk: nothing can be written at the summary path
+        let summary = log.appendingPathExtension("summary")
+        try FileManager.default.createDirectory(at: summary, withIntermediateDirectories: false)
+        recorder.stop()
+
+        let track = try XCTUnwrap(recorder.currentTrack)
+        XCTAssertEqual(track.status, .saved)
+        XCTAssertEqual(recorder.points.count, 2)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertEqual(recorder.persistError, Messages.trackSummaryPending())
+        let source = try XCTUnwrap(recorder.currentExport(for: track))
+        let file = try await recorder.store.exportGPX(track, current: source.points, held: source.held,
+                                                      salvaged: source.salvaged, name: "Saved")
+        ExportFileSecurity.remove(file)
+
+        // It cant be archived without its summary, and the start says so instead of blaming
+        // (and blocking) the track.
+        recorder.persistError = nil
+        XCTAssertFalse(recorder.start())
+        XCTAssertNotNil(recorder.persistError)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertEqual(recorder.points.count, 2)
+
+        try FileManager.default.removeItem(at: summary)
+        XCTAssertTrue(recorder.start())
+        recorder.stop()
+        XCTAssertEqual(try recorder.store.library(key: key).tracks, [track])
+        XCTAssertEqual(try recorder.store.archivedPoints(for: track, key: key).count, 2)
+    }
+
+    @MainActor func testRecoveryWithAnUnwritableSummaryIsNotReportedAsAnIntegrityFailure() throws {
+        try interruptedLog()
+        let original = try Data(contentsOf: log)
+        // Read only folder: the log still reads, but its summary cant be created. Stands in
+        // for a relaunch on a full disk.
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertEqual(recorder.points.count, 2, "The trail must not disappear because a summary wouldnt write")
+        XCTAssertEqual(recorder.currentTrack?.status, .recovered)
+        XCTAssertTrue(recorder.canExportTrack)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertEqual(recorder.persistError, Messages.trackSummaryPending())
+        XCTAssertEqual(try Data(contentsOf: log), original)
+        XCTAssertFalse(manager.fileExists(atPath: log.appendingPathExtension("summary").path))
+
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        XCTAssertTrue(recorder.start())
+        recorder.stop()
+        XCTAssertEqual(try recorder.store.library(key: key).tracks.map(\.pointCount), [2])
+    }
+
+    @MainActor func testDeleteThatDiedHalfWayIsFinishedByTheNextListing() throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        recorder.ingest(fix(10))
+        recorder.stop()
+        let first = try XCTUnwrap(recorder.currentTrack)
+        XCTAssertTrue(recorder.start())
+        recorder.stop()
+        let saved = folder.appendingPathComponent("saved").appendingPathComponent(first.id.uuidString + ".ndjson")
+        // the point of no return in a delete is the summary being renamed. die right after it
+        let marker = saved.appendingPathExtension("removing")
+        try FileManager.default.moveItem(at: saved.appendingPathExtension("summary"), to: marker)
+
+        let library = try recorder.store.library(key: key)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path), "The user already confirmed this delete")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(library.hasUnreadableTracks)
+        XCTAssertTrue(library.tracks.isEmpty)
+    }
+
+    @MainActor func testArchiveThatOnlyGotAsFarAsItsSummaryIsNotReportedAndStillCompletes() throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        recorder.ingest(fix(10))
+        recorder.stop()
+        let track = try XCTUnwrap(recorder.currentTrack)
+        // died between copying the summary into the archive and moving the log after it
+        let saved = folder.appendingPathComponent("saved")
+        try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: log.appendingPathExtension("summary"),
+            to: saved.appendingPathComponent(track.id.uuidString + ".ndjson").appendingPathExtension("summary"))
+
+        let reopened = TrackRecorder(fileURL: log)
+        XCTAssertFalse(try reopened.store.library(key: key).hasUnreadableTracks)
+        XCTAssertEqual(reopened.currentTrack, track)
+        XCTAssertTrue(reopened.start())
+        reopened.stop()
+        let library = try reopened.store.library(key: key)
+        XCTAssertEqual(library.tracks, [track])
+        XCTAssertFalse(library.hasUnreadableTracks)
+    }
+
+    @MainActor func testOrphanedArchiveSummaryCanBeRemovedOnceTheUserConfirms() throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        recorder.ingest(fix(11))
+        recorder.stop()
+        let track = try XCTUnwrap(recorder.currentTrack)
+        XCTAssertTrue(recorder.start())
+        recorder.stop()
+        let saved = folder.appendingPathComponent("saved").appendingPathComponent(track.id.uuidString + ".ndjson")
+        try FileManager.default.removeItem(at: saved)
+
+        let entry = try XCTUnwrap(try recorder.store.library(key: key).unreadable.first)
+        XCTAssertEqual(entry.name, SavedTrackStore.archiveName(track))
+        XCTAssertTrue(try recorder.store.removeUnreadable(entry.name, key: key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.appendingPathExtension("summary").path))
+        XCTAssertFalse(try recorder.store.library(key: key).hasUnreadableTracks)
     }
 }

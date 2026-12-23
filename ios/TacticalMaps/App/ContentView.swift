@@ -243,6 +243,9 @@ struct ContentView: View {
     @State private var showSavedTracks = false
     @State private var showLockedTrackExport = false
     @State private var offlinePromptDismissed = false
+    /// Where the map notices start, measured from the bottom of the header (and the REC
+    /// pill under it). Used to be a fixed 118 pt, which the taller header rows outgrew.
+    @State private var noticeTop: CGFloat = 118
     @State private var showWeatherSheet    = false
     @State private var showAppLockSheet    = false
     @State private var showOpsecSheet      = false
@@ -344,6 +347,10 @@ struct ContentView: View {
         if uncalibratedPDFLoaded { return Messages.pdfMapUncalibratedLabel() }
         if importedMapLoaded { return L10n.text("Offline basemap") }
         if onlineTilesActive { return L10n.text("Online basemap") }
+        // Nothing imported and online tiles gated off = an empty canvas. Say so in the one
+        // place thats always on screen, or it just looks broken (the add-map prompt hides
+        // during the tour, while recording, measuring, drawing and once its dismissed).
+        if basemapBlank { return L10n.text("No basemap") }
         return nil
     }
     private var basemapColor: Color {
@@ -351,6 +358,7 @@ struct ContentView: View {
         if pdfRenderFailed || mapVM.showsUnavailablePack { return PDFRenderStatusColors.failed }
         if pdfPreparing { return PDFRenderStatusColors.preparing }
         if uncalibratedPDFLoaded { return Color(red: 1, green: 0.65, blue: 0.18) }  // amber, not a basemap yet
+        if basemapBlank { return Color(white: 0.73) }       // no basemap: neutral, neither green nor red
         return importedMapLoaded
             ? PDFRenderStatusColors.ready                  // offline: the pinned green
             : Color(red: 1.0, green: 0.35, blue: 0.35)    // online: red
@@ -554,7 +562,8 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .modifier(PDFRenderChrome(mapVM: mapVM, runtime: mapVM.pdfRuntime,
                                           bake: PDFBakeController.shared, visibility: visibility,
-                                          calibration: calibration, layersSheetShowing: showLayersSheet))
+                                          calibration: calibration, layersSheetShowing: showLayersSheet,
+                                          noticeTop: noticeTop))
 
                 if onlineTilesActive && onlineTileHealth.temporarilyUnavailable {
                     VStack {
@@ -563,7 +572,7 @@ struct ContentView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .background(.black.opacity(0.82), in: Capsule())
-                            .padding(.top, 118)
+                            .padding(.top, noticeTop)
                         Spacer()
                     }
                     .allowsHitTesting(false)
@@ -642,6 +651,11 @@ struct ContentView: View {
 
                 syncToastOverlay
             }
+            .onPreferenceChange(HUDHeaderBottomKey.self) { bottom in
+                // global y of the header/pill bottom, turned into an offset from the safe area top
+                let top = max(0, bottom - geo.frame(in: .global).minY) + 8
+                if abs(top - noticeTop) > 0.5 { noticeTop = top }
+            }
             .overlayPreferenceValue(TourAnchorKey.self) { anchors in
                 Group {
                     if let step = tourStep {
@@ -676,7 +690,6 @@ struct ContentView: View {
             }
         }
         .onChange(of: missionDataLock) { lock in
-            if lock != nil { clearPrivateSheets() }
             SecurityCoverWindows.shared.setMissionData(lock, unlock: unlockMissionData)
         }
         .onAppear { SecurityCoverWindows.shared.setMissionData(missionDataLock, unlock: unlockMissionData) }
@@ -684,7 +697,14 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: DataKey.lockChanged)) { _ in
             dataKeyEpoch &+= 1
             if DataKey.isAuthBound && !DataKey.isUnlocked {
-                clearPrivateSheets()
+                // Sheets and an export thats already prepared stay where they are, under
+                // the cover. One thats still being prepared stops: nothing new is written
+                // out as plaintext once mission data has locked. Say so, the alert waits
+                // under the cover until unlock.
+                if missionExport.cancelPreparation() {
+                    importMessage = Messages.displayExportFailedMessage("")
+                        .withArgument(0, DataKey.LockedError().displayMessage)
+                }
                 lockChatUIAndSecrets()
             }
             // RootGate may lock an auth-bound key after our scenePhase handler
@@ -695,7 +715,10 @@ struct ContentView: View {
             guard let value = note.object as? NSNumber else { return }
             appLockOverlayActive = value.boolValue
             if value.boolValue {
-                clearPrivateSheets()
+                // Chat is the one thing a lock closes. Every other sheet, a prepared export
+                // and the share sheet stay put under the cover window and are back after
+                // unlock, thats the documented behaviour (docs/THREAT_MODEL.md) and what
+                // AppLockCoverTests holds us to.
                 lockChatUIAndSecrets()
             } else {
                 restoreChatIfSecurityAllows()
@@ -712,16 +735,26 @@ struct ContentView: View {
             Text(missionMutationMessage?.text ?? L10n.text("The change could not be saved. Check available storage, then try again."))
         }
         .alert(L10n.text("Track Recording"), isPresented: Binding(
-            get: { trackRecorder.persistError != nil && !trackRecorder.requiresUnlock },
+            // not while the log is being read back: the buttons below depend on how that
+            // turns out, and an alert doesnt rebuild them once its up
+            get: { trackRecorder.persistError != nil && !trackRecorder.requiresUnlock && !trackRecorder.isRecovering },
             set: { if !$0 { trackRecorder.persistError = nil } }
         )) {
-            if trackRecorder.hasSavedTrack && !trackRecorder.isRecording {
-                if !trackRecorder.canExportTrack {
+            // Discard only shows up when the saved track is whats in the way. A start that
+            // failed for some other reason (no room to archive, say) used to offer deleting
+            // a perfectly healthy outing as the only thing to do besides OK.
+            if trackRecorder.currentTrackBlocked && !trackRecorder.isRecording {
+                if trackRecorder.canExportTrack {
+                    // part of it can be salvaged: export lives in Saved Tracks, and so does the delete
+                    Button(Messages.fieldTracks()) {
+                        DispatchQueue.main.async { showSavedTracks = true }
+                    }
+                } else {
                     Button(L10n.text("Retry")) {
                         DispatchQueue.main.async { trackRecorder.retrySavedTrack() }
                     }
+                    Button(L10n.text("Discard Saved Track"), role: .destructive) { confirmTrackRemoval = true }
                 }
-                Button(L10n.text("Discard Saved Track"), role: .destructive) { confirmTrackRemoval = true }
             }
             Button(Messages.acknowledge(), role: .cancel) { trackRecorder.persistError = nil }
         } message: {
@@ -997,7 +1030,6 @@ struct ContentView: View {
             refreshUnitSyncLifecycle()
         }
         .onChange(of: scenePhase) { phase in
-            if phase == .background && missionExport.isPreparing { missionExport.clear() }
             if phase == .active {
                 restoreChatIfSecurityAllows()
                 reviewPrompt.noteLaunch()
@@ -1400,6 +1432,7 @@ struct ContentView: View {
             )
             .tourTarget(.header)
             .padding(.horizontal, 12)
+            .reportsHeaderBottom()
 
             // The online-tiles warning used to sit here under the header, but
             // that's exactly where the live-tracking record badge goes, so they
@@ -1414,6 +1447,7 @@ struct ContentView: View {
                     }
                 )
                 .padding(.top, 8)
+                .reportsHeaderBottom()
             }
 
             HStack(alignment: .top) {
@@ -1945,17 +1979,6 @@ struct ContentView: View {
             autoResumeDecided = true
             if let entry { startCalibration(entryID: entry.id, resumeSilently: true) }
         }
-    }
-
-    private func clearPrivateSheets() {
-        readinessDestination = nil
-        showReadiness = false
-        showLockedTrackExport = false
-        showSavedTracks = false
-        // A PIN-only lock covers an existing GeoJSON preview and restores
-        // it after unlock. Losing access to mission data invalidates it.
-        if missionDataLocked { showExportSheet = false }
-        missionExport.clear()
     }
 
     private func routeFromReadiness() {

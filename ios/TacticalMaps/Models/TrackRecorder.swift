@@ -196,22 +196,48 @@ final class TrackRecorder: ObservableObject {
     @Published private(set) var currentTrack: SavedTrack?
     @Published private(set) var hasPendingWrites = false
     private var receipt: SavedTrackStore.Receipt?
+    // false = the receipt only exists in memory (its summary wouldnt write, think full disk)
+    private var receiptOnDisk = false
+    // digest of a log that got shown without a receipt, so a discard only takes those bytes
+    private var shownDigest: Data?
     private var lastSubmitted: TrackPoint?
     private var pendingCount = 0
-    private var blocked = false
+    @Published private var blocked = false
+    /// The current log didnt verify, so it has to be discarded before another recording
+    /// can start. Nothing that didnt verify ever gets a receipt or goes into the archive.
+    var currentTrackBlocked: Bool { blocked }
+    /// ...and it was damage (a record or the summary wouldnt open) rather than a log that
+    /// opens fine but isnt the bytes its summary certified. What did read is on the map
+    /// and can be exported before its discarded.
+    @Published private(set) var trackIncomplete = false
+    /// Archive files that failed their digest at export or removal since launch. The list
+    /// only reads summaries, so this is how a bad log ends up in the unreadable rows.
+    private(set) var damagedArchives = Set<String>()
     @Published private(set) var isRecovering = false
     private enum Transition { case waitingForAppearance, recovering, idle, preparing, cancelled, finishing }
     private var transition: Transition = .idle
     private var queuedStart: ((Bool) -> Void)?
 
-    var canExportTrack: Bool { transition == .idle && !requiresUnlock && !blocked && currentTrack != nil }
+    var canExportTrack: Bool {
+        transition == .idle && !requiresUnlock && currentTrack != nil && (!blocked || trackIncomplete)
+    }
     var canStartRecording: Bool {
         transition == .idle && !isRecording && !requiresUnlock && !blocked && (!hasSavedTrack || receipt != nil)
     }
     var store: SavedTrackStore { SavedTrackStore(currentURL: fileURL) }
 
-    func hasUnreadableArchives() async -> Bool {
-        (try? await store.loadLibrary().hasUnreadableTracks) ?? true
+    @MainActor func hasUnreadableArchives() async -> Bool {
+        (try? await store.loadLibrary(suspect: damagedArchives).hasUnreadableTracks) ?? true
+    }
+
+    func noteDamagedArchive(_ name: String) { damagedArchives.insert(name) }
+    func forgetDamagedArchive(_ name: String) { damagedArchives.remove(name) }
+
+    /// Everything Saved Tracks needs to export the log thats still at the recording path,
+    /// nil when it cant be exported right now (or the track is an archived one).
+    func currentExport(for track: SavedTrack) -> (points: [TrackPoint], held: SavedTrackStore.Receipt?, salvaged: Bool)? {
+        guard canExportTrack, currentTrack?.id == track.id else { return nil }
+        return (Array(points.prefix(track.pointCount)), track.status == .recording ? nil : receipt, trackIncomplete)
     }
 
     /// True when `points` were recovered from a previous, un-discarded session.
@@ -255,6 +281,7 @@ final class TrackRecorder: ObservableObject {
     private let removeRecording: (URL) throws -> Void
     private let requiresSealedPolicy: (String, Data) throws -> Bool
     private let markSealedPolicy: (String, Data) throws -> Void
+    private let writeLine: (FileHandle, Data) throws -> Void
 
     private static func defaultFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory,
@@ -284,7 +311,9 @@ final class TrackRecorder: ObservableObject {
         },
         markSealedPolicy: @escaping (String, Data) throws -> Void = {
             try SealedMigrationPolicy.markSealed($0, key: $1)
-        }
+        },
+        // only there so a test can fail a write half way
+        writeLine: @escaping (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) }
     ) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         self.attributeReader = attributeReader
@@ -292,6 +321,7 @@ final class TrackRecorder: ObservableObject {
         self.removeRecording = removeRecording
         self.requiresSealedPolicy = requiresSealedPolicy
         self.markSealedPolicy = markSealedPolicy
+        self.writeLine = writeLine
         if deferRecovery {
             transition = .waitingForAppearance
             isRecovering = true
@@ -327,8 +357,9 @@ final class TrackRecorder: ObservableObject {
         transition = .preparing
         hasPendingWrites = true
         let previous = receipt
+        let onDisk = receiptOnDisk
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let result = prepare(previous: previous)
+            let result = prepare(previous: previous, onDisk: onDisk)
             DispatchQueue.main.async { [self] in
                 let cancelled = transition == .cancelled
                 transition = .idle
@@ -353,8 +384,8 @@ final class TrackRecorder: ObservableObject {
         transition = .finishing
         hasPendingWrites = true
         isRecording = false
-        writer.finish { [self, writer] receipt in
-            completeStop(writer, receipt: receipt)
+        writer.finish { [self, writer] closed in
+            completeStop(writer, closed: closed)
             resumeQueuedStart()
         }
     }
@@ -367,7 +398,12 @@ final class TrackRecorder: ObservableObject {
 
     private func readyToStart() -> Bool {
         guard canStartRecording else {
-            if persistMessage == nil { persistMessage = Messages.trackIntegrityFailedMessage() }
+            if persistMessage == nil {
+                // say what to do about it, not just that something failed a check
+                persistMessage = !blocked ? Messages.trackIntegrityFailedMessage()
+                    : trackIncomplete ? Messages.trackSavedExistsMessage()
+                    : Messages.trackUnreadableMessage()
+            }
             return false
         }
         return true
@@ -389,11 +425,12 @@ final class TrackRecorder: ObservableObject {
             }
         }
         guard readyToStart() else { return false }
-        return activate(prepare(previous: receipt), cancelled: false)
+        return activate(prepare(previous: receipt, onDisk: receiptOnDisk), cancelled: false)
     }
 
     private struct Preparation {
         var archived = false
+        var savedReceipt = false
         var unexpectedFile = false
         var key: Data?
         var file: FileHandle?
@@ -402,7 +439,7 @@ final class TrackRecorder: ObservableObject {
 
     /// Access only immutable URLs and file operations here. UI state, including
     /// whether the prior log moved before an error, is applied on the main queue.
-    private func prepare(previous: SavedTrackStore.Receipt?) -> Preparation {
+    private func prepare(previous: SavedTrackStore.Receipt?, onDisk: Bool) -> Preparation {
         var result = Preparation()
         do {
             let key = try SafeStore.keyProvider()
@@ -433,6 +470,11 @@ final class TrackRecorder: ObservableObject {
             }
             try markSealedPolicy(policyID, key)
             if let previous {
+                // a summary that couldnt be written when the track was saved gets its retry here
+                if !onDisk {
+                    try store.saveReceipt(previous, key: key)
+                    result.savedReceipt = true
+                }
                 try store.archive(previous, key: key)
                 result.archived = true
             } else if reusable == nil {
@@ -455,6 +497,7 @@ final class TrackRecorder: ObservableObject {
     }
 
     private func activate(_ result: Preparation, cancelled: Bool) -> Bool {
+        if result.savedReceipt { receiptOnDisk = true }
         if result.archived { clearTrack() }
         if result.unexpectedFile {
             hasSavedTrack = true
@@ -467,7 +510,7 @@ final class TrackRecorder: ObservableObject {
             // to a new background writer.
             guard let key = result.key, let file = result.file,
                   try SafeStore.keyProvider() == key else { throw DataKey.LockedError() }
-            writer = Writer(fileURL: fileURL, file: file, key: key)
+            writer = Writer(fileURL: fileURL, file: file, key: key, write: writeLine)
             sessionStart = Date()
             persistError = nil
             requiresUnlock = false
@@ -483,27 +526,58 @@ final class TrackRecorder: ObservableObject {
     func stop() {
         guard let writer else { return }
         self.writer = nil
-        completeStop(writer, receipt: writer.finish())
+        completeStop(writer, closed: writer.finish())
     }
 
-    private func completeStop(_ writer: Writer, receipt: SavedTrackStore.Receipt?) {
-        publish(writer)
+    private func completeStop(_ writer: Writer, closed: Writer.Closed?) {
+        let failed = publish(writer)
         lastSubmitted = nil
         transition = .idle
         isRecording = false
         hasPendingWrites = false
-        if let receipt {
-            self.receipt = receipt
-            currentTrack = receipt.track
+        if let closed {
+            receipt = closed.receipt
+            receiptOnDisk = closed.saved
+            currentTrack = closed.receipt.track
+            // every fix is on disk, its only the summary that didnt make it. the track is
+            // fine and stays exportable, the start of the next recording has another go
+            if !closed.saved { persistMessage = Messages.trackSummaryPendingMessage() }
         } else if !points.isEmpty {
             blocked = true
             currentTrack = nil
             persistMessage = Messages.trackWriteFailedMessage()
+            recoverAfterFailedWrite()
+        } else if failed {
+            recoverAfterFailedWrite()
+        }
+    }
+
+    /// A fix couldnt be written and the recording is over. Everything before that fix is on
+    /// disk, so read it straight back: the user gets a recovered track they can export. Left
+    /// as it was, the alert offered Retry next to Discard, and Discard threw the outing away.
+    private func recoverAfterFailedWrite() {
+        guard transition == .idle else { return }
+        let failure = persistMessage
+        transition = .recovering
+        isRecovering = true
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let result = readRecovery()
+            DispatchQueue.main.async { [self] in
+                applyRecovery(result)
+                // why the recording stopped is still the thing to tell them
+                if let failure { persistMessage = failure }
+                transition = .idle
+                isRecovering = false
+                resumeQueuedStart()
+            }
         }
     }
 
     private func clearTrack() {
         receipt = nil
+        receiptOnDisk = false
+        shownDigest = nil
+        trackIncomplete = false
         blocked = false
         hasSavedTrack = false
         points = []
@@ -518,9 +592,14 @@ final class TrackRecorder: ObservableObject {
     func discard() -> Bool {
         guard transition == .idle, !requiresUnlock, !isRecording else { return false }
         do {
-            let key = try SafeStore.keyProvider()
+            // a locked mission is hands off, same as before
+            _ = try SafeStore.keyProvider()
+            // Hold the file to what we already have in memory (the receipt, or the digest of
+            // what was shown) and not to the summary on disk, which may never have been written.
             if let receipt {
-                try store.validateCurrent(receipt, key: key)
+                try store.verifyCurrent(receipt)
+            } else if let shownDigest {
+                try store.verifyCurrent(digest: shownDigest)
             }
             do {
                 let attrs = try attributeReader(fileURL.path)
@@ -569,11 +648,13 @@ final class TrackRecorder: ObservableObject {
         if !hasPendingWrites { hasPendingWrites = true }
         writer.enqueue(point, distance: distance) { [weak self, weak writer] in
             guard let self, let writer, self.writer === writer else { return }
-            self.publish(writer)
+            if self.publish(writer) { self.recoverAfterFailedWrite() }
         }
     }
 
-    private func publish(_ writer: Writer) {
+    /// true = a fix in this batch couldnt be written and the recording has been stopped
+    @discardableResult
+    private func publish(_ writer: Writer) -> Bool {
         let batch = writer.drain()
         if !batch.points.isEmpty {
             points.append(contentsOf: batch.points)
@@ -593,6 +674,7 @@ final class TrackRecorder: ObservableObject {
             isRecording = false
         }
         if pendingCount == 0 && hasPendingWrites { hasPendingWrites = false }
+        return batch.failed
     }
 
     /// Keep the same descriptor for the whole outing. Reject unlinked or
@@ -624,27 +706,45 @@ final class TrackRecorder: ObservableObject {
         private var summary: SavedTrack?
         private let fileURL: URL
         private let file: FileHandle
+        private let write: (FileHandle, Data) throws -> Void
 
-        init(fileURL: URL, file: FileHandle, key: Data) {
+        /// saved = the summary made it to disk too. The fixes always have by this point.
+        struct Closed {
+            let receipt: SavedTrackStore.Receipt
+            let saved: Bool
+        }
+
+        init(fileURL: URL, file: FileHandle, key: Data, write: @escaping (FileHandle, Data) throws -> Void) {
             self.fileURL = fileURL
             self.file = file
             self.key = key
+            self.write = write
         }
 
         func enqueue(_ point: TrackPoint, distance: Double, notify: @escaping () -> Void) {
             queue.async { [self] in
                 guard let key else { return }
+                var writing = false
                 do {
                     let line = try TrackRecorder.sealedLine(point, key: key)
                     guard TrackRecorder.isCurrentLog(file, at: fileURL, length: byteCount) else {
                         throw SafeStore.SealError()
                     }
-                    try file.write(contentsOf: line)
+                    writing = true
+                    try write(file, line)
                     try file.synchronize()
                     digest.update(data: line)
                     byteCount += UInt64(line.count)
                     summary = SavedTrack(appending: point, to: summary, distance: distance)
                 } catch {
+                    // A disk that fills up mid line leaves half a record at the tail, and one
+                    // record that wont open is enough to stop the outing being certified. Chop
+                    // it back off, best effort. Only if it was our own write that failed: a
+                    // log that isnt ours any more (the guard above) is left well alone.
+                    if writing {
+                        try? file.truncate(atOffset: byteCount)
+                        try? file.synchronize()
+                    }
                     self.key = nil
                 }
                 let needsNotification = lock.withLock {
@@ -667,7 +767,7 @@ final class TrackRecorder: ObservableObject {
             }
         }
 
-        private func close() -> SavedTrackStore.Receipt? {
+        private func close() -> Closed? {
             defer {
                 key = nil
                 try? file.close()
@@ -676,22 +776,21 @@ final class TrackRecorder: ObservableObject {
             guard TrackRecorder.isCurrentLog(file, at: fileURL, length: byteCount) else { return nil }
             track.status = .saved
             let receipt = SavedTrackStore.Receipt(track: track, digest: Data(digest.finalize()))
-            do {
-                try SavedTrackStore(currentURL: fileURL).saveReceipt(receipt, key: key)
-                return receipt
-            } catch {
-                return nil
-            }
+            // The log is complete and synced whatever happens next. A summary that wont write
+            // (full disk is the usual one) used to turn an intact outing into "a fix could
+            // not be saved", blocked and unexportable. Its not the tracks fault.
+            let saved = (try? SavedTrackStore(currentURL: fileURL).saveReceipt(receipt, key: key)) != nil
+            return Closed(receipt: receipt, saved: saved)
         }
 
-        func finish(_ done: @escaping (SavedTrackStore.Receipt?) -> Void) {
+        func finish(_ done: @escaping (Closed?) -> Void) {
             queue.async { [self] in
-                let receipt = close()
-                DispatchQueue.main.async { done(receipt) }
+                let closed = close()
+                DispatchQueue.main.async { done(closed) }
             }
         }
 
-        func finish() -> SavedTrackStore.Receipt? {
+        func finish() -> Closed? {
             queue.sync { close() }
         }
     }
@@ -761,11 +860,25 @@ final class TrackRecorder: ObservableObject {
         var persistMessage: LocalizedMessage?
         var points: [TrackPoint] = []
         var receipt: SavedTrackStore.Receipt?
+        var receiptOnDisk = true
         var accessKey: Data?
+        var shownDigest: Data?
+        var incomplete = false
+        var partialTrack: SavedTrack?
 
         mutating func unavailable(_ error: Error) {
             requiresUnlock = true
             persistMessage = Messages.trackRecoveryUnavailableMessage("").withArgument(0, error.displayMessage)
+        }
+
+        /// Something wouldnt open (a record, or the summary). The fixes that did open are
+        /// authentic and worth having, so they get shown and can be exported. Still blocked:
+        /// no receipt and no archive for a log like this, it has to be discarded.
+        mutating func salvage(_ restored: [TrackPoint]) {
+            points = restored
+            partialTrack = SavedTrack(recovering: restored)
+            incomplete = true
+            persistMessage = Messages.trackPartialRecoveredMessage()
         }
     }
 
@@ -785,7 +898,10 @@ final class TrackRecorder: ObservableObject {
         requiresUnlock = result.requiresUnlock
         persistMessage = result.persistMessage
         receipt = result.receipt
-        currentTrack = result.receipt?.track
+        receiptOnDisk = result.receipt != nil && result.receiptOnDisk
+        shownDigest = result.receipt == nil ? result.shownDigest : nil
+        trackIncomplete = result.incomplete
+        currentTrack = result.receipt?.track ?? result.partialTrack
         if !result.points.isEmpty { showRecovered(result.points) }
     }
 
@@ -922,34 +1038,50 @@ final class TrackRecorder: ObservableObject {
             }
             if legacyMarker { try? FileManager.default.removeItem(at: legacyMarkerURL) }
         }
-        if restored.isEmpty && result.persistMessage == nil {
-            result.persistMessage = Messages.trackLineRecoveryFailedMessage()
-        }
-        // A valid prefix is useful on the map, but never certify a partial
-        // log as a complete outing or clear the block by dismissing an alert.
-        guard !restored.isEmpty else { return }
-        if result.persistMessage != nil {
-            result.points = restored
+        result.shownDigest = digest
+        // Nothing opened at all. Stays blocked, the message says what can be done about it.
+        guard !restored.isEmpty else {
+            result.persistMessage = Messages.trackUnreadableMessage()
             return
         }
-        do {
-            let verified: SavedTrackStore.Receipt
-            if let previous = try store.currentReceipt(key: key) {
-                guard previous.digest == digest, previous.track.pointCount == restored.count else {
-                    throw SafeStore.SealError()
-                }
-                verified = previous
-            } else {
-                guard let recoveredTrack = SavedTrack(recovering: restored) else { return }
-                verified = SavedTrackStore.Receipt(track: recoveredTrack, digest: digest)
-                try store.saveReceipt(verified, key: key)
-            }
-            result.receipt = verified
-            result.blocked = false
-            result.points = restored
-        } catch {
-            result.persistMessage = Messages.trackIntegrityFailedMessage()
+        // Never certify a partial log as a complete outing, and never clear the block by
+        // dismissing an alert. But one bad record costs that one fix, not the outing.
+        if result.persistMessage != nil {
+            result.salvage(restored)
+            return
         }
+        let previous: SavedTrackStore.Receipt?
+        do {
+            previous = try store.currentReceipt(key: key)
+        } catch {
+            // same deal for a summary that wont open, the fixes themselves all read
+            result.salvage(restored)
+            return
+        }
+        if let previous {
+            // Everything opens but it isnt the bytes the summary certified: thats a log
+            // someone or something changed, not a damaged one. Never shown as a track.
+            guard previous.digest == digest, previous.track.pointCount == restored.count else {
+                result.persistMessage = Messages.trackIntegrityFailedMessage()
+                return
+            }
+            result.receipt = previous
+        } else {
+            guard let recoveredTrack = SavedTrack(recovering: restored) else { return }
+            let fresh = SavedTrackStore.Receipt(track: recoveredTrack, digest: digest)
+            do {
+                try store.saveReceipt(fresh, key: key)
+            } catch {
+                // Every fix read fine. A summary that wont write (full disk) used to land in
+                // the same catch as a failed integrity check, which hid the trail and blamed
+                // the track. Keep the receipt in memory and have another go later.
+                result.receiptOnDisk = false
+                result.persistMessage = Messages.trackSummaryPendingMessage()
+            }
+            result.receipt = fresh
+        }
+        result.blocked = false
+        result.points = restored
     }
 
     private func showRecovered(_ restored: [TrackPoint]) {

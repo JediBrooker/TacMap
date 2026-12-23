@@ -34,6 +34,19 @@ final class AppLockCoverTests: XCTestCase {
         XCTAssertTrue(syncDone.isHittable, "the sync sheet should still be open after unlock")
         syncDone.tap()
 
+        // Saved Tracks. For a while the lock closed this one (and binned a prepared export
+        // with it). It gets covered like every other sheet and has to be back after unlock.
+        openMenuRow(app, "Saved Tracks")
+        let tracksBar = app.navigationBars["Saved Tracks"]
+        XCTAssertTrue(tracksBar.waitForExistence(timeout: 5))
+        let tracksDone = tracksBar.buttons["Done"]
+        backgroundAndReturn(app)
+        assertLockOnTop(app, hiding: [tracksBar, tracksDone], context: "saved tracks")
+        unlock(app)
+        XCTAssertTrue(tracksDone.waitForExistence(timeout: 5))
+        XCTAssertTrue(tracksDone.isHittable, "the saved tracks sheet should still be open after unlock")
+        tracksDone.tap()
+
         // A fresh test installation has no objects. The preview correctly
         // omits Share until a visible object exists.
         let coordinate = app.buttons["header.coordinate"]

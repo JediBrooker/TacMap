@@ -45,6 +45,16 @@ final class MissionExportController: ObservableObject {
         prepared = nil
     }
 
+    /// Stop an export thats still being prepared and leave one thats already prepared (and
+    /// its share sheet) alone. true = there was one to stop.
+    @discardableResult
+    func cancelPreparation() -> Bool {
+        guard let task else { return false }
+        task.cancel()
+        self.task = nil
+        return true
+    }
+
     isolated deinit {
         task?.cancel()
         ExportFileSecurity.remove(prepared?.url)

@@ -255,3 +255,21 @@ enum CalibrationHeaderReadout: Equatable {
     .padding()
     .background(Color.gray)
 }
+
+/// Bottom edge of the header, and of the REC pill when its showing, in global coordinates.
+/// The notices hang below this. They used to sit at a fixed offset from the top, which was
+/// fine until the header rows grew to proper touch height and the pill ended up on top of them.
+struct HUDHeaderBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+extension View {
+    func reportsHeaderBottom() -> some View {
+        background(GeometryReader { geo in
+            Color.clear.preference(key: HUDHeaderBottomKey.self, value: geo.frame(in: .global).maxY)
+        })
+    }
+}

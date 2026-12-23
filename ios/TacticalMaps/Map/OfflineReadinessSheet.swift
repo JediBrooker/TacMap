@@ -80,7 +80,8 @@ struct OfflineReadinessSheet: View {
         if recorder.isRecovering { return Messages.fieldUnknown() }
         if recorder.hasPendingWrites && !recorder.isRecording { return Messages.fieldSaving() }
         if recorder.isRecording { return Messages.fieldActive() }
-        if recorder.currentTrack?.status == .recovered || (recorder.hasSavedTrack && !recorder.canExportTrack)
+        if recorder.currentTrack?.status == .recovered || recorder.currentTrackBlocked
+            || (recorder.hasSavedTrack && !recorder.canExportTrack)
             || recorder.persistError != nil || archiveWarning == true {
             return Messages.fieldCheckTrack()
         }
