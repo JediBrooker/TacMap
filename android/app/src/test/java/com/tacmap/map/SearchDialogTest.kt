@@ -46,7 +46,7 @@ class SearchDialogTest {
                 cameraLng = 151.2153,
             )
             assertTrue(query, offline.recognizedCoordinateInput)
-            val outcome = performOnlinePlaceLookup(query, offline, onlineLookups = true) {
+            val outcome = performOnlinePlaceLookup(query, offline, onlineLookups = true, submittedQuery = query) {
                 providerCalls += 1
                 emptyList()
             }
@@ -71,7 +71,7 @@ class SearchDialogTest {
                 layers = emptyList(),
             )
             assertFalse(prose, offline.recognizedCoordinateInput)
-            performOnlinePlaceLookup(prose, offline, onlineLookups = true) {
+            performOnlinePlaceLookup(prose, offline, onlineLookups = true, submittedQuery = prose) {
                 providerCalls += 1
                 emptyList()
             }
@@ -83,7 +83,7 @@ class SearchDialogTest {
             drawings = emptyList(),
             layers = emptyList(),
         )
-        val disabled = performOnlinePlaceLookup(disabledProse, disabledOffline, onlineLookups = false) {
+        val disabled = performOnlinePlaceLookup(disabledProse, disabledOffline, onlineLookups = false, submittedQuery = disabledProse) {
             providerCalls += 1
             emptyList()
         }

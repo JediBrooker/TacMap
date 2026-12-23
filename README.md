@@ -56,8 +56,9 @@ quadrangle (public domain) rendered live over the satellite. Run
 ### Live navigation HUD
 
 - **Live MGRS** in a tactical-green monospace at the top, spaced as
-  `56HLH 13225 37516`. Header flips between **Your Location** (GPS fix) and
-  **Map Centre** (when you pan away) automatically.
+  `56HLH 13225 37516`. The header, copy action and pin always use the
+  crosshair. **Centre on My Location** moves the map to a recent GPS fix.
+  Moving afterwards leaves the crosshair in place and updates the distance.
 - **WGS84 lat/lon** at the crosshair, plus **elevation** (metres above sea
   level) from Open-Meteo's Copernicus DEM (GLO-90, ≈90 m global resolution, so narrow peaks read low). Online
   lookups are off on a fresh install, can be enabled independently, and the
@@ -164,8 +165,9 @@ quadrangle (public domain) rendered live over the satellite. Run
 ### Weather, sun & moon
 
 - **Weather & UAV safety** — with online lookups enabled, current wind, gusts,
-  visibility and temperature for the map centre from Open-Meteo, with an
-  advisory small-drone flight rating.
+  visibility and temperature for the map centre come from one timestamped
+  Open-Meteo reading. The advisory checks weather limits and severe conditions.
+  Missing readings and readings older than 30 minutes cannot give a positive rating.
 - **Sun & moon times** in the same sheet, today or tomorrow, for the map
   centre: nautical and civil dawn (BMNT/BMCT), sunrise, sunset, civil and
   nautical dusk (EECT/EENT), moonrise, moonset and moon illumination. They are
@@ -204,10 +206,11 @@ Layers sheet lets you unload it. iOS + Android.
 
 - **Waypoints and drawings** by name, notes, type, or layer, ranked locally and
   deterministically.
-- **Place name / address** is optional and uses Apple's place-search service on
-  iOS or the device's platform geocoder on Android. Online lookups are off on
-  a fresh install, can be enabled independently, and provider results
-  follow local results.
+- **Place name / address** — enable Online lookups and tap **Search online places**
+  to send a place query to Apple on iOS or the platform geocoder on Android.
+  Typing alone stays local. Online lookups are off on a fresh install.
+- **Copied coordinates** — paste the header's UTM or latitude/longitude text
+  directly into Search to find the point offline.
 - **Full MGRS** — type `56HLH 13225 37516`, jump straight there.
 - **Partial grid** — type just **4 / 6 / 8 / 10 figures** (e.g. `1885`) and
   we resolve against your current GZD + 100km square prefix, then drop

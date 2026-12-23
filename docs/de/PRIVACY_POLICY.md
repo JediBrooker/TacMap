@@ -58,7 +58,9 @@ Bei aktivierten **Online-Abfragen**:
 
 Bei einer Neuinstallation ist diese Einstellung ausgeschaltet; Updates erhalten deine Wahl. Du kannst sie jederzeit in den Datenschutz- und OPSEC-Einstellungen einschalten. Für einen Offline-Betrieb bleibt sie ausgeschaltet.
 
-Suchen nach MGRS, Teilgitter, Breiten-/Längengrad, Wegpunkten, Zeichnungen, Typen, Notizen und Ebenen erfolgen auf dem Gerät. Eingaben, die wie Koordinaten aussehen, einschließlich fehlerhafter oder außerhalb des gültigen Bereichs liegender Koordinaten, werden keinem Ortsanbieter übermittelt.
+Beim Tippen in der Suche bleibt deine Eingabe auf dem Gerät. Erst wenn du auf **Orte online suchen** tippst, wird die Ortsanfrage gesendet. Nach einer Änderung des Textes musst du erneut tippen.
+
+Suchen nach MGRS, Teilgitter, UTM, Breiten-/Längengrad, Wegpunkten, Zeichnungen, Typen, Notizen und Ebenen erfolgen auf dem Gerät. Eingaben, die wie Koordinaten aussehen, einschließlich fehlerhafter oder außerhalb des gültigen Bereichs liegender Koordinaten, werden keinem Ortsanbieter übermittelt.
 
 ### 3.3 Einheitensynchronisierung — optional
 

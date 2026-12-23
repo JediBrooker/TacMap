@@ -182,7 +182,7 @@ struct WaypointListSheet: View {
     }
 
     private func flyTo(_ wp: Waypoint) {
-        mapVM.cameraRequests.send(
+        mapVM.browse(to:
             MKCoordinateRegion(center: wp.coordinate,
                                latitudinalMeters: 1500,
                                longitudinalMeters: 1500)

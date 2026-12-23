@@ -1802,7 +1802,9 @@ describe("SP1 item 6: admission and liveness", () => {
       ;(instance as any).failNextActorRegisterForTests = true
     })
     const peerFrames: any[] = []
-    peer.addEventListener("message", event => peerFrames.push(JSON.parse(event.data as string)))
+    peer.addEventListener("message", event => {
+      peerFrames.push(JSON.parse(event.data as string))
+    })
     const fenced = collectUntil(replacement, frame => frame.t === "test-fence-ready")
     const replacementClosed = waitForClose(replacement)
     replacement.send(JSON.stringify(hello2()))
@@ -1831,7 +1833,9 @@ describe("SP1 item 6: admission and liveness", () => {
     await tagNewest(stub, "replacement")
     await runInDurableObject(stub, instance => { (instance as any).helloHandshakeDelayMsForTests = 250 })
     const peerFrames: any[] = []
-    peer.addEventListener("message", event => peerFrames.push(JSON.parse(event.data as string)))
+    peer.addEventListener("message", event => {
+      peerFrames.push(JSON.parse(event.data as string))
+    })
     const oldClosed = waitForClose(old, 800)
     const fenced = collectUntil(replacement, frame => frame.t === "test-fence-ready")
     const ack = collectUntil(replacement, frame => frame.t === "hello-ack", 800)

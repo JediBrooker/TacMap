@@ -359,16 +359,13 @@ struct ContentView: View {
         return .preview(showTag: saved.map { $0.affine != d.georef.affine || $0.crs != d.georef.crs || $0.datum != d.georef.datum } ?? true)
     }
 
-    /// The coordinate the banner is reading out: the crosshair when browsing,
-    /// else the live position. Drives the MGRS readout, drop-pin, and G-M angle.
-    private var headerCoordinate: CLLocationCoordinate2D? {
-        mapVM.isBrowsing ? mapVM.cameraCentre : locationService.lastLocation?.coordinate
-    }
+    /// Copy, pin and grid angle use the same target as the displayed text.
+    private var headerCoordinate: CLLocationCoordinate2D { mapVM.headerCoordinate }
 
     /// Straight-line range from the latest device fix to the fixed map
     /// crosshair. CLLocation uses the geodesic distance between coordinates.
     private var distanceFromUserToCrosshair: CLLocationDistance? {
-        guard let user = locationService.lastLocation,
+        guard let user = mapVM.mapLocation,
               mapVM.cameraCentre.latitude.isFinite,
               mapVM.cameraCentre.longitude.isFinite,
               abs(mapVM.cameraCentre.latitude) <= 90,
@@ -529,7 +526,6 @@ struct ContentView: View {
                     drawingSession: drawingSession,
                     measureSession: measureSession,
                     visibility: visibility,
-                    locationService: locationService,
                     calibration: calibration,
                     graphicsLocked: graphicsLocked,
                     readOnly: !access.isFullVersion,
@@ -779,7 +775,7 @@ struct ContentView: View {
             runDebugHooks()
             #endif
         }
-        .onReceive(locationService.$lastLocation.compactMap { $0 }) { loc in
+        .onReceive(locationService.$lastLocation) { loc in
             mapVM.userLocationDidUpdate(
                 loc,
                 resetOrientation: opsec.mapOrientationMode == .northUp
@@ -1318,14 +1314,12 @@ struct ContentView: View {
                 basemapLabel: basemapLabel,
                 basemapColor: basemapColor,
                 gridMagneticDegrees: GridMagnetic.angle(
-                    latitude: headerCoordinate?.latitude,
-                    longitude: headerCoordinate?.longitude),
+                    latitude: headerCoordinate.latitude,
+                    longitude: headerCoordinate.longitude),
                 bearingUnit: opsec.bearingUnit,
                 onToggleBearingUnit: { opsec.setBearingUnit(opsec.bearingUnit.toggled) },
                 distanceFromUser: distanceFromUserToCrosshair,
-                // GPS altitude is only a stand-in while the banner reads out
-                // your own position, never for a crosshair somewhere else.
-                elevation: mapVM.centreElevation ?? (mapVM.isBrowsing ? nil : locationService.lastAltitude),
+                elevation: mapVM.centreElevation ?? mapVM.crosshairAltitude,
                 elevationIsApproximate: mapVM.centreElevationIsApproximate,
                 coordinate: headerCoordinate,
                 onDropPin: calibrationHeaderReadout == .notGeoreferenced ? nil : { coord, displayedCoordinate in
@@ -1646,9 +1640,9 @@ struct ContentView: View {
                         for: locationService.authorisationStatus
                     )
                     CentreButton(
-                        title: locationControl.action == .centreOnLocation && importedMapLoaded
-                            ? L10n.text("My Location")
-                            : locationControl.title,
+                        title: locationControl.action != .centreOnLocation ? locationControl.title
+                            : mapVM.mapLocation == nil ? Messages.mapWaitingForFix()
+                            : importedMapLoaded ? L10n.text("My Location") : locationControl.title,
                         systemImage: locationControl.systemImage
                     ) {
                         performLiveLocationAction(locationControl.action)
@@ -1670,9 +1664,13 @@ struct ContentView: View {
         case .requestPermission:
             locationService.requestAuthorisation()
         case .centreOnLocation:
+            if mapVM.mapLocation == nil {
+                locationService.refreshLocationIfNeeded(maximumAge: MapViewModel.mapFixLifetime, maximumFutureSkew: 5)
+                return
+            }
             locationService.start()
             mapVM.centreOnUser(
-                locationService.lastLocation,
+                mapVM.mapLocation,
                 resetOrientation: opsec.mapOrientationMode == .northUp
             )
         case .openSettings:
@@ -2100,7 +2098,7 @@ struct ContentView: View {
             .frame(maxHeight: .infinity)
             if calibration.pendingEntry != nil {
                 VStack {
-                    CalibrationEntryCard(session: calibration, mapVM: mapVM, location: locationService.lastLocation)
+                    CalibrationEntryCard(session: calibration, mapVM: mapVM, location: mapVM.mapLocation)
                         .padding(.horizontal, 12)
                         .padding(.top, 6)
                     Spacer()

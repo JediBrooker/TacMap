@@ -191,7 +191,10 @@ final class LocationService: NSObject, ObservableObject {
         guard LiveLocationPermissionPolicy.shouldStartUpdates(for: authorisationStatus) else { return }
         manager.startUpdatingLocation()
     }
-    func stop()  { manager.stopUpdatingLocation() }
+    func stop() {
+        manager.stopUpdatingLocation()
+        lastLocation = nil
+    }
 
     /// Force Core Location to obtain a new initial fix when its latest callback
     /// is getting old. Apple documents that repeated `startUpdatingLocation()`
@@ -323,7 +326,7 @@ extension LocationService: CLLocationManagerDelegate {
         lastLocation = loc
         lastAccuracy = loc.horizontalAccuracy
         lastSpeed    = max(0, loc.speed)
-        lastAltitude = loc.altitude
+        lastAltitude = loc.verticalAccuracy > 0 && loc.altitude.isFinite ? loc.altitude : nil
         lastUpdate   = loc.timestamp
     }
 
@@ -359,7 +362,7 @@ extension LocationService: CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // Just log it. UI handles this fine (header shows "No fix").
+        if (error as? CLError)?.code == .denied { lastLocation = nil }
         print("[LocationService] error: \(error.localizedDescription)")
     }
 }

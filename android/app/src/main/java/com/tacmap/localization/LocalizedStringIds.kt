@@ -264,6 +264,7 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "id.map_state_rejected" to R.string.map_state_rejected,
     "id.map_state_unavailable" to R.string.map_state_unavailable,
     "id.map_use_embedded_confirm" to R.string.map_use_embedded_confirm,
+    "id.map_waiting_for_fix" to R.string.map_waiting_for_fix,
     "id.menu_add_map" to R.string.menu_add_map,
     "id.night_mode_brightness" to R.string.night_mode_brightness,
     "id.night_mode_help" to R.string.night_mode_help,
@@ -392,6 +393,7 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "id.rings_unit_kilometres" to R.string.rings_unit_kilometres,
     "id.rings_unit_metres" to R.string.rings_unit_metres,
     "id.saved_imported_map_missing" to R.string.saved_imported_map_missing,
+    "id.search_online_places" to R.string.search_online_places,
     "id.settings_android_key_protection_help" to R.string.settings_android_key_protection_help,
     "id.settings_block_capture_help" to R.string.settings_block_capture_help,
     "id.settings_display_title" to R.string.settings_display_title,
@@ -2511,6 +2513,9 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "id.viewer_menu_banner_title" to R.string.viewer_menu_banner_title,
     "id.waypoints_quarantined" to R.string.waypoints_quarantined,
     "id.weather_fetch_failed" to R.string.weather_fetch_failed,
+    "id.weather_insufficient" to R.string.weather_insufficient,
+    "id.weather_model_time" to R.string.weather_model_time,
+    "id.weather_within_limits" to R.string.weather_within_limits,
 )
 
 internal val localizedPluralIds: Map<String, Int> = mapOf(

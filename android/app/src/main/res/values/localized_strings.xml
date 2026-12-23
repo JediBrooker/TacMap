@@ -257,6 +257,7 @@
     <string name="map_state_rejected">"Georeferencing unreadable – tap to calibrate"</string>
     <string name="map_state_unavailable">"File missing or changed – delete it and import again"</string>
     <string name="map_use_embedded_confirm">"Remove your calibration and use the georeferencing stored in the PDF?"</string>
+    <string name="map_waiting_for_fix">"Waiting for GPS…"</string>
     <string name="menu_add_map">"Add a map"</string>
     <string name="night_mode_brightness">"Night mode brightness"</string>
     <string name="night_mode_help">"Turns the whole screen, including menus and dialogs, red and dims it to protect night vision. The status bar is hidden while it is on. Toggle it from the moon button on the map."</string>
@@ -385,6 +386,7 @@
     <string name="rings_unit_kilometres">"km"</string>
     <string name="rings_unit_metres">"m"</string>
     <string name="saved_imported_map_missing">"The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again."</string>
+    <string name="search_online_places">"Search online places"</string>
     <string name="settings_android_key_protection_help">"Off: waypoints, drawings and tracks are encrypted with a key the device Keystore releases to this app automatically. Copied app files contain ciphertext, but code running as this app on a compromised device may ask the Keystore to decrypt.\n\nOn: Android Keystore requires a recent device credential or strong biometric before key use. Hardware backing varies by device and TacMap does not verify it, so a fully compromised system remains outside this protection. After the app is killed, nothing can read or write mission data until you unlock, including background track recording. Removing your device lockscreen can invalidate the key and make mission data unrecoverable."</string>
     <string name="settings_block_capture_help">"Hides the map in the recent-apps preview and blocks screenshots and screen recordings, so your position isn\'t captured."</string>
     <string name="settings_display_title">"Display"</string>
@@ -1503,4 +1505,7 @@
     <string name="viewer_menu_banner_title">"Free viewer"</string>
     <string name="waypoints_quarantined">"Saved waypoints could not be read and were set aside (%1$s). Starting with no waypoints."</string>
     <string name="weather_fetch_failed">"Couldn\'t fetch conditions. If online lookups are off (Settings, Privacy &amp; OPSEC), enable them; otherwise check your connection."</string>
+    <string name="weather_insufficient">"Insufficient weather data"</string>
+    <string name="weather_model_time">"Conditions for %1$s"</string>
+    <string name="weather_within_limits">"Within weather limits"</string>
 </resources>

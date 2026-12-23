@@ -681,6 +681,9 @@ enum Messages {
     static func mapUseEmbeddedConfirm() -> String {
         L10n.message("id.map_use_embedded_confirm", fallback: "Remove your calibration and use the georeferencing stored in the PDF?")
     }
+    static func mapWaitingForFix() -> String {
+        L10n.message("id.map_waiting_for_fix", fallback: "Waiting for GPS…")
+    }
     static func menuAddMap() -> String {
         L10n.message("id.menu_add_map", fallback: "Add a map")
     }
@@ -1031,6 +1034,9 @@ enum Messages {
     }
     static func ringsUnitMetres() -> String {
         L10n.message("id.rings_unit_metres", fallback: "m")
+    }
+    static func searchOnlinePlaces() -> String {
+        L10n.message("id.search_online_places", fallback: "Search online places")
     }
     static func settingsDisplayTitle() -> String {
         L10n.message("id.settings_display_title", fallback: "Display")
@@ -2994,8 +3000,17 @@ enum Messages {
     static func waypointsQuarantinedMessage(_ value: String) -> LocalizedMessage {
         LocalizedMessage(id: "id.waypoints_quarantined", fallback: "Saved waypoints could not be read and were set aside (%1$@). Starting with no waypoints.", arguments: [value])
     }
+    static func weatherInsufficient() -> String {
+        L10n.message("id.weather_insufficient", fallback: "Insufficient weather data")
+    }
+    static func weatherModelTime(_ dateTime: String) -> String {
+        L10n.message("id.weather_model_time", fallback: "Conditions for %1$@", dateTime)
+    }
     static func weatherScreenTitle() -> String {
         L10n.message("id.weather_screen_title", fallback: "Weather")
+    }
+    static func weatherWithinLimits() -> String {
+        L10n.message("id.weather_within_limits", fallback: "Within weather limits")
     }
     static func dayCount(_ count: Int) -> String { L10n.quantity("day", count) }
     static func dayCountMessage(_ count: Int) -> LocalizedMessage { .quantity("day", count) }

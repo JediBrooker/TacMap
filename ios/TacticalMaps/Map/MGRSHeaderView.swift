@@ -3,7 +3,7 @@ import CoreLocation
 import UIKit
 import UniformTypeIdentifiers
 
-/// Coordinate header for the user's position or map centre. The primary
+/// Coordinate header for the map crosshair. The primary
 /// representation is user-selectable; supporting status remains below it.
 ///
 /// Tap to copy the displayed coordinate. Long-press to drop a waypoint here

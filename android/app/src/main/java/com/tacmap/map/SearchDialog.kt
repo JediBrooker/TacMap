@@ -1,6 +1,8 @@
 package com.tacmap.map
 
 import com.tacmap.localization.L10n
+import com.tacmap.localization.Messages
+import com.tacmap.mgrs.CoordinateInputParser
 
 import android.content.Context
 import android.location.Geocoder
@@ -42,7 +44,6 @@ import com.tacmap.drawings.DrawingLayer
 import com.tacmap.mgrs.MgrsFormatter
 import com.tacmap.waypoints.Waypoint
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
 
@@ -61,12 +62,10 @@ fun SearchDialog(
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var placeResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var placesUnavailable by remember { mutableStateOf(false) }
-    // True = unavailable because online lookups are gated off (actionable via
-    // settings), vs genuinely offline / no geocoder.
-    var placesGated by remember { mutableStateOf(false) }
+    // A submission belongs to this exact text and permission state. Editing
+    // cancels the lookup and never replays it on a camera or settings change.
+    var submission by remember(query, onlineLookupsEnabled) { mutableStateOf<String?>(null) }
+    var outcome by remember(query, onlineLookupsEnabled) { mutableStateOf<OnlinePlaceLookupOutcome?>(null) }
     val offline = remember(query, waypoints, drawings, layers, cameraLat, cameraLng) {
         searchOffline(
             rawQuery = query,
@@ -78,39 +77,16 @@ fun SearchDialog(
         )
     }
 
-    LaunchedEffect(query, cameraLat, cameraLng, onlineLookupsEnabled) {
-        val trimmed = query.trim()
-        placeResults = emptyList()
-        // Place-name search hits the platform Geocoder, which phones the OS map
-        // backend (Google) with the query. Gate it behind the online-lookups
-        // OPSEC toggle so nothing leaves the device by default. MGRS/grid/lat-lon
-        // parsing below is all offline and always available.
-        when (onlinePlaceLookupDecision(trimmed, offline, onlineLookupsEnabled)) {
-            OnlinePlaceLookupDecision.SKIP_SHORT_OR_BLANK,
-            OnlinePlaceLookupDecision.SKIP_COORDINATE -> {
-                placesUnavailable = false
-                placesGated = false
-                isSearching = false
-                return@LaunchedEffect
-            }
-            OnlinePlaceLookupDecision.DISABLED -> {
-                placesUnavailable = true
-                placesGated = true
-                isSearching = false
-                return@LaunchedEffect
-            }
-            OnlinePlaceLookupDecision.REQUEST_PROVIDER -> Unit
+    val decision = onlinePlaceLookupDecision(query, offline, onlineLookupsEnabled)
+    val isSearching = submission != null
+    val placeResults = outcome?.results.orEmpty()
+    val placesGated = decision == OnlinePlaceLookupDecision.DISABLED
+    LaunchedEffect(query, onlineLookupsEnabled, submission) {
+        val submitted = submission ?: return@LaunchedEffect
+        outcome = performOnlinePlaceLookup(query, offline, onlineLookupsEnabled, submitted) {
+            searchPlaces(context, submitted.trim(), cameraLat, cameraLng)
         }
-        delay(350)
-        placesGated = false
-        isSearching = true
-        val outcome = performOnlinePlaceLookup(trimmed, offline, onlineLookupsEnabled) {
-            searchPlaces(context, trimmed, cameraLat, cameraLng)
-        }
-        placesUnavailable = outcome.providerUnavailable
-        placesGated = outcome.disabled
-        placeResults = outcome.results
-        isSearching = false
+        submission = null
     }
 
     AlertDialog(
@@ -126,6 +102,12 @@ fun SearchDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (decision == OnlinePlaceLookupDecision.AWAITING_SUBMISSION) {
+                    TextButton(
+                        enabled = !isSearching,
+                        onClick = { outcome = null; submission = query },
+                    ) { Text(Messages.searchOnlinePlaces()) }
+                }
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -193,7 +175,7 @@ fun SearchDialog(
                                 color = Color(0xFFBDBDBD)
                             )
                         }
-                    } else if (placesUnavailable && query.trim().length >= 2) {
+                    } else if (placesGated || outcome?.providerUnavailable == true) {
                         item(key = "places-unavailable") {
                             Text(
                                 if (placesGated) PLACES_DISABLED_STATUS else PLACES_OFFLINE_STATUS,
@@ -272,6 +254,7 @@ internal data class OfflineSearchResponse(
 internal enum class OnlinePlaceLookupDecision {
     SKIP_SHORT_OR_BLANK,
     SKIP_COORDINATE,
+    AWAITING_SUBMISSION,
     DISABLED,
     REQUEST_PROVIDER,
 }
@@ -289,10 +272,12 @@ internal fun onlinePlaceLookupDecision(
     rawQuery: String,
     offline: OfflineSearchResponse,
     onlineLookups: Boolean,
+    submittedQuery: String? = null,
 ): OnlinePlaceLookupDecision {
     if (rawQuery.trim().length < 2) return OnlinePlaceLookupDecision.SKIP_SHORT_OR_BLANK
     if (offline.recognizedCoordinateInput) return OnlinePlaceLookupDecision.SKIP_COORDINATE
     if (!onlineLookups) return OnlinePlaceLookupDecision.DISABLED
+    if (submittedQuery != rawQuery) return OnlinePlaceLookupDecision.AWAITING_SUBMISSION
     return OnlinePlaceLookupDecision.REQUEST_PROVIDER
 }
 
@@ -300,10 +285,12 @@ internal suspend fun performOnlinePlaceLookup(
     rawQuery: String,
     offline: OfflineSearchResponse,
     onlineLookups: Boolean,
+    submittedQuery: String? = null,
     provider: suspend () -> List<SearchResult>?,
 ): OnlinePlaceLookupOutcome = when (
-    onlinePlaceLookupDecision(rawQuery, offline, onlineLookups)
+    onlinePlaceLookupDecision(rawQuery, offline, onlineLookups, submittedQuery)
 ) {
+    OnlinePlaceLookupDecision.AWAITING_SUBMISSION,
     OnlinePlaceLookupDecision.SKIP_SHORT_OR_BLANK,
     OnlinePlaceLookupDecision.SKIP_COORDINATE -> OnlinePlaceLookupOutcome(emptyList())
     OnlinePlaceLookupDecision.DISABLED -> OnlinePlaceLookupOutcome(emptyList(), disabled = true)
@@ -586,6 +573,9 @@ private sealed interface DecimalCoordinate {
 }
 
 private fun parseDecimalCoordinate(query: String): DecimalCoordinate {
+    CoordinateInputParser.mapReadout(query)?.let {
+        return DecimalCoordinate.Valid(it.resolvedLatitude, it.resolvedLongitude)
+    }
     val match = Regex(
         """^\s*([-+]?\d+(?:\.\d+)?)\s*(?:,|\s)\s*([-+]?\d+(?:\.\d+)?)\s*$"""
     ).matchEntire(query) ?: return DecimalCoordinate.NotCoordinate
@@ -605,12 +595,18 @@ private fun parseDecimalCoordinate(query: String): DecimalCoordinate {
 internal fun looksCoordinateShaped(raw: String): Boolean {
     val query = raw.trim().uppercase()
     if (query.isEmpty()) return false
+    // A malformed or unfinished UTM readout must stay local too.
+    if ('°' in query && query.any(Char::isDigit)) return true
+    if (Regex("""^(?:UTM|MGRS)\b.*\d""").containsMatchIn(query)) return true
+    if (Regex("""^\d{1,2}\s*(?:[A-Z]{1,2}|NORTH|SOUTH)\s*(?:[+\-]?\d|$)""").containsMatchIn(query)) return true
 
     // Accept a coordinate-shaped MGRS prefix even when the zone/band, square,
     // spacing, or easting/northing lengths are invalid. Those errors belong to
     // the offline parser and must never fall through to Geocoder.
+    // Require a boundary after a UPS square so ordinary words like Alpha
+    // are still eligible for an explicit place request.
     if (Regex(
-            """^(?:\d{1,2}\s*[C-HJ-NP-X]\s*[A-HJ-NP-Z]\s*[A-HJ-NP-Z]|[ABYZ]\s*[A-HJ-NP-Z]\s*[A-HJ-NP-Z])[\sA-Z0-9+\-]*$"""
+            """^(?:\d{1,2}\s*[C-HJ-NP-X]\s*[A-HJ-NP-Z]\s*[A-HJ-NP-Z][\sA-Z0-9+\-]*|[ABYZ]\s*[A-HJ-NP-Z]\s*[A-HJ-NP-Z](?:[\s0-9+\-][\sA-Z0-9+\-]*)?)$"""
         )
             .matches(query)) return true
 

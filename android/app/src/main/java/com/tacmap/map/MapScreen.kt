@@ -247,7 +247,6 @@ internal fun MapScreen(
     val cameraLng by vm.cameraLng.collectAsState()
     val cameraViewportState by vm.cameraViewportState.collectAsState()
     val centreElevation by vm.centreElevation.collectAsState()
-    val isBrowsing by vm.isBrowsing.collectAsState()
     val trackRecordingState by vm.trackRecorder.uiState.collectAsState()
     val isRecordingTrack = trackRecordingState.showsRec
     val trackPoints by vm.trackRecorder.points.collectAsState()
@@ -337,7 +336,9 @@ internal fun MapScreen(
     val waypointStoreError = waypointStoreMessage?.text
     val drawingStoreMessage by drawingStore.loadError.collectAsState()
     val drawingStoreError = drawingStoreMessage?.text
-    val lastLocation by vm.locationService.lastLocation.collectAsState()
+    val lastLocation by vm.mapLocation.collectAsState()
+    // Capture the target with the text, so a hold cannot save a later fix.
+    val headerCoordinate = vm.headerCoordinate
     val distanceFromUserToCrosshair = lastLocation?.let { location ->
         crosshairDistanceMetres(
             userLat = location.latitude,
@@ -346,12 +347,14 @@ internal fun MapScreen(
             crosshairLng = cameraLng
         )
     }
-    val primaryCoordinateDisplay = resolvePrimaryCoordinateDisplay(
-        preference = primaryCoordinateType,
-        mgrs = vm.headerMgrs,
-        wgs84 = vm.headerWgs84,
-        utm = vm.headerUtm,
-    )
+    val primaryCoordinateDisplay = remember(headerCoordinate, primaryCoordinateType) {
+        resolvePrimaryCoordinateDisplay(
+            preference = primaryCoordinateType,
+            mgrs = vm.headerMgrs,
+            wgs84 = vm.headerWgs84,
+            utm = vm.headerUtm,
+        )
+    }
     val selectedWaypointId by vm.selectedWaypointId.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -1515,16 +1518,18 @@ internal fun MapScreen(
         MgrsHeader(
             primaryCoordinate = primaryCoordinateDisplay.text,
             coordinateType = primaryCoordinateDisplay.type,
-            // GPS altitude stands in only while the banner reads out your own
-            // position, never for a crosshair somewhere else (as on iOS).
+            // Only use GPS altitude when the fix is at the crosshair.
             elevation = centreElevation?.metres
-                ?: lastLocation?.takeIf { !isBrowsing && it.hasAltitude() }?.altitude,
+                ?: lastLocation?.takeIf {
+                    distanceFromUserToCrosshair != null && distanceFromUserToCrosshair < 1.0 &&
+                        it.hasAltitude() && it.altitude.isFinite()
+                }?.altitude,
             elevationApprox = centreElevation?.isStale == true,
             syncConnected = syncStatus == com.tacmap.sync.SyncManager.Status.CONNECTED,
             basemapLabel = basemapLabel,
             basemapColor = basemapColor,
             gridMagneticDegrees = gridMagneticDegrees(
-                vm.headerCoordinate.first, vm.headerCoordinate.second, centreElevation?.metres
+                headerCoordinate.first, headerCoordinate.second, centreElevation?.metres
             ),
             distanceFromUserMetres = distanceFromUserToCrosshair,
             bearingUnit = bearingUnit,
@@ -1539,7 +1544,7 @@ internal fun MapScreen(
             },
             onCycleCoordinateType = { vm.opsec.setPrimaryCoordinateType(primaryCoordinateType.next) },
             onDropPin = {
-                val (lat, lng) = vm.headerCoordinate
+                val (lat, lng) = headerCoordinate
                 val activeLayerId = drawingDocument.layers
                     .firstOrNull { it.isVisible }?.id
                     ?: com.tacmap.drawings.DrawingDocument.DEFAULT_LAYER_ID
@@ -1711,7 +1716,7 @@ internal fun MapScreen(
                         locked = !fullVersionState.value,
                         onClick = {
                             hamburgerOpen = false
-                            whenUnlocked(L10n.text("Weather & UAV Safety")) { weatherTarget = vm.headerCoordinate }
+                            whenUnlocked(L10n.text("Weather & UAV Safety")) { weatherTarget = headerCoordinate }
                         },
                     )
                     HorizontalDivider()
@@ -2060,11 +2065,18 @@ internal fun MapScreen(
                     onClick = {
                         when (liveLocationControl.action) {
                             LiveMapLocationAction.RequestPermission -> onRequestLiveMapLocation()
-                            LiveMapLocationAction.CentreOnLocation -> vm.centreOnUser()
+                            LiveMapLocationAction.CentreOnLocation -> when {
+                                !vm.locationService.isGpsEnabled() ->
+                                    onOpenTrackRecordingSettings?.invoke(TrackRecordingSettingsTarget.LocationServices)
+                                lastLocation == null -> vm.locationService.start()
+                                else -> vm.centreOnUser()
+                            }
                             LiveMapLocationAction.OpenSettings -> onOpenLiveMapLocationSettings()
                         }
                     },
-                    label = if (hasPreciseLocation && importedMapLoaded) {
+                    label = if (hasPreciseLocation && lastLocation == null) {
+                        Messages.mapWaitingForFix()
+                    } else if (hasPreciseLocation && importedMapLoaded) {
                         L10n.text("My Location")
                     } else {
                         liveLocationControl.title

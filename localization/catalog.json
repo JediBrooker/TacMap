@@ -20756,5 +20756,70 @@
         "type": "string"
       }
     ]
+  },
+  "search_online_places": {
+    "en": "Search online places",
+    "de": "Orte online suchen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Explicitly sends the current place query to the platform search provider.",
+    "legacy": false,
+    "accessor": "searchOnlinePlaces",
+    "parameters": []
+  },
+  "weather_within_limits": {
+    "en": "Within weather limits",
+    "de": "Innerhalb der Wettergrenzwerte",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Conditions meet the default weather thresholds. This is not a flight clearance.",
+    "legacy": false,
+    "accessor": "weatherWithinLimits",
+    "parameters": []
+  },
+  "weather_insufficient": {
+    "en": "Insufficient weather data",
+    "de": "Unzureichende Wetterdaten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "The weather response is incomplete or too old to rate.",
+    "legacy": false,
+    "accessor": "weatherInsufficient",
+    "parameters": []
+  },
+  "weather_model_time": {
+    "en": "Conditions for {1}",
+    "de": "Wetterdaten für {1}",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Time of modelled weather conditions in the device time zone.",
+    "legacy": false,
+    "accessor": "weatherModelTime",
+    "parameters": [
+      {
+        "name": "dateTime",
+        "type": "string"
+      }
+    ]
+  },
+  "map_waiting_for_fix": {
+    "en": "Waiting for GPS…",
+    "de": "Warte auf GPS…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Map location control when the device has no recent position.",
+    "legacy": false,
+    "accessor": "mapWaitingForFix",
+    "parameters": []
   }
 }

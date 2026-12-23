@@ -204,6 +204,7 @@
 "id.map_state_rejected" = "Georeferenzierung nicht lesbar – zum Kalibrieren tippen";
 "id.map_state_unavailable" = "Datei fehlt oder wurde geändert – lösche sie und importiere sie erneut";
 "id.map_use_embedded_confirm" = "Deine Kalibrierung entfernen und die im PDF gespeicherte Georeferenzierung verwenden?";
+"id.map_waiting_for_fix" = "Warte auf GPS…";
 "id.menu_add_map" = "Karte hinzufügen";
 "id.new_layer_save_failed" = "Die neue Ebene konnte nicht gespeichert werden: %1$@";
 "id.night_mode_brightness" = "Helligkeit im Nachtmodus";
@@ -316,6 +317,7 @@
 "id.rings_unit" = "Einheit";
 "id.rings_unit_kilometres" = "km";
 "id.rings_unit_metres" = "m";
+"id.search_online_places" = "Orte online suchen";
 "id.settings_display_title" = "Anzeige";
 "id.settings_keep_screen_on" = "Bildschirm eingeschaltet lassen";
 "id.settings_keep_screen_on_help" = "Standardmäßig aus. Solange TacMap geöffnet ist, bleibt der Bildschirm eingeschaltet und das Gerät sperrt sich nicht automatisch, etwa wenn die Karte in einer Halterung steckt oder auf dem Tisch liegt. Das verbraucht mehr Akku. Sperre das Gerät selbst, bevor du es unbeaufsichtigt lässt.";
@@ -2485,4 +2487,7 @@
 "id.viewer_menu_banner_detail" = "Karten öffnen und deine Position sehen bleibt kostenlos. Schalte die Werkzeuge einmalig frei.";
 "id.viewer_menu_banner_title" = "Kostenloser Viewer";
 "id.waypoints_quarantined" = "Gespeicherte Wegpunkte konnten nicht gelesen werden und wurden separat gesichert (%1$@). Die Karte startet ohne Wegpunkte.";
+"id.weather_insufficient" = "Unzureichende Wetterdaten";
+"id.weather_model_time" = "Wetterdaten für %1$@";
 "id.weather_screen_title" = "Wetter";
+"id.weather_within_limits" = "Innerhalb der Wettergrenzwerte";

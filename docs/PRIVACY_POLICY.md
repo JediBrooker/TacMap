@@ -94,8 +94,10 @@ This setting is off for a fresh install, and an update preserves an existing
 user's stored choice. You can enable it at any time in Privacy & OPSEC settings;
 leave it off for an offline posture.
 
-MGRS, partial-grid, latitude/longitude, waypoint, drawing, type, note, and layer
-searches run on-device. Coordinate-shaped input — including malformed or
+Typing in Search stays on this device. To send a place query, tap **Search
+online places** for that query. Editing the text requires a new tap.
+MGRS, partial-grid, UTM, latitude/longitude, waypoint, drawing, type, note,
+and layer searches run on-device. Coordinate-shaped input — including malformed or
 out-of-range coordinate text — is not forwarded to either place provider.
 
 ### 3.3 Unit Sync — optional

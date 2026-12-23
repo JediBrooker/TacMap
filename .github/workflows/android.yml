@@ -141,7 +141,7 @@ jobs:
           script: >-
             timeout 1200 ./gradlew --no-daemon --dependency-verification strict
             :app:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.map.PdfImportSmokeTest,com.tacmap.localization.LocalizationTest,com.tacmap.waypoints.CustomSymbolPackTest,com.tacmap.map.FirstRunTipsTest,com.tacmap.map.NightModeTest,com.tacmap.map.MBTilesLifecycleInstrumentedTest,com.tacmap.map.MbtilesOpenGuardInstrumentedTest,com.tacmap.map.LegacyMigrationSalvageInstrumentedTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.tacmap.map.PdfImportSmokeTest,com.tacmap.localization.LocalizationTest,com.tacmap.waypoints.CustomSymbolPackTest,com.tacmap.map.FirstRunTipsTest,com.tacmap.map.NightModeTest,com.tacmap.map.MBTilesLifecycleInstrumentedTest,com.tacmap.map.MbtilesOpenGuardInstrumentedTest,com.tacmap.map.LegacyMigrationSalvageInstrumentedTest,com.tacmap.map.MapPositionInstrumentedTest
             --stacktrace; status=$?; adb pull /data/local/tmp/tacmap-tour tour-screenshots || true;
             SMOKE_SKIP_BUILD=1 ../scripts/android_release_smoke.sh app/build/outputs/apk/release/app-release-unsigned.apk; smoke=$?;
             if [ "$status" -ne 0 ]; then exit "$status"; fi; exit "$smoke"

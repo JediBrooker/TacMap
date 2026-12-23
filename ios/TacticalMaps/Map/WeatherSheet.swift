@@ -15,8 +15,6 @@ struct WeatherSheet: View {
     @State private var reloadToken = 0
     private let service = WeatherService()
 
-    private var risk: UAVRisk { reading.map { UAVAssessment.risk(for: $0) } ?? .safe }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -29,7 +27,19 @@ struct WeatherSheet: View {
                     HStack { ProgressView(); Text(L10n.text("Fetching conditions…")) }
                         .foregroundStyle(.secondary)
                 } else if let r = reading {
-                    riskBanner
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        let risk = UAVAssessment.risk(for: r, now: context.date)
+                        VStack(spacing: 8) {
+                            riskBanner(risk)
+                            if let time = r.observedAt {
+                                Text(Messages.weatherModelTime(DisplayFormat.dateTime(time)))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            if risk == .insufficient {
+                                Button(L10n.text("Retry")) { reloadToken += 1 }
+                            }
+                        }
+                    }
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
                         metric(L10n.text("Wind"), value: r.windSpeedMs, unit: "m/s", icon: "wind")
                         metric(L10n.text("Gusts"), value: r.windGustsMs, unit: "m/s", icon: "wind.circle")
@@ -69,11 +79,17 @@ struct WeatherSheet: View {
         }
     }
 
-    private var riskBanner: some View {
-        let color: Color = risk == .safe ? .green : (risk == .caution ? .orange : .red)
+    private func riskBanner(_ risk: UAVRisk) -> some View {
+        let color: Color
+        let icon: String
+        switch risk {
+        case .insufficient: (color, icon) = (.gray, "questionmark.circle.fill")
+        case .safe: (color, icon) = (.green, "checkmark.seal.fill")
+        case .caution: (color, icon) = (.orange, "exclamationmark.triangle.fill")
+        case .danger: (color, icon) = (.red, "exclamationmark.octagon.fill")
+        }
         return HStack(spacing: 12) {
-            Image(systemName: risk == .danger ? "exclamationmark.octagon.fill"
-                  : (risk == .caution ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"))
+            Image(systemName: icon)
                 .font(.title2)
             Text(risk.label).font(.headline)
             Spacer()

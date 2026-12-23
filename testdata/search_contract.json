@@ -95,6 +95,34 @@
       "networkRequests": 0
     },
     {
+      "caseKey": "copied_utm_north",
+      "query": "32N 578892mE 4983548mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 45.001, "longitude": 10.001, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "copied_utm_south_even_when_northing_fits_band_S",
+      "query": "32S 500000mE 4000000mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -54.148104, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "copied_degrees",
+      "query": "45.00100° N, 10.00100° E",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 45.001, "longitude": 10.001, "toleranceDegrees": 0.000001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "localised_degrees",
+      "query": "33,85680° S; 151,21530° W",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -33.8568, "longitude": -151.2153, "toleranceDegrees": 0.000001 },
+      "networkRequests": 0
+    },
+    {
       "caseKey": "invalid_latitude",
       "query": "91, 151.2153",
       "expectedResultIds": [],
@@ -148,6 +176,20 @@
   },
   "coordinateEgress": {
     "mustStayOffline": [
+      "32N 578892mE 4983548mN",
+      "32S 500000mE 4000000mN",
+      "32N 578892m",
+      "32n 578892me 498",
+      "32 N 578892 mE 4983548 mN",
+      "61S 123mE 12000000mN",
+      "32T 578892mE wrong",
+      "45.00100° N, 10.00100° E",
+      "45.00100° N",
+      "33,85680° S; 151,21530° W",
+      "32TNQ 78892 83548",
+      "32TN",
+      "UTM 32N 578892mE 4983548mN",
+      "MGRS 32TNQ 78892 83548",
       "56HLH 34900 52288",
       "56HLH 3490 52288",
       "34900 52288",
@@ -168,6 +210,7 @@
       "151E 33S"
     ],
     "eligiblePlaceProse": [
+      "Alpha",
       "Route 1885",
       "56 North Street",
       "33 South Road",

@@ -14902,6 +14902,41 @@
         "translation": "c7ce0028718346066e4e6b5710fda03451ac21d6a147316ab053650607b8c9be",
         "status": "reviewed"
       }
+    },
+    "search_online_places": {
+      "de": {
+        "source": "6c8303aecf8258cae4b1a747e6535489679bcdfe463ab3f65f8c19ec77690828",
+        "translation": "b9426eeed7ea381be704e2f6ecaefd331e60a59b54bd3ce323a8f320278f58b7",
+        "status": "reviewed"
+      }
+    },
+    "weather_within_limits": {
+      "de": {
+        "source": "82240efc5e5789a62c72de94e94542cdc76d92de6306e740f16e3494bf6c7c4f",
+        "translation": "6f1c7ac3a29bf0c415fddf1c3aa512d3923b60d6443ccd618752033b664b83d8",
+        "status": "reviewed"
+      }
+    },
+    "weather_insufficient": {
+      "de": {
+        "source": "430530e9f690f997ddbbc7c3a74e77ef7bf030421a9b2c9c3638d670be7f74a8",
+        "translation": "3878217963693738a94a6ece130a5ffeec70ccb16b725eeb9f16e0cd9edc18fd",
+        "status": "reviewed"
+      }
+    },
+    "weather_model_time": {
+      "de": {
+        "source": "d2eb3f10a29da8d8ca6f98c2778ecf85d7d8f19410fa156a451be9e0465c919d",
+        "translation": "0c146b43abd1168614b6638b99fafd711a8ffcf9626c6f81029a67357f62357d",
+        "status": "reviewed"
+      }
+    },
+    "map_waiting_for_fix": {
+      "de": {
+        "source": "e88819d3b46189b1034072b4e67fb32c7d09233f4894d600803cb3f9355333a8",
+        "translation": "83a60e472f49491086df9042576e9fc746bad87689038739e21d77f409d0cbc7",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

@@ -66,7 +66,6 @@ struct TileMapContainer: UIViewRepresentable {
     @ObservedObject var drawingSession: DrawingSessionViewModel
     @ObservedObject var measureSession: MeasureSession
     @ObservedObject var visibility: LayerVisibility
-    @ObservedObject var locationService: LocationService
     @ObservedObject var calibration: CalibrationSession
     @ObservedObject var opsec = OpsecSettings.shared
     var graphicsLocked: Bool = false
@@ -86,10 +85,11 @@ struct TileMapContainer: UIViewRepresentable {
     var onEmptyMapLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
 
     func makeUIView(context: Context) -> TileMapView {
-        let start = locationService.lastLocation?.coordinate
-            ?? (mapVM.cameraCentre.latitude == 0 && mapVM.cameraCentre.longitude == 0
-                ? CLLocationCoordinate2D(latitude: 20, longitude: 0)
-                : mapVM.cameraCentre)
+        // Recreating the renderer must preserve the point the user was inspecting.
+        let needsInitialCentre = !mapVM.isBrowsing && mapVM.cameraCentre.latitude == 0 && mapVM.cameraCentre.longitude == 0
+        let start = needsInitialCentre
+            ? (mapVM.mapLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 20, longitude: 0))
+            : mapVM.cameraCentre
         let camera = MapCamera(center: start, zoom: 4, headingDegrees: 0, viewportSize: .zero)
         let view = TileMapView(camera: camera)
         view.onCameraChange = { [weak coordinator = context.coordinator] cam in
@@ -154,8 +154,8 @@ struct TileMapContainer: UIViewRepresentable {
             onlineLookups: opsec.onlineLookups
         )
         context.coordinator.syncUserLocation(
-            coordinate: locationService.lastLocation?.coordinate,
-            accuracy: locationService.lastLocation?.horizontalAccuracy ?? 0,
+            coordinate: mapVM.mapLocation?.coordinate,
+            accuracy: mapVM.mapLocation?.horizontalAccuracy ?? 0,
             // a dot on a made-up placement means nothing
             visible: visibility.userLocationVisible && !(calibrating && provisional))
     }

@@ -204,6 +204,7 @@
 "id.map_state_rejected" = "Georeferencing unreadable – tap to calibrate";
 "id.map_state_unavailable" = "File missing or changed – delete it and import again";
 "id.map_use_embedded_confirm" = "Remove your calibration and use the georeferencing stored in the PDF?";
+"id.map_waiting_for_fix" = "Waiting for GPS…";
 "id.menu_add_map" = "Add a map";
 "id.new_layer_save_failed" = "Could not save new layer to disk: %1$@";
 "id.night_mode_brightness" = "Night mode brightness";
@@ -316,6 +317,7 @@
 "id.rings_unit" = "Unit";
 "id.rings_unit_kilometres" = "km";
 "id.rings_unit_metres" = "m";
+"id.search_online_places" = "Search online places";
 "id.settings_display_title" = "Display";
 "id.settings_keep_screen_on" = "Keep screen on";
 "id.settings_keep_screen_on_help" = "Off by default. While TacMap is open, the screen stays on and the device does not lock automatically, for example when the map is mounted or left on a table. This uses more battery. Lock the device yourself before leaving it unattended.";
@@ -2485,4 +2487,7 @@
 "id.viewer_menu_banner_detail" = "Opening maps and seeing your position stay free. Unlock once for the tools.";
 "id.viewer_menu_banner_title" = "Free viewer";
 "id.waypoints_quarantined" = "Saved waypoints could not be read and were set aside (%1$@). Starting with no waypoints.";
+"id.weather_insufficient" = "Insufficient weather data";
+"id.weather_model_time" = "Conditions for %1$@";
 "id.weather_screen_title" = "Weather";
+"id.weather_within_limits" = "Within weather limits";

@@ -486,7 +486,18 @@ enum CoordinateInputParser {
                                messages: [.init(key: "calibration_reads_as", args: ["text": .text(canonical)])])
     }
 
-    private static func parseUTM(_ u: String, _ ctx: CoordinateParseContext, datum: GeoDatum) throws -> ParsedReference? {
+    /// Search already resolves MGRS relative to the map. Reuse just the WGS84
+    /// degree and UTM grammars here, without calibration's grid completion.
+    static func mapReadout(_ raw: String) -> CLLocationCoordinate2D? {
+        guard raw.utf16.count <= maxInputUTF16Units, let datum = GeoDatum.named("WGS84") else { return nil }
+        let u = normalise(raw).uppercased()
+        let context = CoordinateParseContext(datumID: "WGS84", isFirstPoint: true)
+        guard let parsed = try? parseUTM(u, context, datum: datum, mapReadout: true) ?? parseDecimal(u) else { return nil }
+        return CLLocationCoordinate2D(latitude: parsed.resolved.lat, longitude: parsed.resolved.lon)
+    }
+
+    private static func parseUTM(_ u: String, _ ctx: CoordinateParseContext, datum: GeoDatum,
+                                 mapReadout: Bool = false) throws -> ParsedReference? {
         var words: String?
         var m = match(utmRE, u)
         if m == nil {
@@ -505,6 +516,11 @@ enum CoordinateInputParser {
         if let words { return try utmResult(zone: zone, south: words == "SOUTH", e: e, n: n, datum: datum) }
         guard let letter = m[1]?.first, let bi = bandLetters.firstIndex(of: letter) else {
             throw CoordinateParseError.unrecognised
+        }
+        // TacMap's mE/mN readout uses a hemisphere. Band S is in the
+        // northern hemisphere and can also be plausible for the same digits.
+        if mapReadout, u.contains("ME"), u.hasSuffix("MN"), letter == "N" || letter == "S" {
+            return try utmResult(zone: zone, south: letter == "S", e: e, n: n, datum: datum)
         }
         let southBand = letter < "N"
         let lat = inverse(datum, zone: zone, south: southBand, e: Double(e), n: Double(n))?.lat ?? .nan

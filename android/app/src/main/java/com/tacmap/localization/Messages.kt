@@ -558,6 +558,8 @@ object Messages {
         L10n.message("id.map_state_unavailable", "File missing or changed – delete it and import again")
     fun mapUseEmbeddedConfirm(): String =
         L10n.message("id.map_use_embedded_confirm", "Remove your calibration and use the georeferencing stored in the PDF?")
+    fun mapWaitingForFix(): String =
+        L10n.message("id.map_waiting_for_fix", "Waiting for GPS…")
     fun menuAddMap(): String =
         L10n.message("id.menu_add_map", "Add a map")
     fun nightModeBrightness(): String =
@@ -838,6 +840,8 @@ object Messages {
         L10n.message("id.saved_imported_map_missing", "The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again.")
     fun savedImportedMapMissingMessage(): LocalizedMessage =
         LocalizedMessage("id.saved_imported_map_missing", "The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again.", listOf())
+    fun searchOnlinePlaces(): String =
+        L10n.message("id.search_online_places", "Search online places")
     fun androidKeyProtectionHelp(): String =
         L10n.message("id.settings_android_key_protection_help", "Off: waypoints, drawings and tracks are encrypted with a key the device Keystore releases to this app automatically. Copied app files contain ciphertext, but code running as this app on a compromised device may ask the Keystore to decrypt.\n\nOn: Android Keystore requires a recent device credential or strong biometric before key use. Hardware backing varies by device and TacMap does not verify it, so a fully compromised system remains outside this protection. After the app is killed, nothing can read or write mission data until you unlock, including background track recording. Removing your device lockscreen can invalidate the key and make mission data unrecoverable.")
     fun settingsBlockCaptureHelp(): String =
@@ -1998,6 +2002,12 @@ object Messages {
         L10n.message("id.weather_fetch_failed", "Couldn't fetch conditions. If online lookups are off (Settings, Privacy & OPSEC), enable them; otherwise check your connection.")
     fun weatherFetchFailedMessage(): LocalizedMessage =
         LocalizedMessage("id.weather_fetch_failed", "Couldn't fetch conditions. If online lookups are off (Settings, Privacy & OPSEC), enable them; otherwise check your connection.", listOf())
+    fun weatherInsufficient(): String =
+        L10n.message("id.weather_insufficient", "Insufficient weather data")
+    fun weatherModelTime(dateTime: String): String =
+        L10n.message("id.weather_model_time", "Conditions for %1\$s", dateTime)
+    fun weatherWithinLimits(): String =
+        L10n.message("id.weather_within_limits", "Within weather limits")
     fun dayCount(count: Int): String = L10n.quantity("day", count)
     fun dayCountMessage(count: Int): LocalizedMessage = LocalizedMessage.quantity("day", count)
     fun pointCount(count: Int): String = L10n.quantity("point", count)

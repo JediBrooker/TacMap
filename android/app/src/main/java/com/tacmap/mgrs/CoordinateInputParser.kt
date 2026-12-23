@@ -3,6 +3,7 @@ package com.tacmap.mgrs
 import com.tacmap.calibration.FiduciaryReferenceParser
 import com.tacmap.calibration.GeoCrs
 import com.tacmap.calibration.GeoDatum
+import com.tacmap.calibration.GeoDatums
 import com.tacmap.calibration.GeoEllipsoid
 import com.tacmap.calibration.Wgs84Coordinate
 import com.tacmap.calibration.fiducial.CalibrationPointKind
@@ -94,7 +95,7 @@ sealed class ParseOutcome {
  * owns the input and its errors (no falling through).
  *
  * MGRS E/N never go through lat/lon: column + row letters + the NGA band floor,
- * same as mil.nga MGRS.toUTM(). Search keeps its own parser, nothing here touches it.
+ * same as mil.nga MGRS.toUTM(). Search reuses the degree and UTM grammars only.
  */
 object CoordinateInputParser {
     const val MAX_INPUT_UTF16_UNITS = 64
@@ -368,7 +369,18 @@ object CoordinateInputParser {
         )
     }
 
-    private fun parseUtm(u: String, ctx: CoordinateParseContext): ParsedReference? {
+    /** MGRS and grid completion are handled separately by map search. */
+    fun mapReadout(raw: String): ParsedReference? {
+        if (raw.length > MAX_INPUT_UTF16_UNITS) return null
+        val u = normalise(raw).uppercase(Locale.ROOT)
+        return try {
+            parseUtm(u, CoordinateParseContext(GeoDatums.WGS84), mapReadout = true) ?: parseDecimal(u)
+        } catch (_: Fail) {
+            null
+        }
+    }
+
+    private fun parseUtm(u: String, ctx: CoordinateParseContext, mapReadout: Boolean = false): ParsedReference? {
         var words: String? = null
         val m = UTM_RE.matchEntire(u) ?: UTM_WORDS.matchEntire(u)?.also { words = it.groupValues[2] } ?: return null
         val zone = m.groupValues[1].toInt()
@@ -381,6 +393,11 @@ object CoordinateInputParser {
         words?.let { return utmOk(zone, it == "SOUTH", e, n, ctx) }
         val letter = m.groupValues[2][0]
         if (letter !in BANDS) throw Fail(CoordinateParseError.UNRECOGNISED)
+        // TacMap's mE/mN readout uses a hemisphere even when the same
+        // northing would also be plausible in the northern latitude band S.
+        if (mapReadout && "ME" in u && u.endsWith("MN") && letter in "NS") {
+            return utmOk(zone, letter == 'S', e, n, ctx)
+        }
         val southBand = letter < 'N'
         val lat = inverse(ctx.datum, zone, southBand, e.toDouble(), n.toDouble())?.latitude
         val lo = -80.0 + 8.0 * BANDS.indexOf(letter)

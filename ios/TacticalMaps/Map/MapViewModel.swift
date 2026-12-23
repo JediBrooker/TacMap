@@ -85,13 +85,21 @@ struct LibraryDependencies {
 /// Owns map camera state, browse-mode toggle, MGRS readout, compass heading,
 /// and crosshair-elevation lookups.
 ///
-/// Browse mode = user panned/zoomed away from their position. While
-/// browsing the header reads the map centre, otherwise reads user location.
+/// A pan or targeted navigation suppresses automatic first-fix centring.
+/// The header always describes the crosshair, even as the device moves.
 final class MapViewModel: ObservableObject {
 
     // MARK: - Published state
 
-    @Published var cameraCentre: CLLocationCoordinate2D = .init(latitude: 0, longitude: 0)
+    @Published var cameraCentre: CLLocationCoordinate2D = .init(latitude: 0, longitude: 0) {
+        didSet {
+            if let target = elevationTarget, !Self.isApproximatelyEqual(target, cameraCentre) {
+                elevationTarget = nil
+                centreElevationReading = nil
+            }
+        }
+    }
+    private var elevationTarget: CLLocationCoordinate2D?
     @Published var heading: CLLocationDirection = 0
     @Published var isBrowsing: Bool = false
     /// Default basemap: Esri Satellite when we have a key, else the one style
@@ -332,6 +340,7 @@ final class MapViewModel: ObservableObject {
     }
 
     deinit {
+        fixExpiry?.cancel()
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
     }
 
@@ -1387,7 +1396,7 @@ final class MapViewModel: ObservableObject {
         }
         // M1: the no read clock of a guarded pack starts once it's on screen
         (source as? OfflineTileMapSource)?.firstDraw?.start()
-        if reframe { frameCamera(for: source, userLocation: lastUserCoordinate) }
+        if reframe { frameCamera(for: source, userLocation: mapLocation?.coordinate) }
     }
 
     private static func isApproximatelyEqual(_ a: CLLocationCoordinate2D,
@@ -1408,6 +1417,7 @@ final class MapViewModel: ObservableObject {
             // Only commit if camera hasn't moved since we fired the request.
             if !Task.isCancelled, OpsecSettings.shared.onlineLookups,
                Self.isApproximatelyEqual(self.cameraCentre, coord) {
+                self.elevationTarget = coord
                 self.centreElevationReading = reading
             }
         }
@@ -1433,25 +1443,43 @@ final class MapViewModel: ObservableObject {
         MGRSFormatter.utm(from: headerCoordinate)
     }
 
-    private var headerCoordinate: CLLocationCoordinate2D {
-        if isBrowsing { return cameraCentre }
-        return lastUserCoordinate ?? cameraCentre
+    var headerCoordinate: CLLocationCoordinate2D { cameraCentre }
+
+    // Only the map expires fixes here. Recording and Unit Sync have independent
+    // sampling and freshness policies on LocationService.lastLocation.
+    static let mapFixLifetime: TimeInterval = 30
+    private var fixExpiry: Task<Void, Never>?
+    @Published private(set) var mapLocation: CLLocation?
+
+    private static func currentFix(_ location: CLLocation) -> Bool {
+        CLLocationCoordinate2DIsValid(location.coordinate) && location.horizontalAccuracy >= 0
+            && (-5..<mapFixLifetime).contains(-location.timestamp.timeIntervalSinceNow)
     }
 
-    private var lastUserCoordinate: CLLocationCoordinate2D?
+    var crosshairAltitude: Double? {
+        guard let fix = mapLocation, Self.currentFix(fix), fix.verticalAccuracy > 0, fix.altitude.isFinite,
+              fix.distance(from: CLLocation(latitude: cameraCentre.latitude, longitude: cameraCentre.longitude)) < 1
+        else { return nil }
+        return fix.altitude
+    }
 
     // MARK: - Inputs from the rest of the app
 
-    func userLocationDidUpdate(_ location: CLLocation, resetOrientation: Bool = true) {
-        lastUserCoordinate = location.coordinate
-        // calibrating: the first fix must not yank the camera off the sheet. it
-        // counts as used, else the next fix after Finish would do the yank instead
-        if !hasInitialFix && calibrationActive {
-            hasInitialFix = true
+    func userLocationDidUpdate(_ location: CLLocation?, resetOrientation: Bool = true) {
+        fixExpiry?.cancel()
+        guard let location, Self.currentFix(location) else {
+            mapLocation = nil
             return
+        }
+        mapLocation = location
+        let lifetime = max(0, Self.mapFixLifetime + location.timestamp.timeIntervalSinceNow)
+        fixExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(lifetime * 1_000_000_000))
+            if !Task.isCancelled { self?.mapLocation = nil }
         }
         if !hasInitialFix {
             hasInitialFix = true
+            guard !calibrationActive, !isBrowsing else { return }
             // Centre on user on first fix, but if a bounded PDF is active
             // and user is off it, keep the framing from import/restore
             // so the PDF doesnt get yanked away.
@@ -1471,6 +1499,7 @@ final class MapViewModel: ObservableObject {
     /// frames consistently too.
     func frameCamera(for source: MapSource, userLocation: CLLocationCoordinate2D?) {
         guard let coverage = source.coverage else { return }
+        isBrowsing = true
         if let user = userLocation, coverage.contains(user) {
             cameraRequests.send(MKCoordinateRegion(
                 center: user,
@@ -1496,8 +1525,15 @@ final class MapViewModel: ObservableObject {
         }
     }
 
+    func browse(to region: MKCoordinateRegion) {
+        isBrowsing = true
+        cameraCentre = region.center
+        cameraRequests.send(region)
+    }
+
     func centreOnUser(_ location: CLLocation?, resetOrientation: Bool = true) {
-        guard let coord = location?.coordinate ?? lastUserCoordinate else { return }
+        guard let location, Self.currentFix(location) else { return }
+        let coord = location.coordinate
         let region = MKCoordinateRegion(
             center: coord,
             latitudinalMeters: 1500,
@@ -1516,9 +1552,7 @@ final class MapViewModel: ObservableObject {
     /// No-op for unbounded online basemaps.
     func centreOnMap() {
         guard let coverage = mapSource.coverage else { return }
-        isBrowsing = true
-        cameraCentre = coverage.center
-        cameraRequests.send(coverage)
+        browse(to: coverage)
     }
 
     func resetNorth() {

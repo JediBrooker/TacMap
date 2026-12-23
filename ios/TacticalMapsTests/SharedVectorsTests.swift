@@ -542,6 +542,7 @@ final class SharedVectorsTests: XCTestCase {
                 rawQuery: query,
                 offlineOutput: offline,
                 onlineLookups: true,
+                submittedQuery: query,
                 provider: {
                     providerCalls += 1
                     return []
@@ -586,6 +587,7 @@ final class SharedVectorsTests: XCTestCase {
             rawQuery: "Alpha",
             offlineOutput: offline,
             onlineLookups: true,
+            submittedQuery: "Alpha",
             provider: {
                 providerCalls += 1
                 return [place]
@@ -600,6 +602,7 @@ final class SharedVectorsTests: XCTestCase {
             rawQuery: "Alpha",
             offlineOutput: offline,
             onlineLookups: false,
+            submittedQuery: "Alpha",
             provider: {
                 providerCalls += 1
                 return [place]
