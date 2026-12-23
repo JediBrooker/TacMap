@@ -167,7 +167,11 @@ ciphertext.</p>
 <ul>
 <li>The <strong>routing room ID</strong> (a 256-bit value derived from your join code; not
 directly reversible, but it doubles as an offline <em>verifier</em> for guessed
-codes - see <em>Your join code is the whole ballgame</em>, below).</li>
+codes - see <em>Your join code is the whole ballgame</em>, below). The updated
+apps use a constant <code>/v3/connect</code> path on the hosted relay. The Worker
+computes the same routing ID from the existing bearer token. Older v3
+clients, v2 rooms and unlisted self-hosted origins still include a room ID
+in their URL. Keep request and header logging disabled on every route.</li>
 <li>The room <strong>authorization token</strong> during each connection handshake and the hash
 retained for later room admission checks. This token is distinct from the
 mission-payload encryption key but is also derived from the join code.</li>
@@ -1164,7 +1168,9 @@ trade-off in §7 first, and on Android do not remove your lockscreen afterwards.
 <li><strong>Self-host the sync relay</strong> so no traffic transits an account you do not
 control. The relay is a single Cloudflare Worker + Durable Object
 (<code>sync/src/index.ts</code>); deploy it to your own account and configure the relay endpoint in your
-deployment/build. The distributed app has no user-editable relay URL setting. It stores/forwards encrypted mission objects, but only
+deployment/build. Follow the <a href="../sync/README.md#deploying-and-self-hosting">dual-route deployment steps</a>
+to opt in to the fixed path after upgrading the Worker. The distributed app
+has no user-editable relay URL setting. It stores/forwards encrypted mission objects, but only
 forwards live Chat frames. It still handles the clear admission, envelope,
 actor/session/key, Chat scope/selected-recipient, acknowledgement, and
 control metadata described in §4.</li>
