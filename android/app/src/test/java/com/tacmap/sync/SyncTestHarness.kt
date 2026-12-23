@@ -247,6 +247,7 @@ internal class SyncHarness(
     /** The 21.4 switch; production ships it off until doc change D1. */
     backgroundReconnect: Boolean = false,
     persistenceWorker: kotlinx.coroutines.CoroutineDispatcher? = null,
+    fixedV3Origins: Set<String> = RelayEndpointPolicy.fixedV3Origins,
 ) {
     val dispatcher = VirtualTimeDispatcher()
     val validationDispatcher = if (separateWorkers) VirtualTimeDispatcher() else dispatcher
@@ -289,7 +290,7 @@ internal class SyncHarness(
         allowsSimulatorTeleport = { false },
         backgroundReconnectEnabled = backgroundReconnect,
     )
-    val manager = SyncManager(waypointStore, drawingStore, scope, env)
+    val manager = SyncManager(waypointStore, drawingStore, scope, env, fixedV3Origins)
 
     fun runCurrent() {
         scheduler.runCurrent()

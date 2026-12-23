@@ -27,6 +27,7 @@ describe("routing and authentication", () => {
     expect(await health.text()).toBe("ok")
     expect(health.headers.get("cache-control")).toBe("no-store")
     expect(health.headers.get("x-tacmap-relay-release")).toBe(RELAY_RELEASE_ID)
+    expect(health.headers.get("x-tacmap-v3-connect")).toBe("1")
     expect((await SELF.fetch("http://test/nope")).status).toBe(404)
     expect((await SELF.fetch(roomUrl(), { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } })).status).toBe(426)
     expect((await SELF.fetch(roomUrl(), { headers: new Headers({ ...Object.fromEntries(headers()), Origin: "https://evil.example" }) })).status).toBe(403)

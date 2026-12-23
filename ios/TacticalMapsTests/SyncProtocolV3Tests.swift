@@ -2707,7 +2707,9 @@ final class SyncProtocolV3Tests: XCTestCase {
         SafeStore.keyProvider = { liveTestKey }
         SealedMigrationPolicy.resetForTests(key: liveTestKey)
         let waypointStore = WaypointStore()
-        let manager = SyncManager()
+        let manager = SyncManager(
+            fixedV3Origins: environment["TACMAP_FIXED_V3"] == "1" ? [relay] : RelayEndpointPolicy.fixedV3Origins
+        )
         manager.configure(waypointStore: waypointStore, drawingStore: DrawingStore())
         var livePresence = manager.presenceConfig
         livePresence.callsign = "iOS Interop"

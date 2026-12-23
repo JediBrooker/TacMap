@@ -934,7 +934,7 @@ final class SyncManager: ObservableObject {
     /// can flash a conflict/update notification.
     let remoteUpdateSubject = PassthroughSubject<String, Never>()
 
-    static let relayBase = "wss://tacmap-sync.christianbrooker.workers.dev"
+    static let relayBase = OpsecSettings.defaultRelay
 
     nonisolated static func validatedRelayBaseForRuntime(
         _ value: String,
@@ -960,6 +960,7 @@ final class SyncManager: ObservableObject {
     private let randomUnit: () -> Double
     private let storageRoot: URL?
     private let relayURLProvider: @MainActor () -> String
+    private let fixedV3Origins: Set<String>
     /// Runs off main (PBKDF2, 20.3), so it must not touch the main actor.
     private let roomKeyDeriver: (String) -> SyncCrypto.V3RoomKeys
     private let offMainExecutor: SyncOffMainExecutor
@@ -1252,6 +1253,7 @@ final class SyncManager: ObservableObject {
         randomUnit: @escaping () -> Double = { Double.random(in: 0...1) },
         storageRoot: URL? = nil,
         relayURLProvider: (@MainActor () -> String)? = nil,
+        fixedV3Origins: Set<String> = RelayEndpointPolicy.fixedV3Origins,
         roomKeyDeriver: ((String) -> SyncCrypto.V3RoomKeys)? = nil,
         replayPersistenceWriter: SyncReplayState.PersistenceWriter? = nil,
         journalPersistenceWriter: LocalModelRevisionJournal.PersistenceWriter? = nil,
@@ -1269,6 +1271,7 @@ final class SyncManager: ObservableObject {
         self.pathMonitor = pathMonitor ?? NWPathSyncMonitor()
         self.randomUnit = randomUnit
         self.storageRoot = storageRoot
+        self.fixedV3Origins = fixedV3Origins
         self.relayURLProvider = relayURLProvider ?? { OpsecSettings.shared.relayURL }
         self.roomKeyDeriver = roomKeyDeriver ?? { SyncCrypto.deriveRoomV3($0) }
         self.chatStore = TacMapChatStore(containerURL: storageRoot)
@@ -2482,12 +2485,18 @@ final class SyncManager: ObservableObject {
     /// Build the upgrade request, create the socket and arm the per-socket
     /// machinery. Shared by the normal connect and the 21.4 background one.
     private func openRelaySocket(base: String, roomId: String) -> SyncSocket? {
-        let path = protocolVersion == 3 ? "/v3/room/\(roomId)" : "/room/\(roomId)"
+        // The origin is frozen at join and revalidated on every connection.
+        // Never change paths in response to an error, redirect or reconnect.
+        let fixed = protocolVersion == 3 && fixedV3Origins.contains(base)
+        let path: String
+        if fixed { path = "/v3/connect" }
+        else if protocolVersion == 3 { path = "/v3/room/\(roomId)" }
+        else { path = "/room/\(roomId)" }
         guard let url = URL(string: base + path) else { return nil }
         status = .connecting
         var req = URLRequest(url: url)
         if let authToken { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
-        if protocolVersion == 3 {
+        if protocolVersion == 3 && !fixed {
             req.setValue("3", forHTTPHeaderField: "X-Protocol")
             req.setValue(roomId, forHTTPHeaderField: "X-Room-Id")
         }

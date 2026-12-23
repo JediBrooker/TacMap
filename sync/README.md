@@ -5,8 +5,10 @@ Object** that relays **end-to-end-encrypted** overlay changes between devices in
 unit. The server is **E2E-blind**: it stores and forwards opaque ciphertext and
 never holds the keys.
 
-Newly generated join codes use protocol v3 (the `3:` code prefix) and connect
-through `/v3/room/<roomId>`. The `/room/<roomId>` v2 route is kept for legacy
+Newly generated join codes use protocol v3 (the `3:` code prefix). Updated
+iOS and Android builds use `/v3/connect` on the hosted relay. Older clients
+continue to use `/v3/room/<roomId>` for the same room.
+The `/room/<roomId>` v2 route is kept for legacy
 `2:` rooms. The apps only generate `3:` codes, but a user can still enter a
 legacy `2:` code after a warning, and the relay creates a v2 room on first use of
 an unknown v2 room ID (trust-on-first-use token pin). The
@@ -15,10 +17,10 @@ v3 design and cross-platform requirements are specified in
 
 ## Architecture
 
-- **Worker** (`src/index.ts`, default export) routes `wss://…/room/<roomId>`
-  (legacy v2) and `wss://…/v3/room/<roomId>` (current v3) WebSocket upgrades to
-  protocol-separated Durable Objects. V2 uses the raw room ID; v3 uses the
-  internal name `v3:<roomId>` so a v2 object cannot preclaim v3 metadata.
+- **Worker** (`src/index.ts`, default export) routes WebSocket upgrades to
+  protocol-separated Durable Objects. V2 uses the raw room ID. Both v3 paths
+  use the same internal name `v3:<roomId>`, preserving admission pins, sequence
+  numbers, encrypted records, deletion records and session epochs.
 - **`SyncRoom`** Durable Object: one per unit room. Holds the connected sockets
   (hibernatable WebSockets) and the latest blob per object id in DO storage.
   - **Store-and-forward**: on connect a client receives a sequence-fenced,
@@ -38,6 +40,54 @@ Human-friendly room names are client-local display metadata. They are not part
 of the join code or derived room ID, are not sent in relay URLs, headers, or wire
 frames, and are not stored or synchronized by the relay. Devices sharing a join
 code may therefore use different local names for the same cryptographic room.
+
+## Connection privacy and compatibility
+
+| WebSocket path | Client sends | Room selection |
+| --- | --- | --- |
+| `/v3/connect` | Existing v3 Bearer token, no query, room header or protocol header | Worker computes the existing v3 room ID from the token |
+| `/v3/room/<roomId>` | Existing v3 upgrade and admission credentials | Worker verifies the path against the same token binding |
+| `/room/<roomId>` | Existing v2 upgrade and admission credentials | Legacy v2 namespace and first-use pinning |
+
+Both v3 routes check the binding before room lookup. The Worker sends the
+Durable Object a fresh request at a constant internal URL with upgrade and
+admission headers, the authoritative room and protocol, and the connection
+address only when the creation limiter is configured. The room verifies the
+binding again. The connection and creation limits keep their existing IP
+buckets across routes. Creation is charged only when the room needs a pin.
+
+The fixed path reduces accidental exposure in URL logs. The relay still
+receives the admission token and sees the room, IP, timing, membership and
+direct-message routing metadata at runtime. Keep Worker observability,
+invocation logs and Logpush off. Check account exports, live tails, reverse
+proxies and client diagnostics separately. Never record authorization headers,
+requests, room URLs, raw frames or per-device identifiers. Application
+diagnostics emit fixed event categories. Do not enable production request
+logging to measure rollout. The local soak reports aggregate joins, snapshot
+completion, reconnect latency and HTTP responses using synthetic clients.
+
+### Deploying and self-hosting
+
+1. Release the Worker with both v3 paths before enabling the new route in
+   a client build. Check the release ID and `X-TacMap-V3-Connect: 1` on
+   `GET /health`. No change to the Durable Object namespace, migrations,
+   join codes, signed frames, stored keys or session counters is required.
+2. For a self-hosted build, configure the canonical WSS origin in
+   `OpsecSettings.defaultRelay` (iOS) or `OpsecSettings.DEFAULT_RELAY`
+   (Android). Add that exact origin to `RelayEndpointPolicy.fixedV3Origins`
+   in both apps only after confirming support. Use no path, trailing slash
+   or default port. Existing unlisted origins keep the compatible v3 path.
+   The origin-only preference format stays unchanged.
+3. Join a synthetic room from both client versions. Check offline catch-up,
+   deletes, room and direct chat, background presence and restart recovery.
+   The opt-in native interop tests accept `TACMAP_FIXED_V3=1` as an iOS test
+   environment variable or Android instrumentation argument for a test relay.
+4. Keep both server routes active while shipping or reverting client builds.
+   If rollout pauses, retain the dual-route Worker. A server rollback to a
+   build without the fixed path would disconnect updated clients. Moving back
+   to an identifying URL requires an explicit build configuration change.
+   Timeouts, redirects, rate limits and authentication errors never cause
+   automatic path or protocol fallback.
 
 ## Legacy v2 wire protocol (JSON over WebSocket)
 
@@ -411,9 +461,9 @@ chat and chat keys are never stored.
 
 ## Deployed instance
 
-Live relay: **`wss://tacmap-sync.christianbrooker.workers.dev/room/<roomId>`**
-for legacy v2 and
-**`wss://tacmap-sync.christianbrooker.workers.dev/v3/room/<roomId>`** for v3.
+The hosted v3 upgrade URL is
+**`wss://tacmap-sync.christianbrooker.workers.dev/v3/connect`**.
+The two compatibility paths above remain available on the same origin.
 The health endpoint returns `ok` with a no-store
 `X-TacMap-Relay-Release` header. A release is not deployment-verified until
 that header matches `RELAY_RELEASE_ID` in `src/release.ts`; an `ok` body alone is
@@ -441,10 +491,9 @@ npm ci
 npm test          # required Workers/Vitest protocol suite
 npm run check     # wrangler deploy --dry-run — validate config + bundle (no deploy)
 npm run fixtures:check   # regenerate testdata/sync_protocol_v3.json vectors and diff
-npm run soak -- --spawn --clients 8 --seconds 90 --restart-at 30,60
-                  # real-crypto v3 soak against a local wrangler dev on :8799,
-                  # reports close causes and nack-triggered reconnects
-npm run dev       # local: ws://127.0.0.1:8787/room/<roomId>
+npm run soak -- --spawn --route mixed --clients 8 --seconds 90 --restart-at 30,60
+                  # --route fixed (default), legacy or mixed. Use synthetic data only.
+npm run dev       # local: ws://127.0.0.1:8787/v3/connect
 npm run deploy    # deploy to the configured Cloudflare account
 ```
 

@@ -82,8 +82,40 @@ class SyncManagerScenarioTest {
         assertEquals(SyncManager.Status.CONNECTING, h.manager.status.value)
         h.completeHandshake()
         assertEquals(SyncManager.Status.CONNECTED, h.manager.status.value)
-        assertTrue(h.socket.url.contains("/v3/room/"))
-        assertEquals("3", h.socket.headers["X-Protocol"])
+        assertEquals(SyncManager.RELAY_BASE + "/v3/connect", h.socket.url)
+        assertEquals(setOf("Authorization"), h.socket.headers.keys)
+        assertTrue(h.socket.headers["Authorization"] == "Bearer ${h.keys().authToken}")
+    }
+
+    @Test
+    fun unlistedOriginKeepsTheOriginalV3UrlAndHeaders() {
+        val old = SyncHarness(fixedV3Origins = setOf(SyncManager.RELAY_BASE + ":8443"))
+        try {
+            old.join()
+            assertEquals(SyncManager.RELAY_BASE + "/v3/room/" + old.keys().roomId, old.socket.url)
+            assertEquals("3", old.socket.headers["X-Protocol"])
+            assertEquals(old.keys().roomId, old.socket.headers["X-Room-Id"])
+        } finally {
+            old.close()
+        }
+    }
+
+    @Test
+    fun hostedV2KeepsItsOriginalRouteAndToken() {
+        val keys = SyncHarness.cachedV2(SyncHarness.CODE_V2.removePrefix("2:"))
+        v2Connected()
+        assertEquals(SyncManager.RELAY_BASE + "/room/" + keys.roomId, h.socket.url)
+        assertEquals(setOf("Authorization"), h.socket.headers.keys)
+        assertTrue(h.socket.headers["Authorization"] == "Bearer " + keys.authToken)
+    }
+
+    @Test
+    fun hostedV3NeverFallsBackToARoomUrlAfterUpgradeFailure() {
+        h.join()
+        h.socket.fail("HTTP 429")
+        val retry = awaitNewSocket()
+        assertEquals(SyncManager.RELAY_BASE + "/v3/connect", retry.url)
+        assertEquals(setOf("Authorization"), retry.headers.keys)
     }
 
     // ---- S6-03 / S3-15: stale is an LWW loss, not a security event ---------

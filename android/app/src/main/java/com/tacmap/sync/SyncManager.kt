@@ -158,6 +158,7 @@ class SyncManager internal constructor(
     drawingStore: DrawingStore,
     parentScope: CoroutineScope,
     private val env: SyncEnvironment,
+    private val fixedV3Origins: Set<String> = RelayEndpointPolicy.fixedV3Origins,
 ) {
     constructor(
         waypointStore: WaypointStore,
@@ -2232,11 +2233,17 @@ class SyncManager internal constructor(
 
     /** Creates the socket for [connectionGeneration] and arms the handshake watchdogs. */
     private fun openSocket(base: String, roomId: String, connectionGeneration: Long, startedAt: Long) {
-        val path = if (protocolVersion == 3) "v3/room/" else "room/"
-        val url = "$base/$path$roomId"
+        // The validated origin stays fixed across all foreground/background
+        // reconnects. An upgrade failure must never disclose the room ID.
+        val fixed = protocolVersion == 3 && base in fixedV3Origins
+        val url = when {
+            fixed -> "$base/v3/connect"
+            protocolVersion == 3 -> "$base/v3/room/$roomId"
+            else -> "$base/room/$roomId"
+        }
         val headers = buildMap {
             authToken?.let { put("Authorization", "Bearer $it") }
-            if (protocolVersion == 3) {
+            if (protocolVersion == 3 && !fixed) {
                 put("X-Protocol", "3")
                 put("X-Room-Id", roomId)
             }
@@ -3270,7 +3277,7 @@ class SyncManager internal constructor(
 
     companion object {
         /** Default E2E-blind relay base URL (path added per-protocol-version). */
-        const val RELAY_BASE = "wss://tacmap-sync.christianbrooker.workers.dev"
+        const val RELAY_BASE = OpsecSettings.DEFAULT_RELAY
         internal fun validatedRelayBaseForRuntime(
             value: String,
             allowInsecureLoopback: Boolean = com.tacmap.BuildConfig.DEBUG,

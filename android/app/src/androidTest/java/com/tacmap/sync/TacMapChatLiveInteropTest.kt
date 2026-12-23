@@ -94,7 +94,10 @@ class TacMapChatLiveInteropTest {
                 waypointStore = waypoints,
                 drawingStore = drawings,
                 parentScope = parentScope,
-                context = sandbox,
+                env = SyncEnvironment.android(sandbox),
+                fixedV3Origins = if (arguments.getString("TACMAP_FIXED_V3") == "1") {
+                    setOf(relay)
+                } else RelayEndpointPolicy.fixedV3Origins,
             )
             manager = syncManager
             assertTrue(

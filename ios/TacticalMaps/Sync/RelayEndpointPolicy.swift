@@ -26,6 +26,11 @@ enum RelayEndpointPolicy {
         #endif
     }
 
+    // Exact canonical origins whose operators have enabled /v3/connect.
+    // Independent of the default relay so changing a self-hosted build's
+    // endpoint never opts an older server into an unsupported path.
+    static let fixedV3Origins: Set<String> = ["wss://tacmap-sync.christianbrooker.workers.dev"]
+
     private static let acceptedPaths: Set<String> = [
         "", "/", "/room", "/room/", "/v3/room", "/v3/room/"
     ]

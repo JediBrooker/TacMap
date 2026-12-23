@@ -342,6 +342,7 @@ final class SyncManagerHarness {
          offMainExecutor: SyncOffMainExecutor? = nil,
          persistenceExecutor: SyncOffMainExecutor? = nil,
          replayWriter: SyncReplayState.PersistenceWriter? = nil,
+         relay: String = "ws://127.0.0.1:9",
          realKeyDerivation: Bool = false,
          backgroundReconnectEnabled: Bool = false,
          locationService: LocationService? = nil) throws {
@@ -391,7 +392,7 @@ final class SyncManagerHarness {
             pathMonitor: pathRef,
             randomUnit: { randomBox() },
             storageRoot: directory,
-            relayURLProvider: { "ws://127.0.0.1:9" },
+            relayURLProvider: { relay },
             roomKeyDeriver: realKeyDerivation ? nil : { SyncManagerHarness.roomKeys($0) },
             replayPersistenceWriter: { data, url, label in
                 counter.replayWrites += 1

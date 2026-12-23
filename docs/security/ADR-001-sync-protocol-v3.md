@@ -34,12 +34,15 @@ All values derived from a single join code. The join code for v3 rooms is prefix
 master      = PBKDF2-HMAC-SHA256(joinCode, "tacmap-sync-salt-v3", 210_000, 32)
 authToken   = HMAC-SHA256(master, "tacmap-auth-v3")              # 32 bytes
 roomIdRaw   = SHA-256("tacmap-room-id-v3\0" || authToken)        # 32 bytes
-roomId      = base64url-no-pad(roomIdRaw)                        # 43 chars, URL path
+roomId      = base64url-no-pad(roomIdRaw)                        # 43 chars, internal routing ID
 roomKey     = HMAC-SHA256(master, "tacmap-roomkey-v3")            # 32 bytes, AES-256-GCM
 metadataKey = HMAC-SHA256(master, "tacmap-metadata-v3")           # 32 bytes, wire obj IDs
 ```
 
-The relay receives `base64url-no-pad(authToken)` in the `Authorization: Bearer` header. On TOFU pin, the relay verifies:
+The relay receives `base64url-no-pad(authToken)` as a Bearer credential.
+On `/v3/connect` the Worker computes the room ID from this value, without a
+client-supplied room ID. The old v3 path must match the computed value.
+The Durable Object independently checks the binding on each admission.
 
 ```
 SHA-256("tacmap-room-id-v3\0" || decode(bearerToken)) == roomIdRaw
@@ -522,7 +525,7 @@ The relay verifies only the public signed hello proof. It cannot verify encrypte
 Storage key: `meta:protocol` -> `2 | 3`
 
 - V2 Durable Object name: the raw room ID. V3 Durable Object name:
-  `"v3:" + roomId`. URL paths remain `/room/<roomId>` and `/v3/room/<roomId>`.
+  `"v3:" + roomId`. Both `/v3/connect` and `/v3/room/<roomId>` select this same v3 object.
   The namespace prefix prevents a v2 room from preclaiming the same visible v3
   room ID and token/protocol metadata.
 - Set on first connection inside that protocol-scoped object.
@@ -531,7 +534,7 @@ Storage key: `meta:protocol` -> `2 | 3`
 
 ### 13. Migration
 
-- v3 rooms use URL path `/v3/room/<roomId>`.
+- Updated clients use `/v3/connect` on configured supporting origins. Older clients and unlisted self-hosted relays keep `/v3/room/<roomId>`. Never switch to the identifying path on an upgrade error.
 - v2 rooms remain on `/room/<roomId>`.
 - Join codes are explicitly versioned: `3:ABCDEFGHJKMNPQRS` for v3 and
   `2:ABCDEFGHJKMNPQRS` for intentional legacy v2. The prefix is stripped before

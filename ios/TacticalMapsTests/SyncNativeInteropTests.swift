@@ -25,7 +25,10 @@ final class SyncNativeInteropTests: XCTestCase {
         let drawings = DrawingStore(storageURL: directory.appendingPathComponent("drawings.json"))
         let location = LocationService()
         let observer = NativeInteropSocketObserver(code: code)
-        let manager = SyncManager(defaults: defaults, socketFactory: observer, storageRoot: directory, relayURLProvider: { relay })
+        let manager = SyncManager(
+            defaults: defaults, socketFactory: observer, storageRoot: directory, relayURLProvider: { relay },
+            fixedV3Origins: env["TACMAP_FIXED_V3"] == "1" ? [relay] : RelayEndpointPolicy.fixedV3Origins
+        )
         manager.configure(waypointStore: waypoints, drawingStore: drawings, locationService: location)
         let full = env["TACMAP_SYNC_FULL_INTEROP"] == "true"
         if full {
