@@ -15287,6 +15287,34 @@
         "translation": "8e1f1ce9967eda3431468f51003958b21626f6e42aed5bfbf4ee332ecb5c8386",
         "status": "reviewed"
       }
+    },
+    "track_partial_recovered": {
+      "de": {
+        "source": "286236f414ed11b6a6a4a74ce85e20ae5585a93a6551784eb8daa5c74027967e",
+        "translation": "77d966f4da7d466385a0038725eddac5149786537507b27aa5b9666ce5ad5470",
+        "status": "reviewed"
+      }
+    },
+    "track_unreadable": {
+      "de": {
+        "source": "01c752566a0e4f2cc6d7b968854c875a139f8488231405693ca7b044a3f6b6d7",
+        "translation": "d06293a0226d3ca20d26136399ab6d732f3f657be4eecea262f1b6dacba3e3aa",
+        "status": "reviewed"
+      }
+    },
+    "track_summary_pending": {
+      "de": {
+        "source": "53a2dc60c2e54c37b4561fb3a45f588c269ce6cf55ebedf04d68ec0a13fadd73",
+        "translation": "592b0c8d0297a1382a08348067a97164ada0ba8ffbd5f66536e9948a345a5147",
+        "status": "reviewed"
+      }
+    },
+    "track_unreadable_row": {
+      "de": {
+        "source": "c8c853b08b3ea810fec36a83fb4343c9940fe76fcdf37f715117fffe945d77a3",
+        "translation": "f18f939215848fac56cd8d5c079e1dd4c26f8d7584f265120957153d263803e6",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

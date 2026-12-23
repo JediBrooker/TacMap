@@ -456,8 +456,12 @@
 "id.tour_welcome_body" = "Diese kurze Tour zeigt dir, wo alles ist. Das Fadenkreuz in der Mitte markiert deinen Arbeitspunkt: Ziehe die Karte, um es zu verschieben, und zoome mit zwei Fingern.";
 "id.tour_welcome_title" = "Willkommen bei TacMap";
 "id.track_discard_warning" = "Der gespeicherte Track wird dauerhaft gelöscht, einschließlich aller Punkte, die nicht wiederhergestellt werden konnten.";
+"id.track_partial_recovered" = "Ein Teil dieses Tracks konnte nicht gelesen werden. Der lesbare Teil bleibt erhalten: Exportiere ihn und verwirf den Track dann, um wieder aufzuzeichnen.";
 "id.track_removal_failed" = "Der gespeicherte Track konnte nicht gelöscht werden. %1$@";
 "id.track_removal_title" = "Gespeicherten Track dauerhaft löschen?";
+"id.track_summary_pending" = "Der Track ist gespeichert, aber seine Zusammenfassung konnte nicht geschrieben werden. Gib Speicherplatz frei; TacMap versucht es beim Start der nächsten Aufzeichnung erneut.";
+"id.track_unreadable" = "Der gespeicherte Track konnte nicht gelesen werden. Versuche es erneut oder verwirf ihn, um wieder aufzuzeichnen.";
+"id.track_unreadable_row" = "Nicht lesbarer Track";
 "id.trial_expired_details" = "Dein kostenloser Testzeitraum von %1$@ Tagen ist abgelaufen. Karten öffnen und deine Position sehen bleibt dauerhaft kostenlos; schalte die Werkzeuge einmalig frei.";
 "id.trial_remaining_details" = "Du nutzt den kostenlosen Test (noch %1$@). Jetzt für dauerhaften Zugriff freischalten.";
 "id.ui_1234_or_56hlh_1234_5678_aaf70c33" = "1234 oder 56HLH 1234 5678";

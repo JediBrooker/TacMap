@@ -1497,6 +1497,12 @@ enum Messages {
     static func trackDiscardWarning() -> String {
         L10n.message("id.track_discard_warning", fallback: "This permanently deletes the saved track, including any points that could not be recovered.")
     }
+    static func trackPartialRecovered() -> String {
+        L10n.message("id.track_partial_recovered", fallback: "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.")
+    }
+    static func trackPartialRecoveredMessage() -> LocalizedMessage {
+        LocalizedMessage(id: "id.track_partial_recovered", fallback: "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.", arguments: [])
+    }
     static func trackRemovalFailed(_ detail: String) -> String {
         L10n.message("id.track_removal_failed", fallback: "Could not delete the saved track. %1$@", detail)
     }
@@ -1505,6 +1511,21 @@ enum Messages {
     }
     static func trackRemovalTitle() -> String {
         L10n.message("id.track_removal_title", fallback: "Permanently delete the saved track?")
+    }
+    static func trackSummaryPending() -> String {
+        L10n.message("id.track_summary_pending", fallback: "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.")
+    }
+    static func trackSummaryPendingMessage() -> LocalizedMessage {
+        LocalizedMessage(id: "id.track_summary_pending", fallback: "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.", arguments: [])
+    }
+    static func trackUnreadable() -> String {
+        L10n.message("id.track_unreadable", fallback: "The saved track could not be read. Try again, or discard it to record again.")
+    }
+    static func trackUnreadableMessage() -> LocalizedMessage {
+        LocalizedMessage(id: "id.track_unreadable", fallback: "The saved track could not be read. Try again, or discard it to record again.", arguments: [])
+    }
+    static func trackUnreadableRow() -> String {
+        L10n.message("id.track_unreadable_row", fallback: "Unreadable track")
     }
     static func trialExpiredDetails(_ value: String) -> String {
         L10n.message("id.trial_expired_details", fallback: "Your %1$@-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools.", value)

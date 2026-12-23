@@ -456,8 +456,12 @@
 "id.tour_welcome_body" = "This quick tour shows where everything is. The crosshair in the middle marks your working point: drag the map to move it and pinch to zoom.";
 "id.tour_welcome_title" = "Welcome to TacMap";
 "id.track_discard_warning" = "This permanently deletes the saved track, including any points that could not be recovered.";
+"id.track_partial_recovered" = "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.";
 "id.track_removal_failed" = "Could not delete the saved track. %1$@";
 "id.track_removal_title" = "Permanently delete the saved track?";
+"id.track_summary_pending" = "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.";
+"id.track_unreadable" = "The saved track could not be read. Try again, or discard it to record again.";
+"id.track_unreadable_row" = "Unreadable track";
 "id.trial_expired_details" = "Your %1$@-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools.";
 "id.trial_remaining_details" = "You're on the free trial (%1$@ left). Unlock now for permanent access.";
 "id.ui_1234_or_56hlh_1234_5678_aaf70c33" = "1234 or 56HLH 1234 5678";

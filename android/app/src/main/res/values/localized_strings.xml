@@ -543,6 +543,11 @@
     <string name="tour_replay_help">"A short guided tour of the map and its buttons."</string>
     <string name="tour_welcome_body">"This quick tour shows where everything is. The crosshair in the middle marks your working point: drag the map to move it and pinch to zoom."</string>
     <string name="tour_welcome_title">"Welcome to TacMap"</string>
+    <string name="track_discard_warning">"This permanently deletes the saved track, including any points that could not be recovered."</string>
+    <string name="track_partial_recovered">"Part of this track could not be read. The readable part is kept: export it, then discard the track to record again."</string>
+    <string name="track_summary_pending">"The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording."</string>
+    <string name="track_unreadable">"The saved track could not be read. Try again, or discard it to record again."</string>
+    <string name="track_unreadable_row">"Unreadable track"</string>
     <string name="trial_expired_details">"Your %1$s-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools."</string>
     <string name="trial_remaining_details">"You\'re on the free trial (%1$s left). Unlock now for permanent access."</string>
     <string name="ui_1_2_3_pts_ab8f6c81">"%1$s • %2$s • %3$s pts"</string>

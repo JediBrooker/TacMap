@@ -1200,6 +1200,22 @@ object Messages {
         L10n.message("id.tour_welcome_body", "This quick tour shows where everything is. The crosshair in the middle marks your working point: drag the map to move it and pinch to zoom.")
     fun tourWelcomeTitle(): String =
         L10n.message("id.tour_welcome_title", "Welcome to TacMap")
+    fun trackDiscardWarning(): String =
+        L10n.message("id.track_discard_warning", "This permanently deletes the saved track, including any points that could not be recovered.")
+    fun trackPartialRecovered(): String =
+        L10n.message("id.track_partial_recovered", "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.")
+    fun trackPartialRecoveredMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_partial_recovered", "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.", listOf())
+    fun trackSummaryPending(): String =
+        L10n.message("id.track_summary_pending", "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.")
+    fun trackSummaryPendingMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_summary_pending", "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.", listOf())
+    fun trackUnreadable(): String =
+        L10n.message("id.track_unreadable", "The saved track could not be read. Try again, or discard it to record again.")
+    fun trackUnreadableMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_unreadable", "The saved track could not be read. Try again, or discard it to record again.", listOf())
+    fun trackUnreadableRow(): String =
+        L10n.message("id.track_unreadable_row", "Unreadable track")
     fun trialExpiredDetails(value: String): String =
         L10n.message("id.trial_expired_details", "Your %1\$s-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools.", value)
     fun trialExpiredDetailsMessage(value: String): LocalizedMessage =

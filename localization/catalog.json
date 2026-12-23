@@ -20902,7 +20902,8 @@
     "en": "This permanently deletes the saved track, including any points that could not be recovered.",
     "de": "Der gespeicherte Track wird dauerhaft gelöscht, einschließlich aller Punkte, die nicht wiederhergestellt werden konnten.",
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ],
     "context": "Second confirmation before deleting the local track log.",
     "legacy": false,
@@ -21411,5 +21412,55 @@
     "accessor": "fieldDropPin",
     "legacy": false,
     "context": "VoiceOver action for the map header coordinate."
+  },
+  "track_partial_recovered": {
+    "en": "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.",
+    "de": "Ein Teil dieses Tracks konnte nicht gelesen werden. Der lesbare Teil bleibt erhalten: Exportiere ihn und verwirf den Track dann, um wieder aufzuzeichnen.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackPartialRecovered",
+    "legacy": false,
+    "context": "Saved track library and recording status. Shown when some fixes of the current track log failed to open; the rest stays on the map and can be exported.",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_unreadable": {
+    "en": "The saved track could not be read. Try again, or discard it to record again.",
+    "de": "Der gespeicherte Track konnte nicht gelesen werden. Versuche es erneut oder verwirf ihn, um wieder aufzuzeichnen.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackUnreadable",
+    "legacy": false,
+    "context": "Saved track library and recording status. Shown when nothing in the current track log could be opened.",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_summary_pending": {
+    "en": "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.",
+    "de": "Der Track ist gespeichert, aber seine Zusammenfassung konnte nicht geschrieben werden. Gib Speicherplatz frei; TacMap versucht es beim Start der nächsten Aufzeichnung erneut.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackSummaryPending",
+    "legacy": false,
+    "context": "Saved track library and recording status. Every fix is on disk, only the small summary file failed to write (usually full storage).",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_unreadable_row": {
+    "en": "Unreadable track",
+    "de": "Nicht lesbarer Track",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackUnreadableRow",
+    "legacy": false,
+    "context": "Saved track library and recording status. Row title for an archived track file that cannot be opened; the row offers a confirmed delete."
   }
 }
