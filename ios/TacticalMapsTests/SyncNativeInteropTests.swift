@@ -168,6 +168,14 @@ final class SyncNativeInteropTests: XCTestCase {
                         waypoints.waypoints.contains { $0.name == "LIFE_ANDROID_WP:\(run):resumed" }
                     }
                     try await barrier("RESUMED")
+                    // Compare authenticated actors from the preserved chat and the
+                    // fresh session. A different writer can still edit a waypoint.
+                    let history = manager.chatStore.messages
+                    for side in ["IOS", "ANDROID"] {
+                        let before = try XCTUnwrap(history.first { $0.body == "LIFE_\(side)_SEEDED:\(run)" })
+                        let after = try XCTUnwrap(history.first { $0.body == "LIFE_\(side)_RESUMED:\(run)" })
+                        XCTAssertTrue(before.senderActorId == after.senderActorId, "Actor changed across restart")
+                    }
                     let previousSession = try XCTUnwrap(manager.chatRecipients[target.actorId]?.sessionDomain)
                     print("LIFECYCLE_IOS_RELAY_RESTART_READY \(run)")
                     fflush(stdout)

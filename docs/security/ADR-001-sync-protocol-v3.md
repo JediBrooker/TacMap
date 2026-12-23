@@ -14,7 +14,7 @@ v2 weaknesses this ADR closes:
 
 | Problem | v2 behavior | v3 fix |
 |---|---|---|
-| Actor identifier reuse across rooms | UUID reused across rooms | ActorId is room-scoped, but the advertised per-device public key still permits cross-room device correlation |
+| Actor identifier reuse across rooms | UUID reused across rooms | New v3 memberships use independent keys. Previous memberships can still reuse a public key. |
 | Object correlation across rotated rooms | Local UUID visible to relay | Wire object ID = HMAC(metadataKey, localUUID) |
 | Impersonation via replay | In-memory TOFU cleared on leave | Durable per-room actor pins |
 | Replay after local deletion | Versions cleared on disconnect | Durable per-object stamp + tombstone state |
@@ -60,11 +60,38 @@ actorId = base64url-no-pad(
 
 Properties:
 - Self-certifying: anyone with roomIdRaw + pubkey can recompute the actorId.
-- Room-scoped: same device key in different rooms produces different actorIds.
-  The public key itself is advertised unchanged, so this does not provide
-  cross-room device unlinkability to a relay or observer of those envelopes.
+- Changing the room or signing key changes the actor ID. A repeated public key
+  remains visible even when actor IDs differ.
 - 43-character base64url string (256-bit hash).
-- The relay recomputes this value for every v3 actor announcement from the room path and raw public key. It durably pins `actorId -> pubkey` only after a valid signed `hello` proof. A socket cannot send v3 mutations or presence until that proof succeeds.
+- The relay recomputes this value for every v3 actor announcement from the resolved room ID and raw public key. It durably pins `actorId -> pubkey` only after a valid signed `hello` proof. A socket cannot send v3 mutations or presence until that proof succeeds.
+
+#### Local signing key selection on iOS and Android
+
+Each device generates a random Ed25519 seed for a v3 room it has never
+used. The join code and other members' keys play no part in seed generation.
+The installation's original key stays available to v2 and existing v3 rooms.
+
+The serial replay loader resolves legacy filenames first. Replay history,
+chat history or a saved room name count as prior use. If signed session
+history survives without a key record, migration requires a matching device
+pin. Missing replay with evidence of a prior write, unreadable keys and
+inconsistent records stop the join before the socket opens.
+
+On iOS a new installation also writes the encrypted device seed atomically
+to `sync_replay/device-seed-v1`. Existing installations copy the verified
+encrypted preference there. The app restores a missing copy from the other
+one and refuses conflicting copies. Android uses a checked preference commit.
+
+The client atomically saves a sealed `.signing-v1` record beside the opaque
+replay file. The authenticated label binds the room ID and original device
+public key. The payload is byte 0 for the device key or byte 1 plus a fresh
+32-byte seed. The protected storage ledger records that a choice was made.
+Leave and reconnect retain both files. Earlier apps can rewrite replay
+without discarding the room key. A rollback build must keep this reader to
+continue signing as the same member in new rooms.
+
+Room admission, wire frames, actor derivation, counters, encryption keys
+and relay storage are unchanged. Other devices can upgrade independently.
 
 ### 3. Wire object IDs
 

@@ -169,6 +169,13 @@ class TacMapChatLiveInteropTest {
                         waypoints.committedWaypoints.value.any { it.name == "LIFE_IOS_WP:$runId:resumed" }
                     }
                     barrier("RESUMED")
+                    // A successful edit alone does not prove actor continuity.
+                    val history = syncManager.chatMessages.value
+                    for (side in listOf("IOS", "ANDROID")) {
+                        val before = history.single { it.body == "LIFE_${side}_SEEDED:$runId" }
+                        val after = history.single { it.body == "LIFE_${side}_RESUMED:$runId" }
+                        assertTrue("Actor changed across restart", before.senderActorId == after.senderActorId)
+                    }
                     val oldSession = syncManager.chatRecipients.value.getValue(iosTarget.actorId).sessionDomain
                     println("LIFECYCLE_ANDROID_RELAY_RESTART_READY $runId")
                     waitUntil(syncManager, "new iOS session after actual relay restart", timeoutMs = 150_000) {

@@ -238,6 +238,10 @@ final class SyncHostileRecordTests: XCTestCase {
             _ = try harness.drawingStore.addDurably(shape)
         }
         if let pin = hostile.pinPeerTo {
+            // An installed client with replay history also has its original device key.
+            let sealed = try SealedEnvelope.sealFile(
+                key: SyncManagerHarness.testKey, plaintext: SyncSigning.generateSeed(), label: "sync/deviceSeed")
+            harness.defaults.set(sealed, forKey: "sync.deviceSeed")
             let seeded = SyncReplayState(roomId: harness.keys.roomId, containerURL: harness.directory)
             XCTAssertTrue(seeded.load())
             XCTAssertTrue(seeded.registerActor(harness.peerActor, pubkey: pin))

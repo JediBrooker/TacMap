@@ -368,6 +368,20 @@ enum SyncLocalStore {
         return "v1_\(Data(digest).base64URLEncodedStringNoPad()).json"
     }
 
+    static func deviceSeedFile(in root: URL) throws -> URL {
+        let directory = root.appendingPathComponent("sync_replay", isDirectory: true)
+        try requireSafeStoreDirectory(directory, create: true, fileManager: .default)
+        let url = directory.appendingPathComponent("device-seed-v1")
+        try rejectSymbolicLink(url, fileManager: .default)
+        return url
+    }
+
+    static func signingFile(for replay: URL) throws -> URL {
+        let url = replay.appendingPathExtension("signing-v1")
+        try rejectSymbolicLink(url, fileManager: .default)
+        return url
+    }
+
     /// Resolve the current opaque path and atomically adopt the former
     /// `<roomId>.json` file when it is a safe single legacy path component.
     /// A pre-existing current file always wins; a distinct legacy file is moved

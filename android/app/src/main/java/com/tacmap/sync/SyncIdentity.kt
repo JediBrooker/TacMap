@@ -292,6 +292,16 @@ internal object SyncLocalStore {
         return migrated
     }
 
+    fun signingFile(replay: File): File {
+        val record = File(replay.parentFile, replay.name + ".signing-v1")
+        rejectSymbolicLink(record)
+        rejectSymbolicLink(File(record.parentFile, record.name + ".tmp"))
+        val marker = sealedOnlyMarker(record)
+        rejectSymbolicLink(marker)
+        rejectSymbolicLink(File(marker.parentFile, marker.name + ".tmp"))
+        return record
+    }
+
     @Synchronized
     fun resolveFile(
         directory: File,

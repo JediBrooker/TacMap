@@ -110,8 +110,9 @@ ciphertext.
   acknowledgements, and delete/control message types around encrypted payloads.
 - Public actor keys, actor/session identifiers, signatures, and the signed
   session announcements used by clients to display relay-reported membership.
-  The same persistent device signing public key is advertised across rooms;
-  room-scoped actor IDs do not prevent cross-room device correlation.
+  Updated clients choose a separate Ed25519 key for each new v3 membership
+  on that device. Older clients and previous memberships can still advertise
+  the same public key across rooms. IP addresses and timing remain visible.
 - TacMap Chat's clear sender/session/key ID and whether a frame is **Entire
   room** or **Selected unit**. For a selected-unit frame it also sees the exact
   recipient actor/session/key ID. It sees ephemeral X25519 public keys and
@@ -411,8 +412,8 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
 - **A coerced relay can suppress or roll back, not just observe.** AEAD stops the
   relay forging a blob, replaying it under a different id, or moving it between
   rooms (§4), and **every mutation is now signed** on top: presence carries a
-  per-device signature over a session-bound monotonic counter, and object writes/deletes carry
-  a per-device signature bound to the object id + version (a delete is a *sealed,
+  signature over a session-bound monotonic counter, and object writes/deletes carry
+  a signature bound to the object id + version (a delete is a *sealed,
   signed proof*, so a relay with no room key can't forge one at all). So a relay
   can't forge a deletion or replay an older object version to a client that
   already tracks that object. A persisted accepted-hello epoch only rejects
@@ -1000,8 +1001,8 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   detaches mission stores, lets the queued clean point seal and then clears the
   general key cache. Without the eligible presence bridge, the socket closes
   without a signed leave; with it, only presence continues. The joined room is kept,
-  v2 or v3, with or without location sharing: the derived room keys, the device signing seed and the replay-state
-  object stay **in memory only**, and the app reconnects by itself once the
+  with or without location sharing. The app retains the derived room keys, the
+  active signing seed and the replay state in memory. It reconnects once the
   key is unlocked and fresh stores are attached. On iOS a transient
   `.inactive` scene phase (Control Center, a notification banner) keeps the
   socket, chat key and inbound processing when the key stays unlocked
@@ -1024,18 +1025,22 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   mission frames are adopted. The background
   presence bridge has no recorder-key access and does not decrypt/adopt mission
   frames; its bounded structural snapshot drain is scratch only.
-- **Peer device keys are authenticated; human identity remains out-of-band.** Each
-  device holds a per-device Ed25519 key and signs every **presence** update *and*
-  every **object write/delete**, chat-key advert, and chat frame; the first time you see a client id you pin its
-  public key (trust-on-first-use), and every later message from that id - presence
-  or object - must carry a valid signature under the pinned key. So one room member
-  **cannot** impersonate another *established* device: not its callsign/position,
-  and not a waypoint/drawing edit or deletion attributed to it (a changed key is
-  rejected as a possible swap). What this does **not** stop: anyone holding the
-  join code can still introduce a brand-new fake client id with its own key - TOFU
-  can't distinguish a genuinely new peer from a fake one, so room membership
-  remains the trust boundary (§7). Out-of-band identity confirmation (comparing
-  pinned key fingerprints) is the remaining hardening.
+- **Signing keys identify memberships.** An updated device generates its own
+  signing key for each new v3 room. It reuses that key for reconnects, signed
+  deletes, presence and chat. Existing v3 memberships and v2 keep their device
+  key. A sealed record beside replay history stores the choice. If the device
+  cannot recover the key or reconcile signed history, joining stops. Unlock
+  mission data and try again. Restore matching local data and keys if available.
+  A clean install with no surviving evidence creates a new identity.
+- **Older peers can stay in the room.** They verify the same signed messages.
+  Installing an older app on the *same device* is different. It only knows the
+  device key and can appear as a different member in a newly scoped room.
+  Reinstalling the updated client with the saved state restores its room key.
+- **People still need to verify who is behind a key.** The app pins a peer's
+  public key on first use and checks signatures on subsequent messages. A
+  member with the code can introduce a new identity. Confirm identities
+  out of band when it matters.
+
 - **A weak join code.** The 210k-iteration stretch raises the cost of guessing,
   but a short or predictable code is still guessable - offline, against the
   relay-visible routing ID, and once per code for the whole user base because

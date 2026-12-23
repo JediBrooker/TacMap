@@ -114,18 +114,25 @@ sessions; the relay, other room members, and join-code holders outside that pair
 cannot decrypt it. Protocol envelope and control fields are not
 mission-payload ciphertext.
 
-The relay and its hosting/network providers can still observe or process:
+The following information remains visible to the relay or its hosting
+and network providers.
 
-- your IP address, the routing room identifier, and the authorization token sent
-  during the WebSocket handshake (the relay retains a hash of that token);
-- clear outer object/version/kind, request, acknowledgement, and deletion fields;
-- room co-membership, connection and session identifiers, public actor keys,
-  and signed actor/session announcements (the same device signing public key
-  can correlate that device across rooms even though actor IDs are room-scoped);
-- Chat sender/session/key ID, whether the scope is Entire room or Selected unit,
-  and, for Selected unit, the exact recipient actor/session/key ID;
-- connection times, message timing, frequency, and sizes; and
-- encrypted mission objects and tombstones held for synchronisation.
+- Your IP address, the routing room identifier and the authorization token
+  sent during the WebSocket handshake. The relay retains a hash of that token.
+- Clear outer object, version, kind, request, acknowledgement and deletion fields.
+- Room co-membership, connection and session identifiers, public actor keys
+  and signed actor and session announcements.
+- Chat sender, session and key IDs and whether a message targets the entire
+  room or a selected unit. For a selected unit the relay also sees the exact
+  recipient actor, session and key IDs.
+- Connection times, message timing, frequency and sizes.
+- Encrypted mission objects and tombstones held for synchronisation.
+
+Updated iOS and Android apps use a separate signing key for each v3 room
+you join for the first time on that device. They keep your existing key
+for rooms you already used so your edits and messages keep their author.
+Older apps and existing memberships can still be linked by a repeated
+public key. Your IP address and traffic patterns may also link visits.
 
 Encrypted mission objects and actor records can remain at the relay until the
 room has been idle for seven days. From then on the relay keeps, for each

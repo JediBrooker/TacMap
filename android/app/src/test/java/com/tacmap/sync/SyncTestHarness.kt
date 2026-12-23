@@ -241,7 +241,7 @@ internal class FakeWakeLock : SyncWakeLock {
 }
 
 internal class SyncHarness(
-    val dir: File = Files.createTempDirectory("sync-harness").toFile(),
+    val dir: File = Files.createTempDirectory("sync-harness").toFile().also { resetStoreLedger() },
     /** Validation, sealed writes and PBKDF2 on their own virtual dispatchers, stepped by hand. */
     separateWorkers: Boolean = false,
     /** The 21.4 switch; production ships it off until doc change D1. */
@@ -407,7 +407,12 @@ internal class SyncHarness(
 
         private val sealedLabels = ConcurrentHashMap.newKeySet<String>()
 
+        // A new synthetic installation has its own key ledger. Reopening an
+        // existing directory for a restart retains the current one.
+        fun resetStoreLedger() = sealedLabels.clear()
+
         fun installStoreKey() {
+            resetStoreLedger()
             SafeStore.keyProvider = SafeStore.KeyProvider { storeKey.copyOf() }
             SafeStore.migrationPolicy = object : SafeStore.MigrationPolicy {
                 override fun isSealedOnly(label: String) = label in sealedLabels

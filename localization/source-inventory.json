@@ -723,6 +723,13 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "ios/TacticalMaps/Sync/SyncRoomSigning.swift",
+    "platform": "ios",
+    "area": "sync-chat",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Room identity storage and replay checks only. All failures reach the existing localized join errors in SyncManager."
+  },
+  {
     "path": "ios/TacticalMaps/Sync/SyncSheet.swift",
     "platform": "ios",
     "area": "sync-chat",
@@ -1756,6 +1763,13 @@
     "platform": "android",
     "area": "sync-chat",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/sync/SyncRoomSigning.kt",
+    "platform": "android",
+    "area": "sync-chat",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Room identity storage and replay checks only. All failures reach the existing localized join errors in SyncManager."
   },
   {
     "path": "android/app/src/main/java/com/tacmap/sync/SyncSigning.kt",

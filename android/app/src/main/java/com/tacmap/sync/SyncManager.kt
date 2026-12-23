@@ -325,18 +325,12 @@ class SyncManager internal constructor(
     private var revisionJournalLoad: kotlinx.coroutines.Deferred<Boolean>? = null
     private var foregroundAttachGeneration = 0L
 
-    // Per-device Ed25519 signing identity. Seed is sealed at rest; the public
-    // key rides every presence AND every object write so peers pin it (TOFU) and
-    // reject a room member impersonating an established device. One identity per
-    // clientId, shared by presence + object writes. Room state cleared on leave.
-    private val deviceSeedDelegate = lazy { loadOrCreateDeviceSeed() }
-    private val deviceSeed: ByteArray by deviceSeedDelegate
-    private val myPublicKeyDelegate = lazy { SyncSigning.publicKey(deviceSeed) }
-    private val myPublicKey: String by myPublicKeyDelegate
-    private val myPublicKeyRawDelegate = lazy {
-        SyncIdentity.urlB64Decode(myPublicKey)
-    }
-    private val myPublicKeyRaw: ByteArray by myPublicKeyRawDelegate
+    // A join publishes one identity after its durable room choice and replay load.
+    // Every signing path uses it, including background presence and signed leave.
+    private var signingIdentity: SyncSigningIdentity? = null
+    private val signingSeed get() = checkNotNull(signingIdentity).seed
+    private val myPublicKey get() = checkNotNull(signingIdentity).publicKey
+    private val myPublicKeyRaw get() = checkNotNull(signingIdentity).publicKeyRaw
     private val peerKeys = HashMap<String, String>()   // clientId -> pinned pubkey
     private val peerTs = HashMap<String, Long>()        // clientId -> last accepted presence ts
 
@@ -1360,13 +1354,6 @@ class SyncManager internal constructor(
         leave()
         pendingRoomName = requestedRoomName
         _roomName.value = requestedRoomName
-        if (runCatching { deviceSeed; myPublicKey }.isFailure) {
-            reportError(
-                Messages.syncSyncSigningIdentityIsLockedOrDamagedUnlockMissionMessage(),
-                SyncIssueKind.SECURITY,
-            )
-            return
-        }
         // Hold the validated origin for reconnects. connect() revalidates it
         // before every bounded WebSocket is created.
         relayBase = configuredRelay
@@ -1406,16 +1393,23 @@ class SyncManager internal constructor(
             return
         }
         if (code.startsWith("3:")) {
+            val knownNames = presenceConfig.roomNamesById
+            var selected: SyncSigningIdentity? = null
             val setup = runCatching {
-                // Resolving the signing identity can fail while the at-rest key
-                // is locked or if the sealed seed is corrupt. Never rotate it.
-                val pubRaw = myPublicKeyRaw
                 val keys = derived.getOrThrow() as SyncCrypto.V3RoomKeys
-                val actor = SyncIdentity.actorId(keys.roomIdRaw, pubRaw)
                 val replay = SyncReplayState(keys.roomId, appFilesDir)
-                check(replay.loadOffMain(actor, myPublicKey, env.persistenceDispatcher)) { L10n.text("replay state unavailable") }
-                Triple(keys, replay, actor)
+                val identity = checkNotNull(replay.loadOffMain(env.persistenceDispatcher) { candidate ->
+                    val device = SyncSigningIdentity(loadOrCreateDeviceSeed(knownNames.isNotEmpty()))
+                    try {
+                        SyncSigningIdentity.loadV3(device, keys, candidate, keys.roomId in knownNames)
+                            .also { selected = it }
+                    } finally {
+                        if (selected !== device) device.clear()
+                    }
+                })
+                Triple(keys, replay, identity)
             }.getOrElse {
+                selected?.clear()
                 wipeDerived(derived.getOrNull())
                 if (lifecycleGate.isDisposed || token != joinToken) return
                 _status.value = Status.OFFLINE
@@ -1426,6 +1420,7 @@ class SyncManager internal constructor(
                 return
             }
             if (lifecycleGate.isDisposed || token != joinToken) {
+                setup.third.clear()
                 wipeDerived(setup.first)
                 return
             }
@@ -1434,7 +1429,8 @@ class SyncManager internal constructor(
             roomKey = setup.first.roomKey
             authToken = setup.first.authToken
             replayState = setup.second
-            myActorId = setup.third
+            signingIdentity = setup.third
+            myActorId = SyncIdentity.actorId(setup.first.roomIdRaw, setup.third.publicKeyRaw)
             chatHistoryStore.open(setup.first.roomId)
             activateRoomName(setup.first.roomId, requestedRoomName)
             _room.value = code
@@ -1456,6 +1452,17 @@ class SyncManager internal constructor(
             withContext(env.persistenceDispatcher) { v2Ids.load() }
             if (lifecycleGate.isDisposed || token != joinToken) {
                 wipeDerived(keys)
+                return
+            }
+            signingIdentity = runCatching {
+                SyncSigningIdentity(loadOrCreateDeviceSeed(presenceConfig.roomNamesById.isNotEmpty()))
+            }.getOrElse {
+                wipeDerived(keys)
+                _status.value = Status.OFFLINE
+                reportError(
+                    Messages.syncSyncSigningIdentityIsLockedOrDamagedUnlockMissionMessage(),
+                    SyncIssueKind.SECURITY,
+                )
                 return
             }
             protocolVersion = 2
@@ -1565,8 +1572,7 @@ class SyncManager internal constructor(
             add(roomKey)
             add(sessionDomain)
             v3Keys?.let { add(it.roomIdRaw); add(it.roomKey); add(it.metadataKey) }
-            if (deviceSeedDelegate.isInitialized()) add(deviceSeed)
-            if (myPublicKeyRawDelegate.isInitialized()) add(myPublicKeyRaw)
+            signingIdentity?.let { add(it.seed); add(it.publicKeyRaw) }
         }
         lifecycleGate.dispose(secretBuffers) {
             wantConnected = false
@@ -1595,6 +1601,8 @@ class SyncManager internal constructor(
     }
 
     private fun clearRoomSecrets() {
+        signingIdentity?.clear()
+        signingIdentity = null
         roomKey?.fill(0)
         sessionDomain?.fill(0)
         v3Keys?.let {
@@ -2829,7 +2837,7 @@ class SyncManager internal constructor(
         // rides INSIDE the sealed blob so the relay stays E2E-blind to device
         // identity; a receiver proves room-key possession by opening it and
         // device authorship by verifying the sig against the pinned key.
-        val sig = SyncSigning.sign(deviceSeed, SyncSigning.objectMessage(wireId, v, kind, clientId, content))
+        val sig = SyncSigning.sign(signingSeed, SyncSigning.objectMessage(wireId, v, kind, clientId, content))
         val inner = JSONObject().apply { put("c", content); put("pub", myPublicKey); put("sig", sig) }
         val aad = SyncCrypto.aad(wireId, v, kind)
         val ct = SyncCrypto.encodeBase64(SyncCrypto.seal(key, inner.toString().toByteArray(Charsets.UTF_8), aad))
@@ -2847,7 +2855,7 @@ class SyncManager internal constructor(
     private fun sendDel(id: String, v: Long) {
         val key = roomKey ?: return
         val wireId = legacyV2WireId(id)
-        val sig = SyncSigning.sign(deviceSeed, SyncSigning.objectMessage(wireId, v, "del", clientId, ""))
+        val sig = SyncSigning.sign(signingSeed, SyncSigning.objectMessage(wireId, v, "del", clientId, ""))
         val inner = JSONObject().apply { put("pub", myPublicKey); put("sig", sig) }
         val aad = SyncCrypto.aad(wireId, v, "del")
         val ct = SyncCrypto.encodeBase64(SyncCrypto.seal(key, inner.toString().toByteArray(Charsets.UTF_8), aad))
@@ -2911,7 +2919,7 @@ class SyncManager internal constructor(
             SyncIdentity.DOMAIN_HELLO, keys.roomIdRaw, actor, sd,
             epochHex, "", "hello", SyncIdentity.sha256(myPublicKeyRaw)
         )
-        val sig = SyncSigning.sign(deviceSeed, preimage)
+        val sig = SyncSigning.sign(signingSeed, preimage)
         val generation = activeConnectionGeneration
         return enqueueFrame(SyncOutboundClass.CONTROL, JSONObject().apply {
             put("t", "hello")
@@ -2938,7 +2946,7 @@ class SyncManager internal constructor(
             sd,
             helloVersion,
         ) ?: return false
-        val signature = SyncSigning.sign(deviceSeed, preimage)
+        val signature = SyncSigning.sign(signingSeed, preimage)
         return enqueueFrame(SyncOutboundClass.CONTROL, JSONObject().apply {
             put("t", "leave")
             put("lv", SyncIdentity.EXPLICIT_LEAVE_VERSION)
@@ -2975,7 +2983,7 @@ class SyncManager internal constructor(
             ephemeral.publicKeyRaw,
             kid,
         )
-        val signature = SyncSigning.sign(deviceSeed, preimage)
+        val signature = SyncSigning.sign(signingSeed, preimage)
         chatEphemeralKey = ephemeral
         localChatKeyId = kid
         localChatKeyAcknowledged = false
@@ -3154,7 +3162,7 @@ class SyncManager internal constructor(
             plaintext.fill(0)
         } ?: return TacMapChatSendResult.Blocked(Messages.chatMessageCouldNotBeEncryptedMessage())
         val signature = SyncSigning.sign(
-            deviceSeed,
+            signingSeed,
             TacMapChatCrypto.signaturePreimage(header, sealed),
         )
         val ciphertext = TacMapChatCrypto.encodeStandardBase64(sealed)
@@ -3228,7 +3236,7 @@ class SyncManager internal constructor(
         val preimage = SyncIdentity.buildPreimage(
             SyncIdentity.DOMAIN_PUT, keys.roomIdRaw, actor, sd,
             VersionStamp.counterHex16(vs.counter), wireId, kind, payloadHash)
-        val sig = SyncSigning.sign(deviceSeed, preimage)
+        val sig = SyncSigning.sign(signingSeed, preimage)
         val inner = JSONObject().apply { put("c", content); put("sig", sig) }
         val aad = SyncCrypto.aadV3(wireId, vs.encode(), kind)
         val ct = SyncCrypto.encodeBase64(SyncCrypto.seal(key, inner.toString().toByteArray(Charsets.UTF_8), aad))
@@ -3255,7 +3263,7 @@ class SyncManager internal constructor(
         val preimage = SyncIdentity.buildPreimage(
             SyncIdentity.DOMAIN_DELETE, keys.roomIdRaw, actor, sd,
             VersionStamp.counterHex16(vs.counter), wireId, "del", payloadHash)
-        val sig = SyncSigning.sign(deviceSeed, preimage)
+        val sig = SyncSigning.sign(signingSeed, preimage)
         val inner = JSONObject().apply { put("sig", sig) }
         val aad = SyncCrypto.aadV3(wireId, vs.encode(), "del")
         val ct = SyncCrypto.encodeBase64(SyncCrypto.seal(key, inner.toString().toByteArray(Charsets.UTF_8), aad))
@@ -3293,6 +3301,7 @@ class SyncManager internal constructor(
         private const val PRESENCE_LABEL = "sync/presenceConfig"
         /** Sealed per-device Ed25519 signing seed + its AEAD label. */
         private const val KEY_DEVICE_SEED = "device_seed"
+        private val deviceSeedLock = Any()
         private const val DEVICE_SEED_LABEL = "sync/deviceSeed"
 
         private const val MAX_BASE64_BYTES = 1_048_576        // 1 MiB encoded ct
@@ -5198,7 +5207,7 @@ class SyncManager internal constructor(
             !lon.isFinite() || lon !in -180.0..180.0 ||
             !heading.isFinite() || !speed.isFinite()
         ) return false
-        val sig = SyncSigning.sign(deviceSeed, SyncSigning.presenceMessage(
+        val sig = SyncSigning.sign(signingSeed, SyncSigning.presenceMessage(
             clientId, ts, lat, lon, heading, speed,
             callsign, cfg.affiliation.name, cfg.echelon.name, cfg.function.name, cfg.isHQ))
         val payload = JSONObject().apply {
@@ -5264,7 +5273,7 @@ class SyncManager internal constructor(
         val preimage = SyncIdentity.buildPreimage(
             SyncIdentity.DOMAIN_PRESENCE, keys.roomIdRaw, actor, sd,
             VersionStamp.counterHex16(vs.counter), "", "loc", payloadHash)
-        val sig = SyncSigning.sign(deviceSeed, preimage)
+        val sig = SyncSigning.sign(signingSeed, preimage)
         val envelope = JSONObject()
         payload.putFlatFields(envelope)
         envelope.put("pv", PresencePayloadV3.ENVELOPE_VERSION)
@@ -5281,7 +5290,7 @@ class SyncManager internal constructor(
         envelope.put(PresenceAccuracyV3.PAYLOAD_FIELD, SyncCrypto.encodeBase64(accuracyPayload))
         envelope.put(
             PresenceAccuracyV3.SIGNATURE_FIELD,
-            SyncSigning.sign(deviceSeed, accuracyPreimage),
+            SyncSigning.sign(signingSeed, accuracyPreimage),
         )
         val retentionPayload = PresenceRetentionV3.encodePayload(retentionSeconds) ?: return false
         val retentionPreimage = SyncIdentity.buildPreimage(
@@ -5293,7 +5302,7 @@ class SyncManager internal constructor(
         envelope.put(PresenceRetentionV3.PAYLOAD_FIELD, SyncCrypto.encodeBase64(retentionPayload))
         envelope.put(
             PresenceRetentionV3.SIGNATURE_FIELD,
-            SyncSigning.sign(deviceSeed, retentionPreimage),
+            SyncSigning.sign(signingSeed, retentionPreimage),
         )
         val aad = SyncCrypto.aadPresenceV3(actor, vs.encode())
         val ct = SyncCrypto.encodeBase64(
@@ -5559,7 +5568,7 @@ class SyncManager internal constructor(
     }
 
     /** Stable Ed25519 seed. Locked/corrupt storage fails closed; never rotate. */
-    private fun loadOrCreateDeviceSeed(): ByteArray {
+    private fun loadOrCreateDeviceSeed(hasRoomNames: Boolean): ByteArray = synchronized(deviceSeedLock) {
         prefs.getString(KEY_DEVICE_SEED, null)?.let { stored ->
             val seed = try {
                 SealedEnvelope.openFile(
@@ -5570,6 +5579,7 @@ class SyncManager internal constructor(
             if (seed == null || seed.size != 32) throw IllegalStateException(L10n.text("sync signing seed corrupt"))
             return seed
         }
+        check(!prefs.contains(KEY_DEVICE_SEED) && !hasRoomNames && !SyncSigningIdentity.hasLocalHistory(appFilesDir))
         val seed = SyncSigning.generateSeed()
         try {
             val sealed = java.util.Base64.getEncoder().encodeToString(
@@ -5586,7 +5596,7 @@ class SyncManager internal constructor(
         } catch (t: Throwable) {
             throw IllegalStateException(L10n.text("sync signing seed unavailable"), t)
         }
-        return seed
+        seed
     }
 
     private fun resetSnapshot() {
