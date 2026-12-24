@@ -72,6 +72,13 @@ class RecordingServiceStartFailureTest {
         instrumentation.waitForIdleSync()
         scenario?.close()
         TrackRecordingService.clearAlert(context)
+        // A recorder built with the app's own wiring writes on its own thread, so wait for
+        // it to let go before the folder goes. Whatever the test itself made of it
+        val used = slot.get(app) as TrackRecorder
+        if (original != null && used !== original) {
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (used.hasRetainedRecordingKey() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        }
         original?.let { slot.set(app, it) }
         worker.shutdown()
         val drained = worker.awaitTermination(10, TimeUnit.SECONDS)
@@ -250,10 +257,12 @@ class RecordingServiceStartFailureTest {
         assertEquals(Messages.recordingStoppedAlertText(), alertText())
         // the real service stop is wired too
         assertAppSurvivedAndServiceIsGone()
-        // its writer is the recorder's own thread here, let it finish before the folder goes
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (recorder.hasRetainedRecordingKey() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
         assertFalse("the recorder never let go of its key", recorder.hasRetainedRecordingKey())
+        // dont leave the next test to start from the home screen
+        reopenApp()
+        awaitMapOnScreen()
     }
 
     @Test fun startingAgainFromTheScreenTakesAnOldNotificationDown() {
@@ -272,6 +281,12 @@ class RecordingServiceStartFailureTest {
                 .apply { isAccessible = true }
                 .invoke(activity)
         }
+        // if this one fails the start never got going (location off on the device?), and
+        // thats not the clearing's fault
+        assertTrue(
+            "the start was refused: ${recorder.uiState.value.phase}",
+            recorder.uiState.value.phase in setOf(TrackRecordingPhase.Starting, TrackRecordingPhase.Recording),
+        )
         awaitAlert(showing = false)
         awaitPhase(recorder, TrackRecordingPhase.Recording)
     }

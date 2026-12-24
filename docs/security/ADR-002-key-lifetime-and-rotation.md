@@ -152,8 +152,11 @@ Android uses this order:
 4. The writer preserves any verified previous outing, prepares the new encrypted
    log, and only then copies the mission DEK into recorder-owned memory. It
    zeroes the supplied temporary array. On pause the Activity gives a pending
-   start up to 300 ms to finish. A start still pending when the mission key
-   locks is interrupted.
+   start up to 300 ms to finish. After the Unit Sync drain that follows, a start
+   whose log became ready in the meantime is handed over too, still before the
+   key locks. So the recorder's copy can be kept for a start that gets ready up
+   to about 2.3 s into the pause, not only in the first 0.3 s. A start still
+   pending when the mission key locks is interrupted.
 5. Once the foreground service and the prepared writer are both ready for the
    same generation, the service rechecks precise permission and GPS, then
    registers its `GPS_PROVIDER` listener.
@@ -337,10 +340,12 @@ Android tests must cover:
   queued, a refused fix, and a refused close on service destruction, each ending
   with the key zeroed, the wake lock released and no recursive service stop,
   plus a refused close against the real service on a device;
-- the lock sequence as one unit: a start whose log becomes ready while the
+- the recorder's lock sequence: a start whose log becomes ready while the
   screen is still finishing its other work before the lock is handed over and
-  kept, one that is still not ready is cut short, and the lock by itself never
-  hands a start over;
+  kept, one that is still not ready is cut short, the screen's other work runs
+  exactly once whether or not anything is starting, and the lock by itself
+  never hands a start over; plus a source check that the Activity runs the
+  Unit Sync pause inside that sequence and never calls the lock around it;
 - a start the key lock interrupts: the lock reports it once, and not for a
   start already handed over, an idle recorder or a running recording; every
   notification has its own id; plus, on a device, that the notification is

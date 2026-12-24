@@ -21595,7 +21595,7 @@
   },
   "recording_start_cut_short": {
     "en": "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.",
-    "de": "Die Aufzeichnung wurde nicht gestartet. TacMap wurde geschlossen oder das Gerät gesperrt, bevor sie bereit war. Starte erneut und warte, bis „AUFN.“ angezeigt wird.",
+    "de": "Die Aufzeichnung wurde nicht gestartet. TacMap wurde geschlossen oder das Gerät gesperrt, bevor sie bereit war. Starte sie erneut und warte, bis „AUFN.“ angezeigt wird.",
     "platforms": [
       "android"
     ],

@@ -655,6 +655,27 @@ class TrackRecorderRecoveryTest {
         assertFalse(recorder.hasRetainedRecordingKey())
     }
 
+    @Test fun lockSequenceRunsTheScreensWorkOnceWhenNothingIsStarting() {
+        val recorder = TrackRecorder(file)
+        var ran = 0
+
+        // every ordinary trip to the background comes through here, and the screen's Unit
+        // Sync pause rides in that lambda
+        assertFalse(recorder.settleAroundLock(0) { ran++ })
+        assertEquals(1, ran)
+        assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
+    }
+
+    @Test fun lockSequenceRunsTheScreensWorkOnceDuringARecording() {
+        val recorder = TrackRecorder(file)
+        start(recorder)
+        var ran = 0
+
+        assertFalse(recorder.settleAroundLock(0) { ran++ })
+        assertEquals(1, ran)
+        assertEquals(TrackRecordingPhase.Recording, recorder.uiState.value.phase)
+    }
+
     @Test fun startTheLockCutShortSaysItDidNotStart() {
         val worker = Queue()
         val recorder = TrackRecorder(file, worker = worker)
