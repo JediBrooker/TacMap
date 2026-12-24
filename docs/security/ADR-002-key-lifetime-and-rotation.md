@@ -353,7 +353,9 @@ Android tests must cover:
   that a recording which stops off screen leaves a notification, one which
   stops with the map on screen leaves none, one which stops behind the App Lock
   screen still leaves one, and a notification is not cleared behind the App
-  Lock screen but is once the map is back;
+  Lock screen but is once the map is back; that a recorder built with the
+  app's own wiring leaves a notification too, and that starting again from the
+  screen takes an old one down;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.
 

@@ -138,6 +138,12 @@ class RecordingServiceStartFailureTest {
         ).use { it.readBytes() }
     }
 
+    private fun awaitMapOnScreen() {
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (!app.mapOnScreen() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        assertTrue("the map never came up", app.mapOnScreen())
+    }
+
     private fun awaitOffScreen() {
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (app.mapOnScreen() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
@@ -223,6 +229,51 @@ class RecordingServiceStartFailureTest {
 
         reopenApp()
         awaitAlert(showing = false)
+    }
+
+    @Test fun recorderWiredTheWayTheAppWiresItLeavesANotificationToo() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        // The app's own constructor, pointed at a throwaway log. Every other test in here
+        // wires its recorder up by hand, so a line dropped from the real wiring wouldnt show
+        val recorder = TrackRecorder(context, log)
+        slot.set(app, recorder)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        // this one uses the real mission key, so wait for the screen to have opened it
+        awaitMapOnScreen()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+        UiDevice.getInstance(instrumentation).pressHome()
+        awaitOffScreen()
+
+        instrumentation.runOnMainSync { recorder.failRecording(Messages.recordingServiceStoppedMessage()) }
+        awaitAlert(showing = true)
+        assertEquals(Messages.recordingStoppedAlertText(), alertText())
+        // the real service stop is wired too
+        assertAppSurvivedAndServiceIsGone()
+        // its writer is the recorder's own thread here, let it finish before the folder goes
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (recorder.hasRetainedRecordingKey() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        assertFalse("the recorder never let go of its key", recorder.hasRetainedRecordingKey())
+    }
+
+    @Test fun startingAgainFromTheScreenTakesAnOldNotificationDown() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        // left over from a start the app no longer knows about, a process death say
+        TrackRecordingService.notifyStartInterrupted(context)
+        awaitAlert(showing = true)
+        val recorder = recorderInRunningApp()
+        awaitMapOnScreen()
+        assertTrue("nothing to show for it, so it should still be up", alert() != null)
+
+        // Start the way the menu does, through the screen. Thats where the clearing lives,
+        // tapStart() goes straight to the recorder and would skip it
+        checkNotNull(scenario).onActivity { activity ->
+            MainActivity::class.java.getDeclaredMethod("requestTrackRecordingStart")
+                .apply { isAccessible = true }
+                .invoke(activity)
+        }
+        awaitAlert(showing = false)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
     }
 
     @Test fun recordingThatStopsOnScreenLeavesNoNotification() {

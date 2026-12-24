@@ -129,8 +129,14 @@ class TrackRecorder internal constructor(
     private val onInterrupted: (TrackRecordingInterruption) -> Unit = {},
     private val recordingKeyProvider: () -> ByteArray = { SafeStore.keyProvider.key() },
 ) {
-    constructor(context: Context) : this(
-        logFile = File(context.applicationContext.filesDir, "tracks/recording.ndjson"),
+    constructor(context: Context) : this(context, File(context.applicationContext.filesDir, "tracks/recording.ndjson"))
+
+    /**
+     * Everything the app wires a recorder up with. The log file is the only thing that can
+     * differ, so a device test can run this exact wiring next to a throwaway log.
+     */
+    internal constructor(context: Context, logFile: File) : this(
+        logFile = logFile,
         recordingKeyProvider = DataKey::key,
         worker = Executors.newSingleThreadExecutor { Thread(it, "Track recorder") },
         archiveWorker = Executors.newSingleThreadExecutor { Thread(it, "Track archive") },
