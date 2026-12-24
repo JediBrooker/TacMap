@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.math.asin
 import kotlin.math.cos
@@ -147,6 +148,9 @@ class TrackRecorder internal constructor(
         val buffer = TrackPointBuffer()
         var distance = 0.0
         var failed = false
+        // Guarded by the recorder monitor. Only a rejected close needs this handover.
+        var pendingFixes = 0
+        var closeAfterFixes: Status? = null
     }
 
     /** A start the worker is still preparing, or that is waiting for its main-thread callback. */
@@ -227,8 +231,10 @@ class TrackRecorder internal constructor(
     private var recoveryReady = false
     // Not looked at yet, or the key was locked when we tried. The next unlock retries it.
     private var recoveryPending = true
+    // The writer normally owns the receipt. If it refuses a close after the last
+    // append, the recorder can retain the expected digest under its monitor.
     private var currentReceipt: Receipt? = null
-    // false = the receipt only exists in memory (its summary wouldnt write, think full disk)
+    // False while the receipt exists only in memory and the summary needs a retry.
     private var receiptOnDisk = false
     private var unverified: Unverified? = null
     // the message recovery itself put up, so a later good pass only clears its own
@@ -820,54 +826,101 @@ class TrackRecorder internal constructor(
     fun stop() {
         _isRecording.value = false
         _uiState.value = TrackRecordingReducer.reduce(_uiState.value, TrackRecordingEvent.Stopped)
-        endSession(Status.Saved)
-        // after the authority is gone, so the service's onDestroy has nothing to interrupt
-        stopServiceWhenSafe()
+        endSession(Status.Saved, requestServiceStop = true)
     }
 
     /** Revoke service authority immediately. All previously admitted fixes precede this close. */
-    private fun endSession(status: Status) {
+    private fun endSession(status: Status, requestServiceStop: Boolean) {
         currentSessionGeneration = null
         pendingStart = null
-        val closing = session ?: return
+        val closing = session
         session = null
+        try {
+            if (closing != null) queueClose(closing, status)
+        } finally {
+            // Revoke authority first. A failure to queue the save must never strand GPS.
+            if (requestServiceStop) stopServiceWhenSafe()
+        }
+    }
+
+    /** A direct executor can throw from inside the job. Only a refused submission
+     * leaves cleanup to the caller. */
+    private inline fun submitWrite(onRejected: () -> Unit, crossinline write: () -> Unit) {
+        var started = false
+        try {
+            worker.execute {
+                started = true
+                write()
+            }
+        } catch (failure: RuntimeException) {
+            if (started) throw failure
+            onRejected()
+            if (failure !is RejectedExecutionException) throw failure
+        }
+    }
+
+    private fun receiptFor(closing: Session, status: Status): Receipt? {
+        val points = _points.value
+        if (points.isEmpty()) return null
+        val outcome = if (closing.failed) Status.Recovered else status
+        val track = SavedTrack.from(closing.id, points, outcome, closing.distance)
+        return Receipt(track, Base64.getEncoder().encodeToString(closing.digest.digest()))
+    }
+
+    @Synchronized
+    private fun releaseClosingKey(closing: Session) {
+        closing.key.fill(0)
+        closingKeys--
+        _savingTrack.value = closingKeys > 0
+    }
+
+    /** Called under the monitor. Only the serial writer may verify or write the log. */
+    private fun queueClose(closing: Session, status: Status) {
         closingKeys++
         _savingTrack.value = true
         _canExportTrack.value = false
-        worker.execute {
-            try {
-                val points = _points.value
-                if (points.isNotEmpty()) {
-                    val outcome = if (closing.failed) Status.Recovered else status
-                    val track = SavedTrack.from(closing.id, points, outcome, closing.distance)
-                    val receipt = Receipt(track, Base64.getEncoder().encodeToString(closing.digest.digest()))
-                    store.verifyCurrent(receipt)
-                    // Every fix is on disk at this point. If the little summary wont write (full
-                    // disk is the usual one) the track is still fine: keep the receipt in memory,
-                    // say so, and have another go when the next recording starts.
-                    val written = try {
-                        store.writeCurrentReceipt(receipt, closing.key)
-                        true
-                    } catch (_: Exception) {
-                        false
+        submitWrite(onRejected = {
+            if (closing.pendingFixes > 0) {
+                // The last accepted fix can still run the close on the serial writer.
+                closing.closeAfterFixes = status
+            } else {
+                // Every published fix is already durable. Keep the expected digest in
+                // memory. Export, removal, and the next save all check it against disk.
+                try {
+                    receiptFor(closing, status)?.let {
+                        publishStopped(it, onDisk = false)
+                        reportSummaryPending()
                     }
-                    publishStopped(receipt, onDisk = written)
-                    if (!written) reportSummaryPending()
-                } else if (closing.failed) {
-                    // the very first fix failed. if its rollback failed too there are bytes
-                    // in the log that nobody knows about yet
-                    recover()
+                } finally {
+                    releaseClosingKey(closing)
                 }
-            } catch (_: Exception) {
-                // Whats on disk isnt what this session wrote (a failed write that couldnt be
-                // rolled back, or the file went away). Read it again so the user gets whatever
-                // is really there instead of a trail they cant do anything with.
-                recover()
-            } finally {
-                closing.key.fill(0)
-                synchronized(this) { closingKeys-- }
-                _savingTrack.value = false
             }
+        }) { closeOnWriter(closing, status) }
+    }
+
+    private fun closeOnWriter(closing: Session, status: Status) {
+        try {
+            val receipt = receiptFor(closing, status)
+            if (receipt != null) {
+                store.verifyCurrent(receipt)
+                // If only the summary fails, retry it when the next recording starts.
+                val written = try {
+                    store.writeCurrentReceipt(receipt, closing.key)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                publishStopped(receipt, onDisk = written)
+                if (!written) reportSummaryPending()
+            } else if (closing.failed) {
+                // A failed rollback of the first fix can leave bytes in the log.
+                recover()
+            }
+        } catch (_: Exception) {
+            // The log changed or disappeared. Show what can still be recovered.
+            recover()
+        } finally {
+            releaseClosingKey(closing)
         }
     }
 
@@ -934,17 +987,26 @@ class TrackRecorder internal constructor(
         // the write happens after that on the worker. With the screen off the CPU could nod
         // off in between, so hold it until this fix has been dealt with.
         val letGo = holdAwake()
-        try {
-            worker.execute {
+        writing.pendingFixes++
+        submitWrite(onRejected = {
+            writing.pendingFixes--
+            letGo()
+            // Earlier fixes still have to drain before the key goes.
+            failRecording(Messages.recordingServiceStoppedMessage())
+        }) {
+            try {
+                append(writing, point)
+            } finally {
+                val close = synchronized(this) {
+                    writing.pendingFixes--
+                    if (writing.pendingFixes == 0) writing.closeAfterFixes else null
+                }
                 try {
-                    append(writing, point)
+                    if (close != null) closeOnWriter(writing, close)
                 } finally {
                     letGo()
                 }
             }
-        } catch (rejected: RuntimeException) {
-            letGo()
-            throw rejected
         }
     }
 
@@ -1002,8 +1064,7 @@ class TrackRecorder internal constructor(
         _uiState.value = TrackRecordingReducer.reduce(
             _uiState.value, TrackRecordingEvent.Interrupted(message, settingsTarget),
         )
-        endSession(Status.Recovered)
-        if (requestServiceStop) stopServiceWhenSafe()
+        endSession(Status.Recovered, requestServiceStop)
     }
 
     private companion object {

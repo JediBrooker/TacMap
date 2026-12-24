@@ -3,6 +3,7 @@ package com.tacmap.localization
 import com.tacmap.waypoints.ReinforcementStatus
 import com.tacmap.waypoints.TaskColor
 import com.tacmap.models.HeadingNorthReference
+import com.tacmap.models.grantRecordingPermissions
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
@@ -331,7 +332,7 @@ class NativeLocalePrototypeTest {
     }
 }
 
-/** Explicit release check uses a temporary recorder, never the user's track. */
+/** The service runs against a temporary log, including on a fresh CI install. */
 @RunWith(AndroidJUnit4::class)
 class RecordingNotificationLocaleTest {
     @Test fun runningServiceChangesNotificationWithoutReplacingRecordingSession() {
@@ -339,6 +340,7 @@ class RecordingNotificationLocaleTest {
         val context = instrumentation.targetContext
         val app = context.applicationContext as com.tacmap.app.TacticalApp
         org.junit.Assume.assumeTrue(!app.trackRecorder.isRecording.value)
+        instrumentation.grantRecordingPermissions(notifications = true)
         val original = app.trackRecorder
         val originalLanguage = AppLanguage.selection
         val temporary = java.io.File(context.cacheDir, "locale-notification-${java.util.UUID.randomUUID()}.ndjson")

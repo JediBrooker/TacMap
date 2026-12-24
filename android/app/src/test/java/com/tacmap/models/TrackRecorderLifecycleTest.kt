@@ -11,6 +11,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 class TrackRecorderLifecycleTest {
     private val key = ByteArray(32) { (it + 1).toByte() }
@@ -329,6 +330,97 @@ class TrackRecorderLifecycleTest {
         while (queued.isNotEmpty()) queued.removeFirst().run()
         assertTrue(copy.all { it == 0.toByte() })
         assertFalse(recorder.hasRetainedRecordingKey())
+    }
+
+    /** Reject new work without dropping anything the writer already accepted. */
+    private inner class Recording {
+        val file = File(Files.createTempDirectory("recorder-rejected").toFile(), "recording.ndjson")
+        val queued = ArrayDeque<Runnable>()
+        var reject = false
+        var stops = 0
+        var awake = 0
+        val recorder = TrackRecorder(
+            logFile = file,
+            worker = Executor { if (reject) throw RejectedExecutionException() else queued.addLast(it) },
+            stopRecordingService = { stops++ },
+            holdAwake = { awake++; { awake-- } },
+        )
+
+        init {
+            queued.removeFirst().run() // initial recovery
+            beginRecording(recorder)
+        }
+
+        val copy = sessionKeyCopy(recorder)
+
+        fun assertReleased() {
+            assertEquals(0, awake)
+            assertFalse(recorder.isRecording.value)
+            assertFalse(recorder.savingTrack.value)
+            assertFalse(recorder.hasRetainedRecordingKey())
+            assertTrue(copy.all { it == 0.toByte() })
+        }
+    }
+
+    @Test fun rejectedCloseWithoutPendingWritesWipesTheKeyAndStopsTheService() = with(Recording()) {
+        recorder.recordPoint(aFix)
+        queued.removeFirst().run()
+        reject = true
+        recorder.stop()
+
+        assertEquals(1, stops)
+        assertReleased()
+        assertFalse("no summary I/O on the caller", File(file.path + ".summary").exists())
+        reject = false
+        val saved = recorder.savedTracks.value.single()
+        var exported: List<TrackPoint>? = null
+        recorder.loadForExport(saved) { exported = it }
+        queued.removeFirst().run()
+        assertEquals(listOf(aFix), exported)
+        assertEquals(listOf(aFix), TrackRecorder(file).points.value)
+    }
+
+    @Test fun rejectedCloseOnServiceDeathDoesNotStopTheServiceRecursively() = with(Recording()) {
+        reject = true
+        recorder.onServiceDestroyed(requireNotNull(recorder.requestedServiceGeneration()))
+        assertEquals(0, stops)
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertReleased()
+        assertTrue(recorder.savedTracks.value.isEmpty())
+    }
+
+    @Test fun rejectedCloseLetsEveryAcceptedFixFinishBeforeWipingTheKey() = with(Recording()) {
+        val next = aFix.copy(latitude = -33.85, timeEpochMs = aFix.timeEpochMs + 1_000)
+        recorder.recordPoint(aFix)
+        recorder.recordPoint(next)
+        reject = true
+        recorder.onLocationAccessChanged(LocationAccess.Denied)
+
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(1, stops)
+        assertFalse(recorder.isRecording.value)
+        assertTrue(recorder.savingTrack.value)
+        assertTrue(recorder.hasRetainedRecordingKey())
+        queued.removeFirst().run()
+        assertTrue("the second fix still needs the key", copy.contentEquals(key))
+        assertEquals(1, awake)
+        queued.removeFirst().run()
+        assertReleased()
+        assertEquals(SavedTrack.Status.Recovered, recorder.savedTracks.value.single().status)
+        assertEquals(listOf(aFix, next), TrackRecorder(file).points.value)
+    }
+
+    @Test fun rejectedFixCannotLeaveAnExtraHoldOrStrandTheRejectedClose() = with(Recording()) {
+        recorder.recordPoint(aFix)
+        reject = true
+        recorder.recordPoint(aFix.copy(latitude = -33.85))
+
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(1, stops)
+        assertEquals("only the accepted fix holds the CPU", 1, awake)
+        queued.removeFirst().run()
+        assertReleased()
+        assertEquals(listOf(aFix), TrackRecorder(file).points.value)
     }
 
     @Test fun acceptedFixKeepsTheCpuAwakeUntilItsAppendHasRun() {

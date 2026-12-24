@@ -180,12 +180,17 @@ and `fsync`ed before it is published to observers. The append runs on the
 recorder's worker after the location callback has returned, and the system's
 own wake lock only covers that callback, so the recorder holds a partial wake
 lock from the moment a fix is queued until its append has run or been dropped.
-Stop, discard, append error,
-permission loss, GPS loss, activation timeout, or an unexpected service destroy
-clears the session generation and fills the retained key array with zero.
-The zero-fill is the last step of the queued close job, because that job still
-needs the key to seal the summary. Until it has run, the recorder reports the
-copy as retained.
+
+Stopping a recording or interrupting it after an append error, permission
+loss, GPS loss, activation timeout, or service destruction immediately
+revokes the session generation. The serial writer drains accepted fixes,
+attempts to seal the summary, and zeroes the session key during cleanup.
+If the writer rejects the close job, the last outstanding fix runs the close.
+If no fixes remain to be written, the recorder wipes the key immediately
+and keeps the receipt for any recorded points in memory. Export, removal,
+and the next save still check the log against that receipt. The recorder
+reports the key as retained until it is wiped.
+
 Expected stop clears that authority before stopping the service, so the later
 `onDestroy` callback is ignored and cannot recursively stop or re-interrupt it.
 

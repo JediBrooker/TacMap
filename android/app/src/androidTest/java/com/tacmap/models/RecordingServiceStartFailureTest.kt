@@ -13,16 +13,17 @@ import com.tacmap.app.TacticalApp
 import com.tacmap.map.FirstRunTips
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileInputStream
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs the real foreground service. Android kills the whole app when a service that was
@@ -48,24 +49,23 @@ class RecordingServiceStartFailureTest {
     @Before fun setUp() {
         assumeTrue(!app.trackRecorder.isRecording.value)
         original = app.trackRecorder
-        // from API 34 the service isnt allowed into the foreground without a real location grant
-        for (permission in listOf("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION")) {
-            val granted = instrumentation.uiAutomation
-                .executeShellCommand("pm grant ${context.packageName} android.permission.$permission")
-            FileInputStream(granted.fileDescriptor).use { it.readBytes() }
-            granted.close()
-        }
+        instrumentation.grantRecordingPermissions()
         // The first-run tips dialog would sit over the map.
         FirstRunTips.markSeen(context)
         folder.mkdirs()
     }
 
     @After fun tearDown() {
-        instrumentation.runOnMainSync { (slot.get(app) as TrackRecorder).stop() }
+        // JUnit also calls tearDown when the active-recording assumption skips the test.
+        instrumentation.runOnMainSync {
+            val recorder = slot.get(app) as TrackRecorder
+            if (original != null && recorder !== original) recorder.stop()
+        }
         instrumentation.waitForIdleSync()
         scenario?.close()
         original?.let { slot.set(app, it) }
         worker.shutdown()
+        assertTrue("recording writer did not drain", worker.awaitTermination(10, TimeUnit.SECONDS))
         folder.deleteRecursively()
     }
 
@@ -145,5 +145,22 @@ class RecordingServiceStartFailureTest {
         instrumentation.runOnMainSync { recorder.stop() }
         assertAppSurvivedAndServiceIsGone()
         assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
+    }
+
+    @Test fun rejectedCloseStillStopsTheRealServiceAndReleasesTheKey() {
+        val recorder = recorderInRunningApp()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+
+        instrumentation.runOnMainSync {
+            // Refuse the close job while allowing any accepted fixes to finish.
+            worker.shutdown()
+            recorder.stop()
+        }
+
+        assertAppSurvivedAndServiceIsGone()
+        assertTrue(worker.awaitTermination(10, TimeUnit.SECONDS))
+        assertFalse(recorder.savingTrack.value)
+        assertFalse(recorder.hasRetainedRecordingKey())
     }
 }
