@@ -93,12 +93,12 @@ struct OfflineReadinessSheet: View {
         return sync.room == nil ? Messages.fieldSyncIdle() : Messages.fieldSyncWaiting()
     }
 
-    private func fixLabel(at now: Date) -> String {
+    private func fix(at now: Date) -> FieldFix {
         guard let fix = location.lastLocation, CLLocationCoordinate2DIsValid(fix.coordinate),
               LiveLocationPermissionPolicy.shouldStartUpdates(for: location.authorisationStatus) else {
-            return Messages.fieldNoFix()
+            return .missing
         }
-        return FieldFix(age: now.timeIntervalSince(fix.timestamp), accuracy: fix.horizontalAccuracy).label
+        return FieldFix(age: now.timeIntervalSince(fix.timestamp), accuracy: fix.horizontalAccuracy)
     }
 
     var body: some View {
@@ -115,11 +115,13 @@ struct OfflineReadinessSheet: View {
                 }
                 Section {
                     TimelineView(.periodic(from: .now, by: 1)) { time in
-                        row(Messages.fieldFix(), fixLabel(at: time.date), "location", "readiness.gps", .location)
+                        let fix = fix(at: time.date)
+                        row(Messages.fieldFix(), fix.label, "location", "readiness.gps",
+                            fix.offersLocationAction ? .location : nil)
                     }
-                    row(Messages.fieldSpace(), storage.map {
-                        ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-                    } ?? Messages.fieldUnknown(), "internaldrive", "readiness.storage", .layers)
+                    // same size rule as the import screens, so it follows the app language
+                    row(Messages.fieldSpace(), storage.map { PDFBakeFormat.size($0) } ?? Messages.fieldUnknown(),
+                        "internaldrive", "readiness.storage", .layers)
                     row(Messages.fieldTracks(), trackSummary, "point.topleft.down.curvedto.point.bottomright.up",
                         "readiness.tracks", .tracks)
                 }
@@ -144,9 +146,11 @@ struct OfflineReadinessSheet: View {
             }
             .task {
                 storage = await Task.detached(priority: .utility) {
+                    // the figure the import checks go by: what iOS will actually hand over,
+                    // purgeable space included
                     let url = URL(fileURLWithPath: NSHomeDirectory())
-                    return try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-                        .volumeAvailableCapacity.map(Int64.init)
+                    return try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                        .volumeAvailableCapacityForImportantUsage
                 }.value
             }
         }
@@ -157,25 +161,36 @@ struct OfflineReadinessSheet: View {
         row(title, enabled ? Messages.fieldOn() : Messages.fieldOff(), icon, id, destination)
     }
 
+    /// A row with nowhere to go is plain text: no arrow, no tap, read out as one line.
+    @ViewBuilder
     private func row(_ title: String, _ detail: String, _ icon: String,
-                     _ id: String, _ destination: Destination) -> some View {
-        Button { open(destination) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 20)).frame(width: 24).foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.body.weight(.medium))
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                     _ id: String, _ destination: Destination?) -> some View {
+        let content = HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 20)).frame(width: 24).foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if destination != nil {
                 Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(detail))
-        .accessibilityIdentifier(id)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        if let destination {
+            Button { open(destination) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(detail))
+                .accessibilityIdentifier(id)
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(detail))
+                .accessibilityIdentifier(id)
+        }
     }
 }

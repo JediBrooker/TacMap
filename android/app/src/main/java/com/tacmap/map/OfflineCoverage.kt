@@ -70,13 +70,37 @@ internal enum class OfflineCoverage {
 internal sealed interface FieldFix {
     data object Missing : FieldFix
     data class Current(val seconds: Long, val metres: Int) : FieldFix
-    data class Stale(val seconds: Long, val metres: Int) : FieldFix
+    data class Stale(val seconds: Long, val metres: Int) : FieldFix {
+        /** "4000 s ago" is no use to anyone, so an old fix moves up to minutes and then hours. */
+        val age: Age
+            get() = when {
+                seconds < 120 -> Age(seconds, AgeUnit.Seconds)
+                seconds < 7_200 -> Age(seconds / 60, AgeUnit.Minutes)
+                else -> Age(seconds / 3_600, AgeUnit.Hours)
+            }
+    }
+
+    enum class AgeUnit { Seconds, Minutes, Hours }
+    data class Age(val value: Long, val unit: AgeUnit)
+
+    /**
+     * Whether tapping the row should go and sort location out. Only when theres no fix to
+     * show: with one, that action recentres the map on the user, and the coverage row above
+     * is judged at the crosshair they just panned to their destination.
+     */
+    val offersLocationAction: Boolean get() = this is Missing
 
     val label: String
         get() = when (this) {
             Missing -> Messages.fieldNoFix()
             is Current -> Messages.fieldFixDetail(seconds.toString(), metres.toString())
-            is Stale -> Messages.fieldFixStale(seconds.toString(), metres.toString())
+            is Stale -> age.let {
+                when (it.unit) {
+                    AgeUnit.Seconds -> Messages.fieldFixStale(it.value.toString(), metres.toString())
+                    AgeUnit.Minutes -> Messages.fieldFixStaleMinutes(it.value.toString(), metres.toString())
+                    AgeUnit.Hours -> Messages.fieldFixStaleHours(it.value.toString(), metres.toString())
+                }
+            }
         }
 
     companion object {

@@ -292,7 +292,8 @@ struct ContentView: View {
         _recordingCoordinator = StateObject(wrappedValue: RecordingCoordinator(
             requestAuthorization: { locationService.requestAuthorisation() },
             recorder: trackRecorder,
-            setBackgroundUpdates: { locationService.setBackgroundUpdates($0) }
+            setBackgroundUpdates: { locationService.setBackgroundUpdates($0) },
+            holdForStart: { RecordingStartHold.begin() }
         ))
     }
 
@@ -633,7 +634,6 @@ struct ContentView: View {
                 freehandCaptureOverlay
 
                 hudOverlay(bottomInset: geo.safeAreaInsets.bottom)
-                    .disabled(missionExport.isPreparing)
 
                 if missionExport.isPreparing {
                     VStack(spacing: 12) {
@@ -1433,6 +1433,10 @@ struct ContentView: View {
             .tourTarget(.header)
             .padding(.horizontal, 12)
             .reportsHeaderBottom()
+            // The HUD is locked while an export is being prepared, piece by piece and not as
+            // a whole: the REC pill below has to stay live, or you cant stop a recording
+            // until the export is done.
+            .disabled(missionExport.isPreparing)
 
             // The online-tiles warning used to sit here under the header, but
             // that's exactly where the live-tracking record badge goes, so they
@@ -1672,10 +1676,12 @@ struct ContentView: View {
             .animation(.easeInOut(duration: 0.18), value: drawingsPanelOpen)
             .animation(.easeInOut(duration: 0.18), value: canUndo)
             .animation(.easeInOut(duration: 0.18), value: canRedo)
+            .disabled(missionExport.isPreparing)
 
             Spacer(minLength: 0)
 
             hudBottomBar(bottomInset: bottomInset)
+                .disabled(missionExport.isPreparing)
         }
         .animation(.easeInOut(duration: 0.18),
                    value: mapVM.selectedWaypointID)

@@ -302,6 +302,9 @@ class SavedTrackStoreTest {
         recorder.onLocationAccessChanged(LocationAccess.Denied)
         main.drain()
         assertEquals(0, activations)
+        // the queued close job is what wipes the copy, so its still there until that runs
+        assertTrue(recorder.hasRetainedRecordingKey())
+        worker.drain()
         assertFalse(recorder.hasRetainedRecordingKey())
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
         recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { activations++ } }

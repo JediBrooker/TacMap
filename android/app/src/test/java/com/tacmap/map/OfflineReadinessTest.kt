@@ -27,6 +27,35 @@ class OfflineReadinessTest {
         assertEquals(OfflineCoverage.Unknown, OfflineCoverage.page(Offset(1f, 1f), emptyList()))
     }
 
+    @Test fun oldFixAgeIsGivenInMinutesAndHoursNotThousandsOfSeconds() {
+        fun age(seconds: Long) = FieldFix.Stale(seconds, 5).age
+        assertEquals(FieldFix.Age(119, FieldFix.AgeUnit.Seconds), age(119))
+        assertEquals(FieldFix.Age(2, FieldFix.AgeUnit.Minutes), age(120))
+        assertEquals(FieldFix.Age(119, FieldFix.AgeUnit.Minutes), age(7_199))
+        assertEquals(FieldFix.Age(2, FieldFix.AgeUnit.Hours), age(7_200))
+        assertEquals(FieldFix.Age(50, FieldFix.AgeUnit.Hours), age(180_000))
+    }
+
+    @Test fun onlyAMissingFixOffersTheLocationAction() {
+        // with a fix on screen that action recentres the map, which moves the crosshair the
+        // coverage row is being judged at
+        assertEquals(true, FieldFix.Missing.offersLocationAction)
+        assertEquals(false, FieldFix.Current(3, 5).offersLocationAction)
+        assertEquals(false, FieldFix.Stale(900, 5).offersLocationAction)
+    }
+
+    @Test fun coverageOfSourcesThatHaveNoBoundsYet() {
+        fun resolve(source: com.tacmap.calibration.MapSource) = OfflineCoverage.resolve(
+            source, 0.0, 0.0, pdfVisible = true, render = com.tacmap.map.render.pdf.PdfRenderStatus.Ready,
+        )
+        assertEquals(
+            OfflineCoverage.None,
+            resolve(com.tacmap.calibration.OnlineRasterMapSourceAndroid(com.tacmap.calibration.BasemapStyle.entries.first())),
+        )
+        assertEquals(OfflineCoverage.Loading, resolve(com.tacmap.calibration.MbtilesPlaceholderSource("id", "Pack")))
+        assertEquals(OfflineCoverage.Failed, resolve(com.tacmap.calibration.MbtilesUnavailableSource("id", "Pack")))
+    }
+
     @Test fun distinguishesStaleMissingAndCurrentGpsFixes() {
         assertEquals(FieldFix.Current(29, 5), FieldFix.read(29.9, 4.9))
         assertEquals(FieldFix.Stale(30, 7), FieldFix.read(30.0, 7.0))

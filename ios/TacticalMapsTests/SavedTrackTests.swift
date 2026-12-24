@@ -602,6 +602,196 @@ final class SavedTrackTests: XCTestCase {
 
     /// One finished outing whose summary is then removed, ie what a recording that got
     /// killed leaves behind: fixes on disk, no receipt.
+    /// Retry reads the log in the background now, so wait for it to land.
+    @MainActor private func whenRecovered(_ recorder: TrackRecorder) async {
+        guard recorder.isRecovering else { return }
+        let done = expectation(description: "recovery finished")
+        let token = recorder.$isRecovering.filter { !$0 }.prefix(1).sink { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 5)
+        token.cancel()
+    }
+
+    @MainActor func testLiveFixesDoNotFlipTheSavingFlag() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        var flips = 0
+        let flag = recorder.$hasPendingWrites.dropFirst().sink { _ in flips += 1 }
+        defer { flag.cancel() }
+        let written = expectation(description: "three fixes on disk")
+        var seen = 0
+        let trail = recorder.trailChanges.sink { change in
+            guard case .append(let points) = change else { return }
+            seen += points.count
+            if seen == 3 { written.fulfill() }
+        }
+        defer { trail.cancel() }
+        let start = Date()
+        for index in 0..<3 {
+            recorder.ingest(fix(10 + Double(index) / 1_000, at: start.addingTimeInterval(Double(index))))
+        }
+        await fulfillment(of: [written], timeout: 5)
+        // Only "Saving track…" reads this flag, and only once recording has stopped. Flipping
+        // it for every fix redrew the whole map screen twice a second for nothing.
+        XCTAssertEqual(flips, 0)
+        recorder.stop()
+        XCTAssertEqual(recorder.points.count, 3)
+    }
+
+    @MainActor func testRetryReadsTheLogOffTheMainThread() async throws {
+        try interruptedLog(fixes: 2)
+        try (Data(contentsOf: log) + Data("v1:torn\n".utf8)).write(to: log)
+        let lock = NSLock()
+        var onMain: [Bool] = []
+        let recorder = TrackRecorder(fileURL: log, openRecording: { url in
+            lock.withLock { onMain.append(Thread.isMainThread) }
+            return try FileHandle(forReadingFrom: url)
+        })
+        XCTAssertTrue(recorder.currentTrackBlocked)
+        XCTAssertEqual(lock.withLock { onMain }, [true], "the first read happens in init here")
+
+        recorder.retrySavedTrack()
+        await whenRecovered(recorder)
+        XCTAssertEqual(lock.withLock { onMain }, [true, false])
+        XCTAssertEqual(recorder.points.count, 2)
+        XCTAssertTrue(recorder.trackIncomplete)
+    }
+
+    @MainActor func testRetryStillWorksWhenTheLogVanishedMidRead() async throws {
+        try interruptedLog(fixes: 2)
+        var opens = 0
+        let recorder = TrackRecorder(fileURL: log, openRecording: { url in
+            opens += 1
+            // gone between looking at the file and opening it
+            if opens == 1 { throw CocoaError(.fileReadNoSuchFile) }
+            return try FileHandle(forReadingFrom: url)
+        })
+        XCTAssertTrue(recorder.currentTrackBlocked)
+        XCTAssertFalse(recorder.hasSavedTrack)
+
+        recorder.retrySavedTrack()
+        await whenRecovered(recorder)
+        XCTAssertFalse(recorder.currentTrackBlocked)
+        XCTAssertEqual(recorder.points.count, 2)
+    }
+
+    // MARK: the real entry points (coordinator + recorder) when things dont go to plan
+
+    @MainActor private func makeCoordinator(
+        for recorder: TrackRecorder, background: @escaping (Bool) -> Void
+    ) -> RecordingCoordinator {
+        RecordingCoordinator(requestAuthorization: {}, recorder: recorder, setBackgroundUpdates: background)
+    }
+
+    @MainActor private func whenRecording(_ coordinator: RecordingCoordinator) async {
+        let started = expectation(description: "recording")
+        let token = coordinator.$state.filter { $0 == .recording }.prefix(1).sink { _ in started.fulfill() }
+        await fulfillment(of: [started], timeout: 5)
+        token.cancel()
+    }
+
+    /// Call before the stop, wait after it.
+    @MainActor private func drain(of recorder: TrackRecorder) -> (XCTestExpectation, AnyCancellable) {
+        let drained = expectation(description: "stop drained")
+        let token = recorder.$hasPendingWrites.dropFirst().filter { !$0 }.prefix(1).sink { _ in drained.fulfill() }
+        return (drained, token)
+    }
+
+    @MainActor func testStartThatCannotGoAheadSurfacesTheRecordersReason() async throws {
+        try interruptedLog(fixes: 2)
+        try (Data(contentsOf: log) + Data("v1:torn\n".utf8)).write(to: log)
+        let recorder = TrackRecorder(fileURL: log)
+        var background: [Bool] = []
+        let coordinator = makeCoordinator(for: recorder) { background.append($0) }
+
+        coordinator.start(authorization: .authorizedWhenInUse)
+        // a start that cant go ahead answers straight away, theres nothing to wait for
+        guard case .interrupted(let message) = coordinator.state else {
+            return XCTFail("A blocked track must fail the start, got \(coordinator.state)")
+        }
+        XCTAssertNotNil(recorder.pendingPersistError)
+        XCTAssertEqual(message, recorder.pendingPersistError)
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertFalse(recorder.hasScopedRecordingKeyForTesting)
+        XCTAssertEqual(background, [false])
+        XCTAssertEqual(recorder.points.count, 2, "the readable part is still there to export")
+    }
+
+    @MainActor func testKeyLockedWhilePreparingCannotActivateTheWriter() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        var background: [Bool] = []
+        let coordinator = makeCoordinator(for: recorder) { background.append($0) }
+        let settled = expectation(description: "start settled")
+        let token = coordinator.$state.dropFirst().filter { $0 != .starting }.prefix(1).sink { _ in settled.fulfill() }
+        defer { token.cancel() }
+
+        coordinator.start(authorization: .authorizedWhenInUse)
+        XCTAssertEqual(coordinator.state, .starting)
+        // The worker preparing the log can still read the key. The main thread, which is
+        // where the new writer would be given its authority, finds the mission locked.
+        SafeStore.keyProvider = { [key] in
+            if Thread.isMainThread { throw DataKey.LockedError() }
+            return key
+        }
+        await fulfillment(of: [settled], timeout: 5)
+        guard case .interrupted = coordinator.state else {
+            return XCTFail("A relock during preparation must fail the start, got \(coordinator.state)")
+        }
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertFalse(recorder.hasScopedRecordingKeyForTesting)
+        XCTAssertEqual(background, [false])
+    }
+
+    @MainActor func testPermissionLossKeepsEveryFixThatWasAlreadyAccepted() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        var background: [Bool] = []
+        let coordinator = makeCoordinator(for: recorder) { background.append($0) }
+        coordinator.start(authorization: .authorizedWhenInUse)
+        await whenRecording(coordinator)
+
+        let start = Date()
+        for index in 0..<40 {
+            recorder.ingest(fix(10 + Double(index) / 1_000, at: start.addingTimeInterval(Double(index) / 50)))
+        }
+        let (drained, token) = drain(of: recorder)
+        defer { token.cancel() }
+        // revoked with most of those fixes still queued for the disk
+        coordinator.authorizationChanged(.denied)
+        guard case .interrupted = coordinator.state else { return XCTFail("\(coordinator.state)") }
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertFalse(recorder.hasScopedRecordingKeyForTesting)
+        await fulfillment(of: [drained], timeout: 10)
+
+        XCTAssertEqual(recorder.points.count, 40)
+        XCTAssertEqual(recorder.currentTrack?.status, .saved)
+        XCTAssertEqual(background, [true, false])
+        XCTAssertEqual(TrackRecorder(fileURL: log).points.count, 40)
+    }
+
+    @MainActor func testRestartQueuedBehindACancelledStartStillRecords() async throws {
+        let recorder = TrackRecorder(fileURL: log)
+        var background: [Bool] = []
+        let coordinator = makeCoordinator(for: recorder) { background.append($0) }
+
+        coordinator.start(authorization: .authorizedWhenInUse)
+        // still preparing, so this cancels it rather than stopping a recording
+        coordinator.stop()
+        XCTAssertEqual(coordinator.state, .idle)
+        coordinator.start(authorization: .authorizedWhenInUse)
+        XCTAssertEqual(coordinator.state, .starting)
+        await whenRecording(coordinator)
+        XCTAssertTrue(recorder.isRecording)
+        XCTAssertEqual(background, [false, true])
+
+        recorder.ingest(fix(10))
+        let (drained, token) = drain(of: recorder)
+        defer { token.cancel() }
+        coordinator.stop()
+        await fulfillment(of: [drained], timeout: 5)
+        XCTAssertEqual(recorder.points.count, 1)
+        XCTAssertEqual(recorder.currentTrack?.status, .saved)
+        XCTAssertFalse(recorder.hasScopedRecordingKeyForTesting)
+    }
+
     @MainActor private func interruptedLog(fixes: Int = 2) throws {
         let recorder = TrackRecorder(fileURL: log)
         XCTAssertTrue(recorder.start())
@@ -734,7 +924,7 @@ final class SavedTrackTests: XCTestCase {
         XCTAssertFalse(recorder.trackIncomplete, "A rolled back write leaves a clean log, not a damaged one")
     }
 
-    @MainActor func testDiscardOnlyRemovesTheLogThatWasShown() throws {
+    @MainActor func testDiscardOnlyRemovesTheLogThatWasShown() async throws {
         try interruptedLog(fixes: 1)
         let shown = try Data(contentsOf: log) + Data("v1:torn\n".utf8)
         try shown.write(to: log)
@@ -750,6 +940,7 @@ final class SavedTrackTests: XCTestCase {
 
         // Retry puts whats really there on screen, and then the confirmation counts
         recorder.retrySavedTrack()
+        await whenRecovered(recorder)
         XCTAssertTrue(recorder.discard())
         XCTAssertFalse(FileManager.default.fileExists(atPath: log.path))
     }

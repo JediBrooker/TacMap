@@ -408,6 +408,10 @@ object Messages {
         L10n.message("id.field_fix_detail", "%1\$s s ago · ±%2\$s m", seconds, metres)
     fun fieldFixStale(seconds: String, metres: String): String =
         L10n.message("id.field_fix_stale", "Last fix is stale · %1\$s s ago · ±%2\$s m", seconds, metres)
+    fun fieldFixStaleHours(hours: String, metres: String): String =
+        L10n.message("id.field_fix_stale_hours", "Last fix is stale · %1\$s h ago · ±%2\$s m", hours, metres)
+    fun fieldFixStaleMinutes(minutes: String, metres: String): String =
+        L10n.message("id.field_fix_stale_minutes", "Last fix is stale · %1\$s min ago · ±%2\$s m", minutes, metres)
     fun fieldLookups(): String =
         L10n.message("id.field_lookups", "Online lookups")
     fun fieldMap(): String =
@@ -660,10 +664,6 @@ object Messages {
         L10n.message("id.night_mode_turn_off", "Turn off night mode")
     fun nightModeTurnOn(): String =
         L10n.message("id.night_mode_turn_on", "Turn on night mode")
-    fun onlineBasemapsDisabled(): String =
-        L10n.message("id.online_basemaps_disabled", "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.")
-    fun onlineBasemapsDisabledMessage(): LocalizedMessage =
-        LocalizedMessage("id.online_basemaps_disabled", "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.", listOf())
     fun paywallFullVersionIncludes(): String =
         L10n.message("id.paywall_full_version_includes", "Symbology, drawings, measure, elevation and line of sight, weather, track recording, GPX/KML/GeoJSON import and export, TacMap Chat, Unit Sync and the Esri basemaps.")
     fun paywallLockedFeatureDetail(feature: String): String =

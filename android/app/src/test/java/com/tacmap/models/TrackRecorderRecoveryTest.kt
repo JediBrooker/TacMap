@@ -72,6 +72,39 @@ class TrackRecorderRecoveryTest {
         return generation
     }
 
+    @Test fun savedTracksCountAsLoadingUntilTheFirstListingIsBack() {
+        interruptedLog(first, second)
+        val listing = Queue()
+        val recorder = TrackRecorder(
+            logFile = file, archiveWorker = listing, recordingKeyProvider = { key.copyOf() },
+        )
+        // recovery has run, the folder hasnt been listed. "no saved tracks" would be a guess
+        assertFalse(recorder.libraryLoaded.value)
+
+        listing.drain()
+        assertTrue(recorder.libraryLoaded.value)
+        assertEquals(1, recorder.savedTracks.value.size)
+    }
+
+    @Test fun lockedKeyLeavesSavedTracksLoadingUntilTheUnlock() {
+        interruptedLog(first, second)
+        lock()
+        val recorder = TrackRecorder(file) { key.copyOf() }
+        assertFalse("nothing could be read yet", recorder.libraryLoaded.value)
+
+        unlock()
+        recorder.reloadAfterUnlock()
+        assertTrue(recorder.libraryLoaded.value)
+    }
+
+    @Test fun folderThatCannotBeListedStillStopsLoading() {
+        // the saved folder is a file here, so listing it fails. thats an answer (the warning
+        // row), not a reason to show "loading" for ever
+        File(root.root, "saved").writeText("not a folder")
+        val recorder = TrackRecorder(file) { key.copyOf() }
+        assertTrue(recorder.libraryLoaded.value)
+    }
+
     /** A current log holding [points], written the way a recording that got killed leaves it. */
     private fun interruptedLog(vararg points: TrackPoint) {
         TrackLog.prepareEmpty(file)

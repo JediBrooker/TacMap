@@ -412,6 +412,64 @@ final class TrackRecorderSecurityTests: XCTestCase {
         XCTAssertNil(recorder.persistError)
     }
 
+    /// A start can outlive the tap: it may be queued behind the previous outing draining, and
+    /// background location only comes on once the log is ready. If the app is sent to the
+    /// background in between, iOS is free to suspend it and the recording never begins.
+    func testStartHoldsTheAppAliveUntilItHasSettled() {
+        var taken = 0
+        var released = 0
+        var finish: ((Bool) -> Void)?
+        let coordinator = RecordingCoordinator(
+            requestAuthorization: {},
+            startDurableRecording: { finish = $0 },
+            stopRecording: {},
+            setBackgroundUpdates: { _ in },
+            recordingError: { nil },
+            holdForStart: { taken += 1; return { released += 1 } }
+        )
+        coordinator.start(authorization: .authorizedWhenInUse)
+        XCTAssertEqual(coordinator.state, .starting)
+        XCTAssertEqual(taken, 1)
+        XCTAssertEqual(released, 0, "still preparing")
+
+        finish?(true)
+        XCTAssertEqual(coordinator.state, .recording)
+        XCTAssertEqual(released, 1)
+    }
+
+    func testStartHoldIsLetGoWhenTheStartFailsOrIsStopped() {
+        var released = 0
+        var finish: ((Bool) -> Void)?
+        func coordinator() -> RecordingCoordinator {
+            RecordingCoordinator(
+                requestAuthorization: {},
+                startDurableRecording: { finish = $0 },
+                stopRecording: {},
+                setBackgroundUpdates: { _ in },
+                recordingError: { nil },
+                holdForStart: { { released += 1 } }
+            )
+        }
+        let failed = coordinator()
+        failed.start(authorization: .authorizedWhenInUse)
+        finish?(false)
+        XCTAssertEqual(released, 1)
+
+        let stopped = coordinator()
+        stopped.start(authorization: .authorizedWhenInUse)
+        stopped.stop()
+        XCTAssertEqual(released, 2)
+        // the late answer from the stopped start must not let go a second time
+        finish?(true)
+        XCTAssertEqual(released, 2)
+        XCTAssertEqual(stopped.state, .idle)
+
+        let revoked = coordinator()
+        revoked.start(authorization: .authorizedWhenInUse)
+        revoked.authorizationChanged(.denied)
+        XCTAssertEqual(released, 3)
+    }
+
     func testRecordingWaitsForPermissionThenStartsExactlyOnceAfterDurableSetup() {
         var authorizationRequests = 0
         var durableStarts = 0

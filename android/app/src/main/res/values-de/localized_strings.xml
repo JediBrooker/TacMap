@@ -187,7 +187,7 @@
     <string name="field_archive_warning">"Einige gespeicherte Tracks konnten nicht geöffnet werden. Die Dateien bleiben erhalten."</string>
     <string name="field_background">"Standortfreigabe im Hintergrund"</string>
     <string name="field_basemaps">"Onlinekarten"</string>
-    <string name="field_bearing">"Gitter-Magnetisch-Winkel, %1$s. Tippen zum Wechseln der Einheit."</string>
+    <string name="field_bearing">"Gitter-magnetischer Winkel, %1$s. Tippen zum Wechseln der Einheit."</string>
     <string name="field_check_track">"Gespeicherte Aufzeichnung prüfen"</string>
     <string name="field_close_prompt">"Kartenhinweis ausblenden"</string>
     <string name="field_distance">"Entfernung"</string>
@@ -195,6 +195,8 @@
     <string name="field_fix">"Letzte GPS-Position"</string>
     <string name="field_fix_detail">"Vor %1$s s · ±%2$s m"</string>
     <string name="field_fix_stale">"Position veraltet · vor %1$s s · ±%2$s m"</string>
+    <string name="field_fix_stale_hours">"Position veraltet · vor %1$s h · ±%2$s m"</string>
+    <string name="field_fix_stale_minutes">"Position veraltet · vor %1$s min · ±%2$s m"</string>
     <string name="field_lookups">"Onlineabfragen"</string>
     <string name="field_map">"Kartenabdeckung"</string>
     <string name="field_map_inside">"Fadenkreuz im Kartenbereich"</string>
@@ -217,7 +219,7 @@
     <string name="field_space">"Freier Speicher"</string>
     <string name="field_sync_active">"Verbunden"</string>
     <string name="field_sync_idle">"Keinem Raum beigetreten"</string>
-    <string name="field_sync_sharing">"Standortfreigabe über Einheiten-Sync"</string>
+    <string name="field_sync_sharing">"Standortfreigabe über Unit Sync"</string>
     <string name="field_sync_waiting">"Verbindung wird hergestellt oder steht aus"</string>
     <string name="field_tracks">"Gespeicherte Tracks"</string>
     <string name="field_unknown">"Nicht verfügbar"</string>
@@ -308,7 +310,6 @@
     <string name="night_mode_title">"Nachtmodus"</string>
     <string name="night_mode_turn_off">"Nachtmodus ausschalten"</string>
     <string name="night_mode_turn_on">"Nachtmodus einschalten"</string>
-    <string name="online_basemaps_disabled">"Online-Grundkarten sind deaktiviert. Importiere ein Offline-Kartenpaket oder aktiviere Online-Kartenkacheln unter „Einstellungen, Datenschutz und OPSEC“."</string>
     <string name="paywall_full_version_includes">"Symbole, Zeichnungen, Messen, Höhenprofil und Sichtlinie, Wetter, Trackaufzeichnung, GPX/KML/GeoJSON-Import und -Export, TacMap Chat, Unit Sync und die Esri-Basiskarten."</string>
     <string name="paywall_locked_feature_detail">"%1$s ist im einmaligen Kauf enthalten. GeoPDF-, PDF- und MBTiles-Karten öffnen, OpenTopoMap und deine Live-Position bleiben dauerhaft kostenlos."</string>
     <string name="paywall_locked_feature_title">"Teil der Vollversion"</string>
@@ -1113,7 +1114,6 @@
     <string name="ui_no_room_messages_yet_e615e8c1">"Noch keine Raumnachrichten"</string>
     <string name="ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_35eaaf26">"Noch keine Symbole. Verschiebe das Fadenkreuz auf ein Merkmal und füge unten einen Marker, eine Einheit oder einen Auftrag hinzu."</string>
     <string name="ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed">"es verlassen keine Kachelanfragen das Gerät. Bei Aktivierung können Google, Esri oder "</string>
-    <string name="ui_no_track_recorded_yet_6459b08a">"Noch kein Track aufgezeichnet."</string>
     <string name="ui_none_dc937b59">"Keine"</string>
     <string name="ui_north_reference_pending_36809d8f">"Nordbezug ausstehend"</string>
     <string name="ui_north_up_81ce6533">"Norden oben"</string>

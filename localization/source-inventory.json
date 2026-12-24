@@ -2892,6 +2892,13 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "android/app/src/main/java/com/tacmap/models/FixWakeLock.kt",
+    "platform": "android",
+    "area": "recording-export",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Read in full: a wake lock held between a GPS fix being queued and written. It has no user-facing text; the only string is the wake lock tag, which Android shows in battery diagnostics only."
+  },
+  {
     "path": "android/app/src/main/java/com/tacmap/models/SavedTrackStore.kt",
     "platform": "android",
     "area": "recording-export",

@@ -101,8 +101,14 @@ class MapPositionInstrumentedTest {
             val bearing = By.descContains("G-M")
             val formatChip = find(format)
             assertTrue("Format hit area", formatChip.visibleBounds.height() >= target)
+            assertTrue("Format chip is a button", formatChip.isClickable && formatChip.isEnabled)
             val compass = find(bearing)
             assertTrue("Bearing hit area", compass.visibleBounds.height() >= target)
+            assertTrue("Bearing chip is a button", compass.isClickable && compass.isEnabled)
+            // The hint already says whats on the chip. If the chip's own text is a second
+            // node, TalkBack stops on it again right after the button.
+            assertEquals("Format chip is read once", 0, device.findObjects(By.text("MGRS")).size)
+            assertEquals("Bearing chip is read once", 0, device.findObjects(By.textContains("G-M")).size)
             // Material puts the click action on the button around the text node.
             val label = find(add)
             val button = if (label.isClickable) label else requireNotNull(label.parent)
@@ -113,7 +119,10 @@ class MapPositionInstrumentedTest {
             find(By.desc(L10n.text("Menu"))).click()
             find(By.text(com.tacmap.localization.Messages.fieldReadiness())).click()
             find(By.text(com.tacmap.localization.Messages.fieldTracks())).click()
-            find(By.text(com.tacmap.localization.Messages.fieldNoTracks()))
+            // The sheet's own Done button, so this doesnt care whether the emulator already
+            // has a saved track on it. (The offline prompt above still needs an install with
+            // no offline map selected, thats the only state it exists in.)
+            find(By.text(L10n.text("Done")))
         }
     }
 

@@ -195,6 +195,8 @@
     <string name="field_fix">"Last GPS fix"</string>
     <string name="field_fix_detail">"%1$s s ago · ±%2$s m"</string>
     <string name="field_fix_stale">"Last fix is stale · %1$s s ago · ±%2$s m"</string>
+    <string name="field_fix_stale_hours">"Last fix is stale · %1$s h ago · ±%2$s m"</string>
+    <string name="field_fix_stale_minutes">"Last fix is stale · %1$s min ago · ±%2$s m"</string>
     <string name="field_lookups">"Online lookups"</string>
     <string name="field_map">"Map coverage"</string>
     <string name="field_map_inside">"Crosshair inside map bounds"</string>
@@ -308,7 +310,6 @@
     <string name="night_mode_title">"Night mode"</string>
     <string name="night_mode_turn_off">"Turn off night mode"</string>
     <string name="night_mode_turn_on">"Turn on night mode"</string>
-    <string name="online_basemaps_disabled">"Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy &amp; OPSEC."</string>
     <string name="paywall_full_version_includes">"Symbology, drawings, measure, elevation and line of sight, weather, track recording, GPX/KML/GeoJSON import and export, TacMap Chat, Unit Sync and the Esri basemaps."</string>
     <string name="paywall_locked_feature_detail">"%1$s is included in the one-time unlock. Opening GeoPDF, PDF and MBTiles maps, OpenTopoMap and your live position stay free for good."</string>
     <string name="paywall_locked_feature_title">"Part of the full version"</string>
@@ -1113,7 +1114,6 @@
     <string name="ui_no_room_messages_yet_e615e8c1">"No room messages yet"</string>
     <string name="ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_35eaaf26">"No symbols yet. Pan the crosshair to a feature and add a marker, unit, or task below."</string>
     <string name="ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed">"no tile request leaves the device. Turning it on lets Google, Esri or "</string>
-    <string name="ui_no_track_recorded_yet_6459b08a">"No track recorded yet."</string>
     <string name="ui_none_dc937b59">"None"</string>
     <string name="ui_north_reference_pending_36809d8f">"north reference pending"</string>
     <string name="ui_north_up_81ce6533">"North Up"</string>

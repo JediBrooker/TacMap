@@ -30,7 +30,7 @@ In Dezimalfeldern wird das Dezimalzeichen der gewählten Sprache unterstützt; e
 
 ## Aufzeichnen und exportieren
 
-Starte eine Trackaufzeichnung ausdrücklich im Kartenmenü. Dafür ist genauer Standortzugriff erforderlich. Die Aufzeichnung zeigt einen aktiven Status; Android verwendet zusätzlich eine dauerhafte Benachrichtigung. Beende die Aufzeichnung, bevor du sie als GPX exportierst.
+Starte eine Trackaufzeichnung ausdrücklich im Kartenmenü. Dafür ist genauer Standortzugriff erforderlich. Die Aufzeichnung zeigt einen aktiven Status; Android verwendet zusätzlich eine dauerhafte Benachrichtigung. Exportiere einen Track unter **Gespeicherte Tracks** als GPX. Ein Export während der Aufzeichnung enthält die bis dahin aufgezeichneten Punkte, und die Aufzeichnung läuft weiter.
 
 **Alle Einsatzobjekte exportieren** erstellt GeoJSON für Symbole, Wegpunkte, Zeichnungen und Ebenen. Tracks werden separat als GPX exportiert. Exportierte Dateien können genaue Positionen, Notizen und Zeitangaben enthalten. Du bestimmst das Ziel über den Systemdialog.
 

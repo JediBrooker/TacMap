@@ -31,6 +31,23 @@ final class MissionExportTests: XCTestCase {
         XCTAssertTrue(responded, "The main actor was blocked for the whole export")
     }
 
+    func testCancelledShareActivityKeepsTheFileForAnotherGo() {
+        // the share sheet was closed without picking anything
+        XCTAssertTrue(ShareSheetView.removesFiles(after: nil, completed: false))
+        XCTAssertTrue(ShareSheetView.removesFiles(after: .mail, completed: true))
+        // Mail was opened and cancelled. The sheet is still up, and the next thing the
+        // user picks has to find the file there.
+        XCTAssertFalse(ShareSheetView.removesFiles(after: .mail, completed: false))
+    }
+
+    @MainActor func testSymbolImageCacheKeepsSizesApart() throws {
+        let spec = MilitarySymbolSpec(affiliation: .hostile, echelon: .team)
+        let large = try XCTUnwrap(MilitarySymbolRenderer.image(for: spec, size: 96))
+        let small = try XCTUnwrap(MilitarySymbolRenderer.image(for: spec, size: 24))
+        XCTAssertGreaterThan(large.size.width, small.size.width,
+                             "a KMZ icon must not come out at whatever size the map drew first")
+    }
+
     func testMissionEncodingLeavesTheMainActorResponsive() async throws {
         let points = pins(1_000)
         try await checkResponsiveness {
@@ -59,23 +76,31 @@ final class MissionExportTests: XCTestCase {
     }
 
     func testCancellingAMissionInProgressLeavesNoFile() async throws {
-        let points = pins(1_000)
         let directory = try ExportFileSecurity.freshURL(fileName: "probe").deletingLastPathComponent()
         let original = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
-        let before = SyncCostCounters.value(SyncCostCounters.geoJSONExport)
-        let work = Task { @MainActor in
-            try await MissionObjectExport.exportToFile(waypoints: points, drawings: [], layers: [layer])
+        // The cancel has to land while the export is still running. A small export can be
+        // finished first on a fast machine, and that says nothing about cancelling, so go
+        // bigger until one is caught in flight.
+        var caughtInFlight = false
+        for count in [1_000, 8_000, 64_000] where !caughtInFlight {
+            let points = pins(count)
+            let before = SyncCostCounters.value(SyncCostCounters.geoJSONExport)
+            let work = Task { @MainActor in
+                try await MissionObjectExport.exportToFile(waypoints: points, drawings: [], layers: [layer])
+            }
+            for _ in 0..<1_000 {
+                if SyncCostCounters.value(SyncCostCounters.geoJSONExport) > before { break }
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
+            work.cancel()
+            do {
+                // it finished before the cancel got there. clean up and try a bigger one
+                ExportFileSecurity.remove(try await work.value)
+            } catch is CancellationError {
+                caughtInFlight = true
+            }
         }
-        for _ in 0..<1_000 {
-            if SyncCostCounters.value(SyncCostCounters.geoJSONExport) > before { break }
-            try await Task.sleep(nanoseconds: 1_000_000)
-        }
-        work.cancel()
-        do {
-            let url = try await work.value
-            ExportFileSecurity.remove(url)
-            XCTFail("The cancelled export returned a file")
-        } catch is CancellationError {}
+        XCTAssertTrue(caughtInFlight, "No export noticed the cancel while it was running")
         let remaining = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
         XCTAssertTrue(remaining.isSubset(of: original))
     }

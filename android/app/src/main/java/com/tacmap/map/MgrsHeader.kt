@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -190,7 +191,12 @@ fun MgrsHeader(
             if (gridMagneticDegrees != null) {
                 val angle = formatGridMagnetic(gridMagneticDegrees, gmMils)
                 if (onToggleBearingUnit != null) {
-                    HeaderControl(angle, Messages.fieldBearing(angle), "header.bearing", onToggleBearingUnit)
+                    HeaderControl(
+                        angle, Messages.fieldBearing(angle), "header.bearing", onToggleBearingUnit,
+                        clickLabel = L10n.text(
+                            if (gmMils) "Show grid-magnetic angle in degrees" else "Show grid-magnetic angle in mils"
+                        ),
+                    )
                 } else FittedHudText(angle, Color.White, 11.sp, 14.sp)
             }
         }
@@ -218,11 +224,15 @@ fun MgrsHeader(
 
 /** The hit area includes the padding around the chip. Only the coordinate copies or pins. */
 @Composable
-private fun HeaderControl(label: String, hint: String, tag: String, action: () -> Unit) {
+private fun HeaderControl(
+    label: String, hint: String, tag: String, action: () -> Unit, clickLabel: String? = null,
+) {
     Box(
         Modifier.testTag(tag)
-            .clickable(role = Role.Button, onClick = action)
-            .semantics { contentDescription = hint }
+            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = action)
+            // the hint already says whats on the chip, so drop the chip text for TalkBack
+            // or it gets read out a second time
+            .clearAndSetSemantics { contentDescription = hint }
             .sizeIn(minHeight = 48.dp, minWidth = 48.dp, maxWidth = 120.dp),
         contentAlignment = Alignment.Center
     ) {

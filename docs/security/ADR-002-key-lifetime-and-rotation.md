@@ -176,9 +176,16 @@ requested, and stops itself. Every stop, including the user's, goes through the
 recorder so that this rule is applied in one place.
 
 Each accepted fix is sealed and appended with the recorder-owned key, flushed,
-and `fsync`ed before it is published to observers. Stop, discard, append error,
+and `fsync`ed before it is published to observers. The append runs on the
+recorder's worker after the location callback has returned, and the system's
+own wake lock only covers that callback, so the recorder holds a partial wake
+lock from the moment a fix is queued until its append has run or been dropped.
+Stop, discard, append error,
 permission loss, GPS loss, activation timeout, or an unexpected service destroy
 clears the session generation and fills the retained key array with zero.
+The zero-fill is the last step of the queued close job, because that job still
+needs the key to seal the summary. Until it has run, the recorder reports the
+copy as retained.
 Expected stop clears that authority before stopping the service, so the later
 `onDestroy` callback is ignored and cannot recursively stop or re-interrupt it.
 
@@ -315,7 +322,12 @@ Android tests must cover:
 - no service stop ahead of an undelivered start command (failed preparation or
   a stop right after Start), run against the real service on a device because a
   JVM test cannot observe the termination;
-- retained-key removal on stop, failure, discard, permission loss, and timeout;
+- retained-key removal on stop, failure, discard, permission loss, and timeout,
+  checked on the bytes of the retained array, and the copy still reported as
+  retained until the queued close job that writes the summary has zeroed it;
+- a wake lock held from a fix being queued until its append has run or been
+  dropped, released once for overlapping fixes, and never able to cost a fix
+  when it cannot be acquired;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.
 
@@ -331,8 +343,9 @@ iOS tests must cover:
   cleanup retry, disable ordering, and preservation/fail-closed behavior under
   injected Keychain failures.
 
-Boolean test seams prove that a recorder no longer owns a key reference. They do
-not inspect residual allocator memory. Android's explicit `fill(0)` is also
+Boolean test seams prove that a recorder no longer owns a key reference. On
+Android a test also reads the retained array itself and checks that every byte
+is zero after each way out. Neither inspects residual allocator memory. Android's explicit `fill(0)` is also
 subject to normal managed-runtime limitations and is not a hardware erasure
 claim.
 

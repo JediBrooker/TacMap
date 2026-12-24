@@ -28,7 +28,7 @@ Move the crosshair to your target and use **Symbology** or the add control. Use 
 
 Decimal fields accept the selected language's decimal separator and a decimal point. Avoid ambiguous thousands separators. Follow each coordinate field's format guidance.
 
-Start track recording explicitly from the map menu and grant precise location access. The app shows recording status; Android also uses an ongoing notification. Stop recording before exporting GPX. **Export All Mission Objects** produces GeoJSON for symbols, waypoints, drawings and layers. Tracks export separately as GPX. Exported files may contain precise positions, notes and timestamps. You choose the destination in the system interface.
+Start track recording explicitly from the map menu and grant precise location access. The app shows recording status; Android also uses an ongoing notification. Export a track as GPX from **Saved Tracks**. An export made while recording holds the points recorded so far, and recording carries on. **Export All Mission Objects** produces GeoJSON for symbols, waypoints, drawings and layers. Tracks export separately as GPX. Exported files may contain precise positions, notes and timestamps. You choose the destination in the system interface.
 
 ## Unit Sync and Chat
 

@@ -66,6 +66,7 @@ internal fun SavedTracksSheet(
     val blocked by recorder.currentTrackBlocked.collectAsState()
     val archiveWarning by recorder.archiveWarning.collectAsState()
     val unreadableTracks by recorder.unreadableTracks.collectAsState()
+    val loaded by recorder.libraryLoaded.collectAsState()
     var pendingRemoval by remember { mutableStateOf<SavedTrack?>(null) }
     var pendingUnreadable by remember { mutableStateOf<SavedTrackStore.Unreadable?>(null) }
     var pendingCurrentDiscard by remember { mutableStateOf(false) }
@@ -135,10 +136,15 @@ internal fun SavedTracksSheet(
                 }
                 if (!blocked && !archiveWarning && saved.isEmpty() && current == null) {
                     item {
-                        Text(
-                            if (recording) Messages.fieldNoFix() else Messages.fieldNoTracks(),
-                            Modifier.padding(vertical = 20.dp),
-                        )
+                        // until the folder has been read once we dont know its empty
+                        if (!loaded && !recording) {
+                            CircularProgressIndicator(Modifier.padding(vertical = 20.dp).size(24.dp))
+                        } else {
+                            Text(
+                                if (recording) Messages.fieldNoFix() else Messages.fieldNoTracks(),
+                                Modifier.padding(vertical = 20.dp),
+                            )
+                        }
                     }
                 }
             }

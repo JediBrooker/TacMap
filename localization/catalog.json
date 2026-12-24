@@ -2114,13 +2114,6 @@
       "ios"
     ]
   },
-  "ui_no_track_recorded_yet_start_recording_from_the_m_6a1cbbae": {
-    "en": "No track recorded yet. Start recording from the menu, move, then export.",
-    "de": "Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track.",
-    "platforms": [
-      "ios"
-    ]
-  },
   "ui_format_gpx_1_1_opens_in_garmin_strava_gaia_gps_q_62b5b993": {
     "en": "Format: GPX 1.1 - opens in Garmin, Strava, Gaia GPS, QGIS, Google Earth, and most GPS tools.",
     "de": "Format: GPX 1.1 – kompatibel mit Garmin, Strava, Gaia GPS, QGIS, Google Earth und den meisten GPS-Anwendungen.",
@@ -5585,13 +5578,6 @@
   "ui_no_app_available_to_export_geojson_a96e2df5": {
     "en": "No app available to export GeoJSON.",
     "de": "Keine App zum Exportieren von GeoJSON verfügbar.",
-    "platforms": [
-      "android"
-    ]
-  },
-  "ui_no_track_recorded_yet_6459b08a": {
-    "en": "No track recorded yet.",
-    "de": "Noch kein Track aufgezeichnet.",
     "platforms": [
       "android"
     ]
@@ -14045,19 +14031,6 @@
       }
     ]
   },
-  "online_basemaps_disabled": {
-    "en": "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.",
-    "de": "Online-Grundkarten sind deaktiviert. Importiere ein Offline-Kartenpaket oder aktiviere Online-Kartenkacheln unter „Einstellungen, Datenschutz und OPSEC“.",
-    "platforms": [
-      "android",
-      "ios"
-    ],
-    "legacy": false,
-    "accessor": "onlineBasemapsDisabled",
-    "deferred": true,
-    "context": "Complete CustomMapScreen message. Arguments are formatted counts, selected interval text, a recovery filename or a separately localised import suffix; preserve security guarantees and user actions.",
-    "parameters": []
-  },
   "basemap_recovery_required": {
     "en": "The saved basemap details could not be authenticated. A recovery copy and all imported maps were preserved. Tap Retry to reset the saved choice to the online map, or import/select a replacement map.",
     "de": "Die gespeicherten Grundkartendetails konnten nicht authentifiziert werden. Eine Wiederherstellungskopie und alle importierten Karten blieben erhalten. Tippe auf „Erneut versuchen“, um die gespeicherte Auswahl auf die Online-Karte zurückzusetzen, oder importiere/wähle eine Ersatzkarte.",
@@ -21279,7 +21252,7 @@
   },
   "field_sync_sharing": {
     "en": "Unit Sync location sharing",
-    "de": "Standortfreigabe über Einheiten-Sync",
+    "de": "Standortfreigabe über Unit Sync",
     "platforms": [
       "ios",
       "android"
@@ -21300,7 +21273,7 @@
   },
   "field_bearing": {
     "en": "Grid-magnetic angle, {1}. Tap to change units.",
-    "de": "Gitter-Magnetisch-Winkel, {1}. Tippen zum Wechseln der Einheit.",
+    "de": "Gitter-magnetischer Winkel, {1}. Tippen zum Wechseln der Einheit.",
     "platforms": [
       "ios",
       "android"
@@ -21462,5 +21435,47 @@
     "accessor": "trackUnreadableRow",
     "legacy": false,
     "context": "Saved track library and recording status. Row title for an archived track file that cannot be opened; the row offers a confirmed delete."
+  },
+  "field_fix_stale_minutes": {
+    "en": "Last fix is stale · {1} min ago · ±{2} m",
+    "de": "Position veraltet · vor {1} min · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStaleMinutes",
+    "legacy": false,
+    "context": "Local offline readiness check, Last GPS fix row. Shown when the last fix is old. Values in order are whole minutes, metres.",
+    "parameters": [
+      {
+        "name": "minutes",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_fix_stale_hours": {
+    "en": "Last fix is stale · {1} h ago · ±{2} m",
+    "de": "Position veraltet · vor {1} h · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStaleHours",
+    "legacy": false,
+    "context": "Local offline readiness check, Last GPS fix row. Shown when the last fix is old. Values in order are whole hours, metres.",
+    "parameters": [
+      {
+        "name": "hours",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
   }
 }

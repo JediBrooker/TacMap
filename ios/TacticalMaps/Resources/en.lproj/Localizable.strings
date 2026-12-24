@@ -142,6 +142,8 @@
 "id.field_fix" = "Last GPS fix";
 "id.field_fix_detail" = "%1$@ s ago · ±%2$@ m";
 "id.field_fix_stale" = "Last fix is stale · %1$@ s ago · ±%2$@ m";
+"id.field_fix_stale_hours" = "Last fix is stale · %1$@ h ago · ±%2$@ m";
+"id.field_fix_stale_minutes" = "Last fix is stale · %1$@ min ago · ±%2$@ m";
 "id.field_lookups" = "Online lookups";
 "id.field_map" = "Map coverage";
 "id.field_map_inside" = "Crosshair inside map bounds";
@@ -259,7 +261,6 @@
 "id.night_mode_title" = "Night mode";
 "id.night_mode_turn_off" = "Turn off night mode";
 "id.night_mode_turn_on" = "Turn on night mode";
-"id.online_basemaps_disabled" = "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.";
 "id.paywall_full_version_includes" = "Symbology, drawings, measure, elevation and line of sight, weather, track recording, GPX/KML/GeoJSON import and export, TacMap Chat, Unit Sync and the Esri basemaps.";
 "id.paywall_locked_feature_detail" = "%1$@ is included in the one-time unlock. Opening GeoPDF, PDF and MBTiles maps, OpenTopoMap and your live position stay free for good.";
 "id.paywall_locked_feature_title" = "Part of the full version";
@@ -1582,8 +1583,6 @@
 "No room messages yet" = "No room messages yet";
 "id.ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_02534e2d" = "No symbols yet. Pan the crosshair to a feature and tap “Add at Crosshair” below.";
 "No symbols yet. Pan the crosshair to a feature and tap “Add at Crosshair” below." = "No symbols yet. Pan the crosshair to a feature and tap “Add at Crosshair” below.";
-"id.ui_no_track_recorded_yet_start_recording_from_the_m_6a1cbbae" = "No track recorded yet. Start recording from the menu, move, then export.";
-"No track recorded yet. Start recording from the menu, move, then export." = "No track recorded yet. Start recording from the menu, move, then export.";
 "id.ui_no_unread_messages_41080bff" = "No unread messages";
 "No unread messages" = "No unread messages";
 "id.ui_none_dc937b59" = "None";

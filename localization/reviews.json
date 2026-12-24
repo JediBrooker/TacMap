@@ -1855,13 +1855,6 @@
         "status": "reviewed"
       }
     },
-    "ui_no_track_recorded_yet_start_recording_from_the_m_6a1cbbae": {
-      "de": {
-        "source": "78a433afb891f8de1e2d31c660e29d517b3bdb2aa54235f35227009fa503794f",
-        "translation": "ab39b0311916689330e4e1b3121c52fbf30451193db318e9bab5835066716f4d",
-        "status": "reviewed"
-      }
-    },
     "ui_format_gpx_1_1_opens_in_garmin_strava_gaia_gps_q_62b5b993": {
       "de": {
         "source": "268e77c975d4116c709a8327b5c08f083376924d28252373a951e34c33ad1498",
@@ -4848,13 +4841,6 @@
       "de": {
         "source": "1d8e3ec45ada7c3e2da5a04a389297c695cd106b5064d99be4fb245fecef7d03",
         "translation": "39966bcaf067adf3d65832bc6f743f2c5588dd3d1221b318488edfdf5864855b",
-        "status": "reviewed"
-      }
-    },
-    "ui_no_track_recorded_yet_6459b08a": {
-      "de": {
-        "source": "34e0aab85141df34ab2fa540ad94e2636fce57f4870d21f6a49ea9f9d3b1856b",
-        "translation": "694c0466d84f78b02aaec575235f2e481c60bdda82777851ef2085c81ec28e0d",
         "status": "reviewed"
       }
     },
@@ -11389,13 +11375,6 @@
         "status": "reviewed"
       }
     },
-    "online_basemaps_disabled": {
-      "de": {
-        "source": "0e44970a4f1a56c3ec7e2770983c60a78e56604a3d4ce234d9a69949e41eae1c",
-        "translation": "123f51b3b96ba3143f1510376d966268640a5c9f53b4816ed955daf560b2e431",
-        "status": "reviewed"
-      }
-    },
     "basemap_recovery_required": {
       "de": {
         "source": "246e1f6341f32457815c73b835a7f7dadcb79c4554f4768b36fee6210790ec7c",
@@ -15207,7 +15186,7 @@
     "field_sync_sharing": {
       "de": {
         "source": "7c4c1afa814396ea6fcf2b7e4dde563636d8ba79f163b4e342ae769c5af3fb0c",
-        "translation": "146f7cf3a4839aecc856464868f7313f7b08c1d8ae3990f8e05cfa258bb54a21",
+        "translation": "6bcf903b6ec261ffb136dae25b30c229f1c8ca90d7ade5e6c54ac2622c1ed3c4",
         "status": "reviewed"
       }
     },
@@ -15221,7 +15200,7 @@
     "field_bearing": {
       "de": {
         "source": "8cbc901d3f904ac532984046ebd6cafdec4d78f68a9ff77d9c01a6a589ebb596",
-        "translation": "3629ad39873badac8b6b3337324b0fd12b542c667842d99a052b04f5265158c7",
+        "translation": "6b3cea3af74b68092b6978c0520a5c6b43ad9a19d95bb9c5e116964b81651476",
         "status": "reviewed"
       }
     },
@@ -15313,6 +15292,20 @@
       "de": {
         "source": "c8c853b08b3ea810fec36a83fb4343c9940fe76fcdf37f715117fffe945d77a3",
         "translation": "f18f939215848fac56cd8d5c079e1dd4c26f8d7584f265120957153d263803e6",
+        "status": "reviewed"
+      }
+    },
+    "field_fix_stale_minutes": {
+      "de": {
+        "source": "3ed9719894ab45138cb52f14695ed57fc0febd30b9937234b40a20e398ebac33",
+        "translation": "6050f32f9d1842a6f0a2b3f59832d367d24e9e12e508c1db1befa4b20e8f76d1",
+        "status": "reviewed"
+      }
+    },
+    "field_fix_stale_hours": {
+      "de": {
+        "source": "20e6ec937b38b5efec10300c2dffc38c2d69059188d402a4c825cc8a154bb497",
+        "translation": "9809a00e9b1e91b44780350b5953cb341bdf3b166fa77b2b8def9a35ec826bf6",
         "status": "reviewed"
       }
     }

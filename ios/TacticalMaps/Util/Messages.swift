@@ -438,6 +438,12 @@ enum Messages {
     static func fieldFixStale(_ seconds: String, _ metres: String) -> String {
         L10n.message("id.field_fix_stale", fallback: "Last fix is stale · %1$@ s ago · ±%2$@ m", seconds, metres)
     }
+    static func fieldFixStaleHours(_ hours: String, _ metres: String) -> String {
+        L10n.message("id.field_fix_stale_hours", fallback: "Last fix is stale · %1$@ h ago · ±%2$@ m", hours, metres)
+    }
+    static func fieldFixStaleMinutes(_ minutes: String, _ metres: String) -> String {
+        L10n.message("id.field_fix_stale_minutes", fallback: "Last fix is stale · %1$@ min ago · ±%2$@ m", minutes, metres)
+    }
     static func fieldLookups() -> String {
         L10n.message("id.field_lookups", fallback: "Online lookups")
     }
@@ -848,12 +854,6 @@ enum Messages {
     }
     static func nightModeTurnOn() -> String {
         L10n.message("id.night_mode_turn_on", fallback: "Turn on night mode")
-    }
-    static func onlineBasemapsDisabled() -> String {
-        L10n.message("id.online_basemaps_disabled", fallback: "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.")
-    }
-    static func onlineBasemapsDisabledMessage() -> LocalizedMessage {
-        LocalizedMessage(id: "id.online_basemaps_disabled", fallback: "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.", arguments: [])
     }
     static func paywallFullVersionIncludes() -> String {
         L10n.message("id.paywall_full_version_includes", fallback: "Symbology, drawings, measure, elevation and line of sight, weather, track recording, GPX/KML/GeoJSON import and export, TacMap Chat, Unit Sync and the Esri basemaps.")

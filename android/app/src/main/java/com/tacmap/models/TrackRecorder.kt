@@ -124,6 +124,7 @@ class TrackRecorder internal constructor(
     private val main: Executor = Executor { it.run() },
     private val archiveWorker: Executor = Executor { it.run() },
     syncDirectory: (File) -> Unit = {},
+    private val holdAwake: () -> (() -> Unit) = { {} },
     private val recordingKeyProvider: () -> ByteArray = { SafeStore.keyProvider.key() },
 ) {
     constructor(context: Context) : this(
@@ -133,6 +134,7 @@ class TrackRecorder internal constructor(
         archiveWorker = Executors.newSingleThreadExecutor { Thread(it, "Track archive") },
         main = Executor { Handler(Looper.getMainLooper()).post(it) },
         syncDirectory = ::fsyncDirectory,
+        holdAwake = FixWakeLock.forDevice(context.applicationContext)::hold,
         stopRecordingService = { TrackRecordingService.stop(context.applicationContext) },
         scheduleActivationTimeout = { delayMillis, action ->
             Handler(Looper.getMainLooper()).postDelayed(action, delayMillis)
@@ -160,6 +162,9 @@ class TrackRecorder internal constructor(
     // Services and Activity callbacks share this short-lived authority. No disk
     // operation runs under the recorder monitor on Android.
     private var session: Session? = null
+    // Sessions that have ended but whose close job hasnt run yet. That job still needs the
+    // key copy to write the summary, so the copy is alive until it gets there.
+    private var closingKeys = 0
     private var nextSessionGeneration = 0L
     private var currentSessionGeneration: Long? = null
     private var pendingStart: PendingStart? = null
@@ -208,6 +213,13 @@ class TrackRecorder internal constructor(
     private val _archiveWarning = MutableStateFlow(false)
     /** The saved folder couldnt be listed, or something in it wont open. */
     val archiveWarning = _archiveWarning.asStateFlow()
+    private val _libraryLoaded = MutableStateFlow(false)
+    /**
+     * False until the saved folder has been looked at once. Before that an empty list means
+     * "dont know yet", not "no saved tracks". A folder that couldnt be listed still counts as
+     * looked at, thats what [archiveWarning] is for.
+     */
+    val libraryLoaded = _libraryLoaded.asStateFlow()
 
     private val store = SavedTrackStore(logFile, syncDirectory)
 
@@ -417,6 +429,7 @@ class TrackRecorder internal constructor(
             (listOfNotNull(latest) + library.tracks).distinctBy { it.id }.sortedByDescending { it.startEpochMs }
         }
         publishWarning()
+        _libraryLoaded.value = true
     }
 
     @Synchronized
@@ -818,6 +831,7 @@ class TrackRecorder internal constructor(
         pendingStart = null
         val closing = session ?: return
         session = null
+        closingKeys++
         _savingTrack.value = true
         _canExportTrack.value = false
         worker.execute {
@@ -851,6 +865,7 @@ class TrackRecorder internal constructor(
                 recover()
             } finally {
                 closing.key.fill(0)
+                synchronized(this) { closingKeys-- }
                 _savingTrack.value = false
             }
         }
@@ -915,25 +930,43 @@ class TrackRecorder internal constructor(
     internal fun recordPoint(point: TrackPoint, generation: Long? = currentSessionGeneration) {
         val writing = session ?: return
         if (!_isRecording.value || generation != writing.generation || !point.isValidFix()) return
-        worker.execute {
-            if (writing.failed) return@execute
-            val distance = _points.value.lastOrNull()?.distanceTo(point)
-            if (distance != null && distance < MIN_SPACING_METRES) return@execute
-            try {
-                TrackLog.append(logFile, point, writing.key, writing.digest)
-                writing.distance += distance ?: 0.0
-                val snapshot = writing.buffer.append(point)
-                _points.value = snapshot
-                _currentTrack.value = SavedTrack.from(writing.id, snapshot, Status.Recording, writing.distance)
-                synchronized(this) {
-                    if (session === writing) _canExportTrack.value = true
+        // The system only keeps the phone awake while the location callback is running, and
+        // the write happens after that on the worker. With the screen off the CPU could nod
+        // off in between, so hold it until this fix has been dealt with.
+        val letGo = holdAwake()
+        try {
+            worker.execute {
+                try {
+                    append(writing, point)
+                } finally {
+                    letGo()
                 }
-            } catch (failure: Exception) {
-                writing.failed = true
-                val message = Messages.recordingFixFailedMessage(failure.message.orEmpty())
-                synchronized(this) {
-                    if (session === writing) failRecording(message) else _persistError.value = message
-                }
+            }
+        } catch (rejected: RuntimeException) {
+            letGo()
+            throw rejected
+        }
+    }
+
+    /** Worker. */
+    private fun append(writing: Session, point: TrackPoint) {
+        if (writing.failed) return
+        val distance = _points.value.lastOrNull()?.distanceTo(point)
+        if (distance != null && distance < MIN_SPACING_METRES) return
+        try {
+            TrackLog.append(logFile, point, writing.key, writing.digest)
+            writing.distance += distance ?: 0.0
+            val snapshot = writing.buffer.append(point)
+            _points.value = snapshot
+            _currentTrack.value = SavedTrack.from(writing.id, snapshot, Status.Recording, writing.distance)
+            synchronized(this) {
+                if (session === writing) _canExportTrack.value = true
+            }
+        } catch (failure: Exception) {
+            writing.failed = true
+            val message = Messages.recordingFixFailedMessage(failure.message.orEmpty())
+            synchronized(this) {
+                if (session === writing) failRecording(message) else _persistError.value = message
             }
         }
     }
@@ -959,7 +992,7 @@ class TrackRecorder internal constructor(
     }
 
     @Synchronized
-    internal fun hasRetainedRecordingKey(): Boolean = session != null
+    internal fun hasRetainedRecordingKey(): Boolean = session != null || closingKeys > 0
 
     private fun interruptRecording(
         message: LocalizedMessage, settingsTarget: TrackRecordingSettingsTarget?, requestServiceStop: Boolean,

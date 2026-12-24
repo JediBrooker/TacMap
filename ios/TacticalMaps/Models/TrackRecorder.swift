@@ -3,6 +3,7 @@ import CoreLocation
 import CryptoKit
 import Combine
 import Darwin
+import UIKit
 
 /// One recorded fix on a GPX track.
 struct TrackPoint {
@@ -42,31 +43,58 @@ final class RecordingCoordinator: ObservableObject {
     private let stopRecording: () -> Void
     private let setBackgroundUpdates: (Bool) -> Void
     private let recordingError: () -> LocalizedMessage?
+    // Background location only comes on once the log exists, and a start can sit queued
+    // behind the last outing draining. If the app goes to the background in that gap iOS can
+    // suspend it and the recording never begins, so the start asks for a little time.
+    private let holdForStart: () -> (() -> Void)
+    private var letGoOfStart: (() -> Void)?
 
     init(
+        requestAuthorization: @escaping () -> Void,
+        startDurableRecording: @escaping (@escaping (Bool) -> Void) -> Void,
+        stopRecording: @escaping () -> Void,
+        setBackgroundUpdates: @escaping (Bool) -> Void,
+        recordingError: @escaping () -> LocalizedMessage?,
+        holdForStart: @escaping () -> (() -> Void) = { {} }
+    ) {
+        self.requestAuthorization = requestAuthorization
+        self.initializeDurableRecording = startDurableRecording
+        self.stopRecording = stopRecording
+        self.setBackgroundUpdates = setBackgroundUpdates
+        self.recordingError = recordingError
+        self.holdForStart = holdForStart
+    }
+
+    convenience init(
         requestAuthorization: @escaping () -> Void,
         initializeDurableRecording: @escaping () -> Bool,
         stopRecording: @escaping () -> Void,
         setBackgroundUpdates: @escaping (Bool) -> Void,
         recordingError: @escaping () -> LocalizedMessage?
     ) {
-        self.requestAuthorization = requestAuthorization
-        self.initializeDurableRecording = { done in done(initializeDurableRecording()) }
-        self.stopRecording = stopRecording
-        self.setBackgroundUpdates = setBackgroundUpdates
-        self.recordingError = recordingError
+        self.init(
+            requestAuthorization: requestAuthorization,
+            startDurableRecording: { done in done(initializeDurableRecording()) },
+            stopRecording: stopRecording,
+            setBackgroundUpdates: setBackgroundUpdates,
+            recordingError: recordingError
+        )
     }
 
-    init(
+    convenience init(
         requestAuthorization: @escaping () -> Void,
         recorder: TrackRecorder,
-        setBackgroundUpdates: @escaping (Bool) -> Void
+        setBackgroundUpdates: @escaping (Bool) -> Void,
+        holdForStart: @escaping () -> (() -> Void) = { {} }
     ) {
-        self.requestAuthorization = requestAuthorization
-        self.initializeDurableRecording = recorder.startRecording
-        self.stopRecording = recorder.stopRecording
-        self.setBackgroundUpdates = setBackgroundUpdates
-        self.recordingError = { recorder.pendingPersistError }
+        self.init(
+            requestAuthorization: requestAuthorization,
+            startDurableRecording: recorder.startRecording,
+            stopRecording: recorder.stopRecording,
+            setBackgroundUpdates: setBackgroundUpdates,
+            recordingError: { recorder.pendingPersistError },
+            holdForStart: holdForStart
+        )
     }
 
     func toggle(authorization: CLAuthorizationStatus) {
@@ -134,14 +162,22 @@ final class RecordingCoordinator: ObservableObject {
         setBackgroundUpdates(false)
         state = .idle
         guidance = nil
+        endStartHold()
     }
 
     private func beginDurableStart() {
         guard state != .recording, state != .starting else { return }
         state = .starting
+        // before the call: a start that can answer at once does so inside it
+        letGoOfStart = holdForStart()
         initializeDurableRecording { [weak self] ready in
             self?.completeDurableStart(ready)
         }
+    }
+
+    private func endStartHold() {
+        letGoOfStart?()
+        letGoOfStart = nil
     }
 
     private func completeDurableStart(_ ready: Bool) {
@@ -151,6 +187,7 @@ final class RecordingCoordinator: ObservableObject {
             state = .interrupted(
                 recordingError() ?? Messages.recordingStartInactiveMessage()
             )
+            endStartHold()
             return
         }
         // TrackRecorder has created and fsync'd the log and captured its scoped
@@ -158,10 +195,13 @@ final class RecordingCoordinator: ObservableObject {
         // and publish the state from which the UI renders `REC`.
         setBackgroundUpdates(true)
         state = .recording
+        // background location is what keeps us running from here
+        endStartHold()
     }
 
     private func interruptForPermissionLoss() {
         stopRecording()
+        endStartHold()
         setBackgroundUpdates(false)
         let message = Messages.recordingAccessChangedMessage()
         state = .interrupted(message)
@@ -175,6 +215,29 @@ final class RecordingCoordinator: ObservableObject {
                 : Messages.recordingAccessNeededMessage(),
             offersSettings: true
         )
+    }
+}
+
+/// A little background time for a recording start thats still settling. iOS gives about half
+/// a minute, which is far more than preparing a log takes.
+@MainActor
+enum RecordingStartHold {
+    private final class Hold {
+        var task = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+    }
+
+    /// Run the result once the start has succeeded, failed or been stopped.
+    static func begin() -> () -> Void {
+        let hold = Hold()
+        hold.task = UIApplication.shared.beginBackgroundTask(withName: "tacmap.recording-start") {
+            hold.end()
+        }
+        return { hold.end() }
     }
 }
 
@@ -201,7 +264,6 @@ final class TrackRecorder: ObservableObject {
     // digest of a log that got shown without a receipt, so a discard only takes those bytes
     private var shownDigest: Data?
     private var lastSubmitted: TrackPoint?
-    private var pendingCount = 0
     @Published private var blocked = false
     /// The current log didnt verify, so it has to be discarded before another recording
     /// can start. Nothing that didnt verify ever gets a receipt or goes into the archive.
@@ -558,14 +620,22 @@ final class TrackRecorder: ObservableObject {
     private func recoverAfterFailedWrite() {
         guard transition == .idle else { return }
         let failure = persistMessage
+        recoverInBackground { [self] in
+            // why the recording stopped is still the thing to tell them
+            if let failure { persistMessage = failure }
+        }
+    }
+
+    /// Read the log back off the main thread. A long outing is a few MB of sealed lines.
+    /// Start, discard and export all hold off while `transition` isnt idle.
+    private func recoverInBackground(then finish: @escaping () -> Void = {}) {
         transition = .recovering
         isRecovering = true
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let result = readRecovery()
             DispatchQueue.main.async { [self] in
                 applyRecovery(result)
-                // why the recording stopped is still the thing to tell them
-                if let failure { persistMessage = failure }
+                finish()
                 transition = .idle
                 isRecovering = false
                 resumeQueuedStart()
@@ -644,8 +714,8 @@ final class TrackRecorder: ObservableObject {
             guard point.time > lastSubmitted.time, distance >= minSpacingMetres else { return }
         }
         lastSubmitted = point
-        pendingCount += 1
-        if !hasPendingWrites { hasPendingWrites = true }
+        // hasPendingWrites stays out of this on purpose. Only "Saving track…" reads it, after
+        // a stop, and flipping it per fix redrew the whole map screen twice for every point.
         writer.enqueue(point, distance: distance) { [weak self, weak writer] in
             guard let self, let writer, self.writer === writer else { return }
             if self.publish(writer) { self.recoverAfterFailedWrite() }
@@ -659,12 +729,10 @@ final class TrackRecorder: ObservableObject {
         if !batch.points.isEmpty {
             points.append(contentsOf: batch.points)
             currentTrack = batch.track
-            pendingCount -= batch.points.count
             if !hasSavedTrack { hasSavedTrack = true }
             trailChanges.send(.append(batch.points))
         }
         if batch.failed {
-            pendingCount = 0
             blocked = true
             hasSavedTrack = true
             currentTrack = nil
@@ -673,7 +741,6 @@ final class TrackRecorder: ObservableObject {
             persistMessage = Messages.trackWriteFailedMessage()
             isRecording = false
         }
-        if pendingCount == 0 && hasPendingWrites { hasPendingWrites = false }
         return batch.failed
     }
 
@@ -1120,12 +1187,16 @@ final class TrackRecorder: ObservableObject {
         }
     }
 
+    /// The Retry button. Anything blocked can be looked at again, even when the last look
+    /// found no file at all (it went away mid read), or the button would do nothing for ever.
     func retrySavedTrack() {
-        guard transition == .idle, hasSavedTrack, blocked, !isRecording, !requiresUnlock else { return }
+        guard transition == .idle, blocked, !isRecording, !requiresUnlock else { return }
         persistMessage = nil
-        recover()
+        recoverInBackground()
     }
 
+    /// Stays on the calling thread on purpose: the unlock in ContentView reads `requiresUnlock`
+    /// on the very next line to decide whether the mission data is open again.
     func retryRecoveryAfterUnlock() {
         guard requiresUnlock, transition == .idle else { return }
         persistError = nil

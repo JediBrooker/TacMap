@@ -2,7 +2,6 @@ package com.tacmap.map
 
 import android.location.Location
 import android.os.SystemClock
-import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,6 +102,7 @@ internal fun OfflineReadinessSheet(
     val saving by recorder.savingTrack.collectAsState()
     val recovered by recorder.recovered.collectAsState()
     val damaged by recorder.hasUnreadableTracks.collectAsState()
+    val tracksLoaded by recorder.libraryLoaded.collectAsState()
     val error by recorder.persistError.collectAsState()
     val status by sync.status.collectAsState()
     val room by sync.room.collectAsState()
@@ -109,6 +110,8 @@ internal fun OfflineReadinessSheet(
         saving -> Messages.fieldSaving()
         active -> Messages.fieldActive()
         recovered || damaged || error != null -> Messages.fieldCheckTrack()
+        // the saved folder hasnt been looked at yet, so "nothing needs attention" would be a guess
+        !tracksLoaded -> Messages.fieldUnknown()
         else -> Messages.fieldNoPending()
     }
     val connection = when {
@@ -138,7 +141,8 @@ internal fun OfflineReadinessSheet(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
             FixRow(fix) { onOpen(FieldDestination.Location) }
-            FieldRow(Messages.fieldSpace(), space?.let { Formatter.formatFileSize(context, it) }
+            // same size rule as the import screens, so it follows the app language
+            FieldRow(Messages.fieldSpace(), space?.let { ImportUiRules.byteText(it) }
                 ?: Messages.fieldUnknown()) { onOpen(FieldDestination.Layers) }
             FieldRow(Messages.fieldTracks(), tracks) { onOpen(FieldDestination.Tracks) }
             HorizontalDivider()
@@ -167,13 +171,16 @@ private fun FixRow(fix: Location?, open: () -> Unit) {
             delay(1000)
         }
     }
-    FieldRow(Messages.fieldFix(), state.label, open)
+    FieldRow(Messages.fieldFix(), state.label, open.takeIf { state.offersLocationAction })
 }
 
+/** A row with nothing to open is just read out as one line, no arrow and no tap. */
 @Composable
-private fun FieldRow(title: String, detail: String, open: () -> Unit) {
+private fun FieldRow(title: String, detail: String, open: (() -> Unit)?) {
+    val row = if (open != null) Modifier.clickable(role = Role.Button, onClick = open)
+        else Modifier.semantics(mergeDescendants = true) {}
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+        Modifier.fillMaxWidth().then(row)
             .heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -181,6 +188,6 @@ private fun FieldRow(title: String, detail: String, open: () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        if (open != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
     }
 }
