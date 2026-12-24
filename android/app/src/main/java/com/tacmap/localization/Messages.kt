@@ -930,6 +930,10 @@ object Messages {
         LocalizedMessage("id.saved_imported_map_missing", "The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again.", listOf())
     fun searchOnlinePlaces(): String =
         L10n.message("id.search_online_places", "Search online places")
+    fun searchUtmBandNorth(): String =
+        L10n.message("id.search_utm_band_north", "UTM · S as latitude band (north)")
+    fun searchUtmHemisphereSouth(): String =
+        L10n.message("id.search_utm_hemisphere_south", "UTM · S as southern hemisphere")
     fun androidKeyProtectionHelp(): String =
         L10n.message("id.settings_android_key_protection_help", "Off: waypoints, drawings and tracks are encrypted with a key the device Keystore releases to this app automatically. Copied app files contain ciphertext, but code running as this app on a compromised device may ask the Keystore to decrypt.\n\nOn: Android Keystore requires a recent device credential or strong biometric before key use. Hardware backing varies by device and TacMap does not verify it, so a fully compromised system remains outside this protection. After the app is killed, nothing can read or write mission data until you unlock, including background track recording. Removing your device lockscreen can invalidate the key and make mission data unrecoverable.")
     fun settingsBlockCaptureHelp(): String =

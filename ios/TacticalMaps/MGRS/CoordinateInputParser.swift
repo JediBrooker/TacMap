@@ -488,12 +488,32 @@ enum CoordinateInputParser {
 
     /// Search already resolves MGRS relative to the map. Reuse just the WGS84
     /// degree and UTM grammars here, without calibration's grid completion.
-    static func mapReadout(_ raw: String) -> CLLocationCoordinate2D? {
-        guard raw.utf16.count <= maxInputUTF16Units, let datum = GeoDatum.named("WGS84") else { return nil }
+    ///
+    /// Nearly always one answer. The exception is a UTM readout with the letter S and
+    /// mE/mN: our own header prints S for the southern hemisphere, and everyone else's
+    /// notation (USGS sheets, textbooks) uses S for the latitude band at 32 to 40 north.
+    /// When the northing fits that band too there is no telling which was meant, so search
+    /// gets both, the standard reading first. Guessing once sent Arizona to the Southern Ocean.
+    static func mapReadouts(_ raw: String) -> [CLLocationCoordinate2D] {
+        guard raw.utf16.count <= maxInputUTF16Units, let datum = GeoDatum.named("WGS84") else { return [] }
         let u = normalise(raw).uppercased()
         let context = CoordinateParseContext(datumID: "WGS84", isFirstPoint: true)
-        guard let parsed = try? parseUTM(u, context, datum: datum, mapReadout: true) ?? parseDecimal(u) else { return nil }
-        return CLLocationCoordinate2D(latitude: parsed.resolved.lat, longitude: parsed.resolved.lon)
+        func coordinate(_ parsed: ParsedReference) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: parsed.resolved.lat, longitude: parsed.resolved.lon)
+        }
+        do {
+            guard let ours = try parseUTM(u, context, datum: datum, mapReadout: true) else {
+                return try parseDecimal(u).map { [coordinate($0)] } ?? []
+            }
+            // the same text read the way calibration reads it: band first
+            if let standard = try? parseUTM(u, context, datum: datum),
+               (standard.resolved.lat < 0) != (ours.resolved.lat < 0) {
+                return [coordinate(standard), coordinate(ours)]
+            }
+            return [coordinate(ours)]
+        } catch {
+            return []
+        }
     }
 
     private static func parseUTM(_ u: String, _ ctx: CoordinateParseContext, datum: GeoDatum,

@@ -366,6 +366,8 @@
 "id.rings_unit_kilometres" = "km";
 "id.rings_unit_metres" = "m";
 "id.search_online_places" = "Search online places";
+"id.search_utm_band_north" = "UTM · S as latitude band (north)";
+"id.search_utm_hemisphere_south" = "UTM · S as southern hemisphere";
 "id.settings_display_title" = "Display";
 "id.settings_keep_screen_on" = "Keep screen on";
 "id.settings_keep_screen_on_help" = "Off by default. While TacMap is open, the screen stays on and the device does not lock automatically, for example when the map is mounted or left on a table. This uses more battery. Lock the device yourself before leaving it unattended.";

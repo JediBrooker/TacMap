@@ -230,6 +230,22 @@ enum OfflineSearchEngine {
                 )
                 return OfflineSearchOutput(
                     results: [result], statusMessage: nil, recognizedCoordinateInput: true)
+            case .twoReadings(let band, let hemisphere):
+                // standard notation first, see CoordinateInputParser.mapReadouts for why its two
+                let results = [("coordinate:utm-band", Messages.searchUtmBandNorth(), band),
+                               ("coordinate:utm-south", Messages.searchUtmHemisphereSouth(), hemisphere)]
+                    .map { id, title, coordinate in
+                        SearchResult(
+                            id: id,
+                            title: title,
+                            subtitle: String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude),
+                            coordinate: coordinate,
+                            kind: .latitudeLongitude,
+                            target: .coordinate
+                        )
+                    }
+                return OfflineSearchOutput(
+                    results: results, statusMessage: nil, recognizedCoordinateInput: true)
             case .outOfRange:
                 return OfflineSearchOutput(
                     results: [], statusMessage: coordinateRangeMessageMessage,
@@ -306,12 +322,16 @@ enum OfflineSearchEngine {
 
     private enum DecimalCoordinate {
         case valid(CLLocationCoordinate2D)
+        /// A UTM readout whose S is either the latitude band (north) or the southern hemisphere.
+        case twoReadings(band: CLLocationCoordinate2D, hemisphere: CLLocationCoordinate2D)
         case outOfRange
         case notCoordinate
     }
 
     private static func decimalCoordinate(_ raw: String) -> DecimalCoordinate {
-        if let coordinate = CoordinateInputParser.mapReadout(raw) { return .valid(coordinate) }
+        let readouts = CoordinateInputParser.mapReadouts(raw)
+        if readouts.count == 2 { return .twoReadings(band: readouts[0], hemisphere: readouts[1]) }
+        if let coordinate = readouts.first { return .valid(coordinate) }
         let pattern = #"^\s*([-+]?\d+(?:\.\d+)?)\s*(?:,|\s)\s*([-+]?\d+(?:\.\d+)?)\s*$"#
         guard let expression = try? NSRegularExpression(pattern: pattern),
               let match = expression.firstMatch(

@@ -201,6 +201,21 @@ class SearchDialogTest {
     }
 
     @Test
+    fun utmWithLetterSListsTheStandardReadingBeforeTheHemisphereOne() {
+        // A USGS style readout for Arizona. S is the latitude band there (32 to 40 N), and
+        // TacMap's own header would print the same letter for the southern hemisphere.
+        val response = searchOffline("12S 444455mE 3605511mN", emptyList(), emptyList(), emptyList())
+        assertTrue(response.recognizedCoordinateInput)
+        assertEquals(listOf("coordinate:utm-band", "coordinate:utm-south"), response.results.map { it.id })
+        val (band, hemisphere) = response.results
+        assertEquals(32.585676, band.latitude, 0.00001)
+        assertEquals(-111.591844, band.longitude, 0.00001)
+        assertEquals(-57.689188, hemisphere.latitude, 0.00001)
+        assertTrue("the two rows have to say which is which", band.title != hemisphere.title)
+        assertTrue(response.results.all { it.isCoordinate })
+    }
+
+    @Test
     fun sharedOfflineSearchContractMatchesResultKindsOrderAndCoordinates() {
         val root = Json.parseToJsonElement(fixtureText("search_contract.json")).jsonObject
         val anchor = root.getValue("anchor").jsonObject
@@ -279,11 +294,17 @@ class SearchDialogTest {
             case["expectedStatus"]?.jsonPrimitive?.content?.let { expected ->
                 assertEquals(expected, response.status)
             }
-            case["expectedCoordinate"]?.jsonObject?.let { expected ->
-                val result = response.results.single()
-                val tolerance = expected.getValue("toleranceDegrees").jsonPrimitive.double
-                assertTrue(abs(result.latitude - expected.getValue("latitude").jsonPrimitive.double) <= tolerance)
-                assertTrue(abs(result.longitude - expected.getValue("longitude").jsonPrimitive.double) <= tolerance)
+            val key = case.getValue("caseKey").jsonPrimitive.content
+            // one coordinate, or one per result in order when a query has two readings
+            val expectedCoordinates = case["expectedCoordinates"]?.jsonArray?.map { it.jsonObject }
+                ?: listOfNotNull(case["expectedCoordinate"]?.jsonObject)
+            if (expectedCoordinates.isNotEmpty()) {
+                assertEquals(key, expectedCoordinates.size, response.results.size)
+                expectedCoordinates.zip(response.results).forEach { (expected, result) ->
+                    val tolerance = expected.getValue("toleranceDegrees").jsonPrimitive.double
+                    assertTrue(key, abs(result.latitude - expected.getValue("latitude").jsonPrimitive.double) <= tolerance)
+                    assertTrue(key, abs(result.longitude - expected.getValue("longitude").jsonPrimitive.double) <= tolerance)
+                }
             }
             assertEquals(0, case.getValue("networkRequests").jsonPrimitive.int)
         }

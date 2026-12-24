@@ -21491,5 +21491,29 @@
         "type": "string"
       }
     ]
+  },
+  "search_utm_band_north": {
+    "en": "UTM · S as latitude band (north)",
+    "de": "UTM · S als Breitenband (Nord)",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Search result title. A typed UTM readout with the letter S and mE/mN can mean the latitude band S (32 to 40 north, the standard notation) or the southern hemisphere (how TacMap's own header writes it). Search lists both and this row is the latitude band reading. Keep UTM and the letter S unchanged.",
+    "legacy": false,
+    "accessor": "searchUtmBandNorth",
+    "parameters": []
+  },
+  "search_utm_hemisphere_south": {
+    "en": "UTM · S as southern hemisphere",
+    "de": "UTM · S als Südhalbkugel",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Search result title. A typed UTM readout with the letter S and mE/mN can mean the latitude band S (32 to 40 north, the standard notation) or the southern hemisphere (how TacMap's own header writes it). Search lists both and this row is the southern hemisphere reading. Keep UTM and the letter S unchanged.",
+    "legacy": false,
+    "accessor": "searchUtmHemisphereSouth",
+    "parameters": []
   }
 }

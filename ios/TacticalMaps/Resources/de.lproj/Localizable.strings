@@ -366,6 +366,8 @@
 "id.rings_unit_kilometres" = "km";
 "id.rings_unit_metres" = "m";
 "id.search_online_places" = "Orte online suchen";
+"id.search_utm_band_north" = "UTM · S als Breitenband (Nord)";
+"id.search_utm_hemisphere_south" = "UTM · S als Südhalbkugel";
 "id.settings_display_title" = "Anzeige";
 "id.settings_keep_screen_on" = "Bildschirm eingeschaltet lassen";
 "id.settings_keep_screen_on_help" = "Standardmäßig aus. Solange TacMap geöffnet ist, bleibt der Bildschirm eingeschaltet und das Gerät sperrt sich nicht automatisch, etwa wenn die Karte in einer Halterung steckt oder auf dem Tisch liegt. Das verbraucht mehr Akku. Sperre das Gerät selbst, bevor du es unbeaufsichtigt lässt.";

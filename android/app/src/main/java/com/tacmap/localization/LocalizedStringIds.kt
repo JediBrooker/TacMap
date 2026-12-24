@@ -439,6 +439,8 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "id.rings_unit_metres" to R.string.rings_unit_metres,
     "id.saved_imported_map_missing" to R.string.saved_imported_map_missing,
     "id.search_online_places" to R.string.search_online_places,
+    "id.search_utm_band_north" to R.string.search_utm_band_north,
+    "id.search_utm_hemisphere_south" to R.string.search_utm_hemisphere_south,
     "id.settings_android_key_protection_help" to R.string.settings_android_key_protection_help,
     "id.settings_block_capture_help" to R.string.settings_block_capture_help,
     "id.settings_display_title" to R.string.settings_display_title,

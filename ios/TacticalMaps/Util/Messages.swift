@@ -1179,6 +1179,12 @@ enum Messages {
     static func searchOnlinePlaces() -> String {
         L10n.message("id.search_online_places", fallback: "Search online places")
     }
+    static func searchUtmBandNorth() -> String {
+        L10n.message("id.search_utm_band_north", fallback: "UTM · S as latitude band (north)")
+    }
+    static func searchUtmHemisphereSouth() -> String {
+        L10n.message("id.search_utm_hemisphere_south", fallback: "UTM · S as southern hemisphere")
+    }
     static func settingsDisplayTitle() -> String {
         L10n.message("id.settings_display_title", fallback: "Display")
     }

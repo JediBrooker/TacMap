@@ -432,6 +432,8 @@
     <string name="rings_unit_metres">"m"</string>
     <string name="saved_imported_map_missing">"The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again."</string>
     <string name="search_online_places">"Search online places"</string>
+    <string name="search_utm_band_north">"UTM · S as latitude band (north)"</string>
+    <string name="search_utm_hemisphere_south">"UTM · S as southern hemisphere"</string>
     <string name="settings_android_key_protection_help">"Off: waypoints, drawings and tracks are encrypted with a key the device Keystore releases to this app automatically. Copied app files contain ciphertext, but code running as this app on a compromised device may ask the Keystore to decrypt.\n\nOn: Android Keystore requires a recent device credential or strong biometric before key use. Hardware backing varies by device and TacMap does not verify it, so a fully compromised system remains outside this protection. After the app is killed, nothing can read or write mission data until you unlock, including background track recording. Removing your device lockscreen can invalidate the key and make mission data unrecoverable."</string>
     <string name="settings_block_capture_help">"Hides the map in the recent-apps preview and blocks screenshots and screen recordings, so your position isn\'t captured."</string>
     <string name="settings_display_title">"Display"</string>

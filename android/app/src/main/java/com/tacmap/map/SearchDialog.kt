@@ -402,6 +402,23 @@ internal fun searchOffline(
             ),
             recognizedCoordinateInput = true,
         )
+        is DecimalCoordinate.TwoReadings -> return OfflineSearchResponse(
+            // standard notation first, see CoordinateInputParser.mapReadouts for why its two
+            results = listOf(
+                Triple("coordinate:utm-band", Messages.searchUtmBandNorth(), decimal.band),
+                Triple("coordinate:utm-south", Messages.searchUtmHemisphereSouth(), decimal.hemisphere),
+            ).map { (id, title, reading) ->
+                SearchResult(
+                    id = id,
+                    title = title,
+                    subtitle = "%.5f, %.5f".format(reading.latitude, reading.longitude),
+                    latitude = reading.latitude,
+                    longitude = reading.longitude,
+                    isCoordinate = true,
+                )
+            },
+            recognizedCoordinateInput = true,
+        )
         DecimalCoordinate.OutOfRange -> return OfflineSearchResponse(
             results = emptyList(),
             status = INVALID_COORDINATE_STATUS,
@@ -568,14 +585,17 @@ private fun DrawingFeature.centerCoordinate(): Pair<Double, Double>? {
 
 private sealed interface DecimalCoordinate {
     data class Valid(val latitude: Double, val longitude: Double) : DecimalCoordinate
+    /** A UTM readout whose S is either the latitude band (north) or the southern hemisphere. */
+    data class TwoReadings(val band: Valid, val hemisphere: Valid) : DecimalCoordinate
     data object OutOfRange : DecimalCoordinate
     data object NotCoordinate : DecimalCoordinate
 }
 
 private fun parseDecimalCoordinate(query: String): DecimalCoordinate {
-    CoordinateInputParser.mapReadout(query)?.let {
-        return DecimalCoordinate.Valid(it.resolvedLatitude, it.resolvedLongitude)
-    }
+    val readouts = CoordinateInputParser.mapReadouts(query)
+        .map { DecimalCoordinate.Valid(it.resolvedLatitude, it.resolvedLongitude) }
+    if (readouts.size == 2) return DecimalCoordinate.TwoReadings(readouts[0], readouts[1])
+    readouts.firstOrNull()?.let { return it }
     val match = Regex(
         """^\s*([-+]?\d+(?:\.\d+)?)\s*(?:,|\s)\s*([-+]?\d+(?:\.\d+)?)\s*$"""
     ).matchEntire(query) ?: return DecimalCoordinate.NotCoordinate

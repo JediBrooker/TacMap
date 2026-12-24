@@ -15322,6 +15322,20 @@
         "translation": "9809a00e9b1e91b44780350b5953cb341bdf3b166fa77b2b8def9a35ec826bf6",
         "status": "reviewed"
       }
+    },
+    "search_utm_band_north": {
+      "de": {
+        "source": "c11b802535c342063c32b65eccc33fa354eeaab84065f41149a502da99d31ead",
+        "translation": "94af6200fcdc074cfe57edc946d7657789db62149dbd69b2e5e0246fc43d8b4e",
+        "status": "reviewed"
+      }
+    },
+    "search_utm_hemisphere_south": {
+      "de": {
+        "source": "34aa4101ac9c4fc1bda0aa97a9f96789e3a9274ea27cfa68a36d8eb6afcc76fb",
+        "translation": "8e3a8df9b8c92ee750c805bcaffbd34a3e3afdb69cb89cca8e45cf5b66e48fbb",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

@@ -13,6 +13,21 @@ final class FieldSafetyTests: XCTestCase {
         XCTAssertNil(DropPinMissionMutation.visibleLayerID(active: nil, layers: [active]))
     }
 
+    func testUTMWithLetterSListsTheStandardReadingBeforeTheHemisphereOne() {
+        // A USGS style readout for Arizona. S is the latitude band there (32 to 40 N), and
+        // TacMap's own header would print the same letter for the southern hemisphere.
+        let output = OfflineSearchEngine.search(
+            "12S 444455mE 3605511mN", anchor: .init(latitude: 45, longitude: 10), records: [])
+        XCTAssertTrue(output.recognizedCoordinateInput)
+        XCTAssertEqual(output.results.map(\.id), ["coordinate:utm-band", "coordinate:utm-south"])
+        guard output.results.count == 2 else { return }
+        XCTAssertEqual(output.results[0].coordinate.latitude, 32.585676, accuracy: 0.00001)
+        XCTAssertEqual(output.results[0].coordinate.longitude, -111.591844, accuracy: 0.00001)
+        XCTAssertEqual(output.results[1].coordinate.latitude, -57.689188, accuracy: 0.00001)
+        XCTAssertNotEqual(output.results[0].title, output.results[1].title,
+                          "the two rows have to say which is which")
+    }
+
     func testTypingLocalNameDoesNotRequestPlacesEvenWithOnlineWeatherEnabled() async throws {
         let offline = OfflineSearchEngine.search("Cedar Grove", anchor: .init(latitude: 45, longitude: 10), records: [])
         _ = try await OnlinePlaceLookup.perform(rawQuery: "Cedar Grove", offlineOutput: offline, onlineLookups: true) {

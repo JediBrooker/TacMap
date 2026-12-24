@@ -369,14 +369,27 @@ object CoordinateInputParser {
         )
     }
 
-    /** MGRS and grid completion are handled separately by map search. */
-    fun mapReadout(raw: String): ParsedReference? {
-        if (raw.length > MAX_INPUT_UTF16_UNITS) return null
+    /**
+     * What a typed degree or UTM readout means for map search. MGRS and grid completion are
+     * handled separately there.
+     *
+     * Nearly always one answer. The exception is a UTM readout with the letter S and mE/mN:
+     * our own header prints S for the southern hemisphere, and everyone else's notation
+     * (USGS sheets, textbooks) uses S for the latitude band at 32 to 40 north. When the
+     * northing fits that band too there is no telling which was meant, so search gets both,
+     * the standard reading first. Guessing here once sent Arizona to the Southern Ocean.
+     */
+    fun mapReadouts(raw: String): List<ParsedReference> {
+        if (raw.length > MAX_INPUT_UTF16_UNITS) return emptyList()
         val u = normalise(raw).uppercase(Locale.ROOT)
+        val ctx = CoordinateParseContext(GeoDatums.WGS84)
         return try {
-            parseUtm(u, CoordinateParseContext(GeoDatums.WGS84), mapReadout = true) ?: parseDecimal(u)
+            val ours = parseUtm(u, ctx, mapReadout = true) ?: return listOfNotNull(parseDecimal(u))
+            // the same text read the way calibration reads it: band first
+            val standard = try { parseUtm(u, ctx) } catch (_: Fail) { null }
+            if (standard != null && standard.south != ours.south) listOf(standard, ours) else listOf(ours)
         } catch (_: Fail) {
-            null
+            emptyList()
         }
     }
 

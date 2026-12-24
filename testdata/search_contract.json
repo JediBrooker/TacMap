@@ -102,10 +102,27 @@
       "networkRequests": 0
     },
     {
-      "caseKey": "copied_utm_south_even_when_northing_fits_band_S",
-      "query": "32S 500000mE 4000000mN",
+      "caseKey": "copied_utm_south",
+      "query": "56S 334369mE 6250947mN",
       "expectedResultIds": ["coordinate:lat-lon"],
-      "expectedCoordinate": { "latitude": -54.148104, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "expectedCoordinate": { "latitude": -33.868812, "longitude": 151.209304, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_letter_S_that_also_fits_band_S_offers_both_readings",
+      "query": "32S 500000mE 4000000mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 36.144718, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -54.148104, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_band_S_without_metre_suffixes_is_northern",
+      "query": "12S 444455 3605511",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 32.585676, "longitude": -111.591844, "toleranceDegrees": 0.00001 },
       "networkRequests": 0
     },
     {
