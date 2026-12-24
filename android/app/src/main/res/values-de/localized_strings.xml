@@ -400,6 +400,8 @@
     <string name="profile_title">"Höhenprofil"</string>
     <string name="profile_too_short">"Die Linie ist für ein Profil zu kurz."</string>
     <string name="recording_activation_failed">"Hintergrund-Trackaufzeichnung konnte nicht aktiviert werden: %1$s"</string>
+    <string name="recording_alerts_channel">"Hinweise zur Trackaufzeichnung"</string>
+    <string name="recording_alerts_channel_description">"Wird angezeigt, wenn eine Trackaufzeichnung nicht gestartet werden konnte oder von selbst gestoppt wurde."</string>
     <string name="recording_discard_active">"Die Aufzeichnung wird gestoppt und das verschlüsselte Trackprotokoll einschließlich aller gespeicherten Punkte (%1$s) dauerhaft gelöscht."</string>
     <string name="recording_discard_saved">"Das verschlüsselte Trackprotokoll und alle gespeicherten Punkte (%1$s) werden dauerhaft gelöscht. Exportiere zuerst GPX, wenn du eine Kopie benötigst."</string>
     <string name="recording_notification_hidden">"Die Aufzeichnung kann weiterlaufen, aber Android blendet ihre dauerhafte Benachrichtigung möglicherweise in der Benachrichtigungsübersicht aus. Du findest TacMap weiterhin unter „Aktive Apps“."</string>
@@ -408,10 +410,15 @@
     <string name="recording_pill_recording_a11y">"Trackaufzeichnung – %1$s. Zum Stoppen tippen."</string>
     <string name="recording_pill_starting_a11y">"Trackaufzeichnung wird gestartet."</string>
     <string name="recording_precise_required_retry">"Der ungefähre Standort reicht für TacMaps genaue GPS-Trackaufzeichnung nicht aus. Erlaube den genauen Standort und versuche es erneut."</string>
+    <string name="recording_start_failed_alert_text">"Die Aufzeichnung konnte nicht gestartet werden. Öffne TacMap und versuche es erneut."</string>
+    <string name="recording_start_interrupted_text">"TacMap wurde geschlossen oder das Gerät gesperrt, bevor die Aufzeichnung bereit war. Öffne TacMap, starte die Aufzeichnung erneut und warte, bis „AUFN.“ angezeigt wird."</string>
+    <string name="recording_start_interrupted_title">"Trackaufzeichnung nicht gestartet"</string>
     <string name="recording_status_awaiting_location">"WARTE AUF STANDORT"</string>
     <string name="recording_status_idle">"INAKTIV"</string>
     <string name="recording_status_interrupted">"UNTERBROCHEN"</string>
     <string name="recording_status_starting">"WIRD GESTARTET"</string>
+    <string name="recording_stopped_alert_text">"TacMap hat die Aufzeichnung von selbst gestoppt. Öffne TacMap, prüfe den Track und starte die Aufzeichnung erneut."</string>
+    <string name="recording_stopped_alert_title">"Trackaufzeichnung gestoppt"</string>
     <string name="relay_recovery_failed">"Das gespeicherte Unit-Sync-Relay war unsicher oder veraltet. TacMap verwendet für diesen Lauf den sicheren Standard, konnte die gespeicherte Einstellung aber nicht korrigieren."</string>
     <string name="rings_add">"Entfernungsringe hinzufügen"</string>
     <string name="rings_count_value">"Ringe: %1$s"</string>

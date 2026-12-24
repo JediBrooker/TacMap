@@ -126,6 +126,7 @@ class TrackRecorder internal constructor(
     private val archiveWorker: Executor = Executor { it.run() },
     syncDirectory: (File) -> Unit = {},
     private val holdAwake: () -> (() -> Unit) = { {} },
+    private val onInterrupted: (TrackRecordingInterruption) -> Unit = {},
     private val recordingKeyProvider: () -> ByteArray = { SafeStore.keyProvider.key() },
 ) {
     constructor(context: Context) : this(
@@ -136,6 +137,7 @@ class TrackRecorder internal constructor(
         main = Executor { Handler(Looper.getMainLooper()).post(it) },
         syncDirectory = ::fsyncDirectory,
         holdAwake = FixWakeLock.forDevice(context.applicationContext)::hold,
+        onInterrupted = { TrackRecordingService.onInterrupted(context.applicationContext, it) },
         stopRecordingService = { TrackRecordingService.stop(context.applicationContext) },
         scheduleActivationTimeout = { delayMillis, action ->
             Handler(Looper.getMainLooper()).postDelayed(action, delayMillis)
@@ -1053,13 +1055,19 @@ class TrackRecorder internal constructor(
         if (next != _uiState.value) interruptRecording(checkNotNull(next.pendingMessage), next.settingsTarget, true)
     }
 
+    /** True when this lock cut a start short, which nobody looking at a locked phone can see. */
     @Synchronized
-    fun onMissionKeyLock() {
+    fun onMissionKeyLock(): Boolean {
         missionLocked = true
         lockEpoch++
-        if (_uiState.value.isAuthorizedSession && (session == null || pendingStart != null)) {
-            failRecording(Messages.recordingSessionKeyUnavailableMessage())
+        val startCutShort = _uiState.value.isAuthorizedSession && (session == null || pendingStart != null)
+        // not announced: the caller posts this one itself, after it has locked the key
+        if (startCutShort) {
+            interruptRecording(
+                Messages.recordingSessionKeyUnavailableMessage(), null, requestServiceStop = true, announce = false,
+            )
         }
+        return startCutShort
     }
 
     @Synchronized
@@ -1067,13 +1075,23 @@ class TrackRecorder internal constructor(
 
     private fun interruptRecording(
         message: LocalizedMessage, settingsTarget: TrackRecordingSettingsTarget?, requestServiceStop: Boolean,
+        announce: Boolean = true,
     ) {
+        // what it had got as far as, before the state below forgets. Nothing for a session
+        // thats already interrupted or was never under way
+        val kind = when (_uiState.value.phase) {
+            TrackRecordingPhase.Starting -> TrackRecordingInterruption.StartFailed
+            TrackRecordingPhase.Recording -> TrackRecordingInterruption.RecordingStopped
+            else -> null
+        }
         _isRecording.value = false
         _persistError.value = message
         _uiState.value = TrackRecordingReducer.reduce(
             _uiState.value, TrackRecordingEvent.Interrupted(message, settingsTarget),
         )
         endSession(Status.Recovered, requestServiceStop)
+        // The monitor's held here, so whoever listens only gets to queue something.
+        if (announce && kind != null) onInterrupted(kind)
     }
 
     private companion object {

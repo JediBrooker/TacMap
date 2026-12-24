@@ -29,6 +29,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
@@ -36,6 +37,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.tacmap.app.TacticalApp
+import com.tacmap.sync.BackgroundUnitSyncLocationService
 
 /**
  * Foreground service that keeps GPS location delivery alive while a GPX track
@@ -55,6 +57,12 @@ class TrackRecordingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // made with the first recording, so its in the system's settings to be turned down
+        // before its ever used
+        runCatching {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(alertChannel())
+        }
         languageScope.launch {
             AppLanguage.selections.drop(1).collect { refreshNotification() }
         }
@@ -252,7 +260,10 @@ class TrackRecordingService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "track_recording"
-        private const val NOTIF_ID = 4201
+        internal const val NOTIF_ID = 4201
+        private const val ALERT_CHANNEL_ID = "track_recording_alerts"
+        // 4202 and 4203 are the Unit Sync service's, see BackgroundUnitSyncLocationService
+        internal const val ALERT_NOTIF_ID = 4204
         private const val EXTRA_GENERATION = "recording_generation"
 
         fun start(context: Context, generation: Long) {
@@ -263,6 +274,77 @@ class TrackRecordingService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, TrackRecordingService::class.java))
+        }
+
+        private fun alertChannel() = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            Messages.recordingAlertsChannel(),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply { description = Messages.recordingAlertsChannelDescription() }
+
+        /**
+         * A recording that ended on its own. Only worth a notification when nobody's looking
+         * at the app, on screen it says so itself. Always a main-queue hop later, never inline
+         * with whatever went wrong (the recorder calls this with its monitor held).
+         */
+        fun onInterrupted(context: Context, kind: TrackRecordingInterruption) {
+            Handler(Looper.getMainLooper()).post {
+                val app = context.applicationContext as? TacticalApp ?: return@post
+                if (app.mapOnScreen()) return@post
+                postAlert(context) {
+                    when (kind) {
+                        TrackRecordingInterruption.StartFailed ->
+                            Messages.recordingStartInterruptedTitle() to Messages.recordingStartFailedAlertText()
+                        TrackRecordingInterruption.RecordingStopped ->
+                            Messages.recordingStoppedAlertTitle() to Messages.recordingStoppedAlertText()
+                    }
+                }
+            }
+        }
+
+        /**
+         * A start the key lock cut short. The ongoing notification goes with the service, so
+         * without this the only sign on a locked phone is that nothing's there.
+         */
+        fun notifyStartInterrupted(context: Context) = postAlert(context) {
+            Messages.recordingStartInterruptedTitle() to Messages.recordingStartInterruptedText()
+        }
+
+        /**
+         * Its own channel so it can make a sound. Says what happened, never why in any detail
+         * and nothing about where: a failure's own text can carry a file path.
+         */
+        private fun postAlert(context: Context, content: () -> Pair<String, String>) {
+            // Nothing in here gets to throw, its called on the way off screen or from a
+            // failure. Notifications off or the permission never given (13+) means nothing
+            // shows, and thats fine, the message in the app is still there when they come back
+            runCatching {
+                val (title, text) = content()
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.createNotificationChannel(alertChannel())
+                nm.notify(
+                    ALERT_NOTIF_ID,
+                    NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+                        .setContentTitle(title)
+                        .setContentText(text)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                        .setSmallIcon(android.R.drawable.stat_notify_error)
+                        .setCategory(NotificationCompat.CATEGORY_ERROR)
+                        .setAutoCancel(true)
+                        // the same intent the sync notices use, it brings the running task
+                        // forward instead of stacking a second map screen on it
+                        .setContentIntent(BackgroundUnitSyncLocationService.openAppIntent(context))
+                        .build()
+                )
+            }
+        }
+
+        /** For when the app can say it itself, or a new start makes it old news. */
+        fun clearAlert(context: Context) {
+            runCatching {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .cancel(ALERT_NOTIF_ID)
+            }
         }
     }
 }

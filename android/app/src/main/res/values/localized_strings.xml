@@ -400,6 +400,8 @@
     <string name="profile_title">"Elevation Profile"</string>
     <string name="profile_too_short">"The line is too short for a profile."</string>
     <string name="recording_activation_failed">"Could not activate background track recording: %1$s"</string>
+    <string name="recording_alerts_channel">"Track recording alerts"</string>
+    <string name="recording_alerts_channel_description">"Shown when a track recording could not start or stopped on its own."</string>
     <string name="recording_discard_active">"Recording will stop and the encrypted track log, including all %1$s saved point(s), will be permanently deleted."</string>
     <string name="recording_discard_saved">"The encrypted track log and all %1$s saved point(s) will be permanently deleted. Export GPX first if you need a copy."</string>
     <string name="recording_notification_hidden">"Recording can continue, but Android may hide its ongoing notification from the notification drawer. You can still find TacMap in Active apps."</string>
@@ -408,10 +410,15 @@
     <string name="recording_pill_recording_a11y">"Recording track — %1$s. Tap to stop."</string>
     <string name="recording_pill_starting_a11y">"Track recording is starting."</string>
     <string name="recording_precise_required_retry">"Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry."</string>
+    <string name="recording_start_failed_alert_text">"The recording could not start. Open TacMap and try again."</string>
+    <string name="recording_start_interrupted_text">"TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC."</string>
+    <string name="recording_start_interrupted_title">"Track recording did not start"</string>
     <string name="recording_status_awaiting_location">"AWAITING LOCATION"</string>
     <string name="recording_status_idle">"IDLE"</string>
     <string name="recording_status_interrupted">"INTERRUPTED"</string>
     <string name="recording_status_starting">"STARTING"</string>
+    <string name="recording_stopped_alert_text">"TacMap stopped recording on its own. Open TacMap to check the track and start again."</string>
+    <string name="recording_stopped_alert_title">"Track recording stopped"</string>
     <string name="relay_recovery_failed">"The saved Unit Sync relay was unsafe or obsolete. TacMap is using its secure default for this run, but could not repair the saved setting."</string>
     <string name="rings_add">"Add range rings"</string>
     <string name="rings_count_value">"Rings: %1$s"</string>

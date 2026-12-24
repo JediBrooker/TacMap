@@ -41,19 +41,19 @@ B7 on the Samsung is the single most useful test here.
 
 ## C. Starting
 
-Do these on Android first. C1 and C3 measure a known weak spot: the app locks its key whenever it leaves the screen, and a start that is still preparing is cancelled.
+Do these on Android first. C1 and C3 measure a known weak spot: the app locks its key whenever it leaves the screen, and a start that is still preparing is cancelled. Android says so with a "Track recording did not start" notification.
 
 | | Steps | Expect | iPhone | Android |
 |---|---|---|---|---|
-| C1 | Tap Start Track Recording and press the power button at once. Wait 30 seconds and unlock. Do it five times. | One of two outcomes only: REC is on and counting, or a message says recording stopped and there is no REC and no notification. Write down how many times each happened. | ☐ | ☐ |
+| C1 | Tap Start Track Recording and press the power button at once. Wait 30 seconds and unlock. Do it five times. | One of two outcomes only: REC is on and counting, or the start was cancelled. A cancelled start on Android puts a "Track recording did not start" notification on the lock screen with a sound or vibration, and after you unlock a message says recording stopped, with no REC and no "Recording patrol track" notification. Opening TacMap clears the notification; with App Lock on it stays until you have entered the PIN. Write down how many times each happened. | ☐ | ☐ |
 | C2 | Tap Start, then Stop as fast as you can. Five times. | No crash. No notification left behind. Start works afterwards. | ☐ | ☐ |
 | C3 | Tap Start and press Home (or switch app) at once. Five times. | Same two outcomes as C1. | ☐ | ☐ |
 | C4 | Android 13 or later: turn TacMap's notifications off, then Start. | "Recording notification is off" explains it and offers Continue recording. Recording then works. | n/a | ☐ |
 | C5 | Android: set Location to Approximate, then Start. | "Allow Precise location, then retry." No recording, no crash. | n/a | ☐ |
-| C6 | While recording, turn the phone's GPS (Location) off. | Recording stops with a message. The track so far is kept. | ☐ | ☐ |
-| C7 | While recording, remove TacMap's Location permission in Settings. Return to TacMap. | Recording has stopped with a message. The track so far is kept. | ☐ | ☐ |
+| C6 | While recording, turn the phone's GPS (Location) off. Do it once with TacMap on screen and once from the lock screen or quick settings with TacMap off screen. | Recording stops with a message. The track so far is kept. Off screen, Android also shows a "Track recording stopped" notification, which goes when you open TacMap. On screen there is no notification. | ☐ | ☐ |
+| C7 | While recording, remove TacMap's Location permission in Settings. Return to TacMap. | Recording has stopped with a message. The track so far is kept. Android normally ends the app when a permission is removed, so expect no notification here; note it if one appears. | ☐ | ☐ |
 
-Never acceptable in this part: a crash, REC showing while no points arrive, or a notification with no recording behind it.
+Never acceptable in this part: a crash, REC showing while no points arrive, a "Recording patrol track" notification with no recording behind it, or on Android a cancelled start with no "Track recording did not start" notification (as long as TacMap's notifications are allowed).
 
 ## D. Being interrupted
 
@@ -84,7 +84,7 @@ Fill the phone until it refuses more (recording video is the quickest way).
 
 | | Steps | Expect | iPhone | Android |
 |---|---|---|---|---|
-| F1 | Start a recording and walk for a few minutes. | Either a message that recording could not start, or recording stops with a message and the part already saved is kept and exports. Never a track that can neither be opened nor discarded. | ☐ | ☐ |
+| F1 | Start a recording, lock the phone and walk for a few minutes. | Either a message that recording could not start, or recording stops with a message and the part already saved is kept and exports. If it stopped while the phone was locked, Android shows a "Track recording stopped" notification. Never a track that can neither be opened nor discarded. | ☐ | ☐ |
 | F2 | Record first, then fill the storage, then stop. | The track is kept. You may be told its summary could not be written. | ☐ | ☐ |
 | F3 | Free some space and start a new recording. | It starts. The earlier track is in Saved Tracks. | ☐ | ☐ |
 

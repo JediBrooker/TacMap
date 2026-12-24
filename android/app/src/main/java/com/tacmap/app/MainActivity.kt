@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     // so coming back to the app re-prompts.
     private val locked = mutableStateOf(false)
     private val missionKeyReady = mutableStateOf(false)
+    // our own flag, lifecycle.currentState still says STARTED inside onResume
+    private var resumed = false
     private val missionKeyError = mutableStateOf<LocalizedMessage?>(null)
     private lateinit var credentialLauncher: ActivityResultLauncher<Intent>
     private lateinit var authBoundChangeLauncher: ActivityResultLauncher<Intent>
@@ -269,6 +271,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
                     MissionKeyUnlockScreen(missionKeyError.value?.text, ::requestMissionKeyUnlock)
                     return@MaterialTheme
                 }
+                // past both gates the map's up, with the recording dialog in it. Runs again
+                // every time a PIN or an unlock lets the map back in
+                LaunchedEffect(Unit) { takeDownRecordingAlertIfMapShowing() }
                 val purchased by billing.isPurchased.collectAsState()
                 val billingState by billing.uiState.collectAsState()
                 val storeIssue by billing.storeIssue.collectAsState()
@@ -404,6 +409,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
 
     override fun onPause() {
         super.onPause()
+        resumed = false
+        (application as TacticalApp).mapOnScreen = { false }
         if (shareSheetLock.onPause()) lockForBackground()
     }
 
@@ -440,13 +447,16 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         // Device-bound mode unwraps again locally on resume; auth-bound mode requires
         // a fresh platform authentication window. Both go through DataKey.unlock(),
         // anything that asks for the key before that is refused.
-        (application as TacticalApp).trackRecorder.onMissionKeyLock()
+        val startCutShort = (application as TacticalApp).trackRecorder.onMissionKeyLock()
         DataKey.lock()
         // Tear down MapScreen and its observers for both key modes, a retained
         // background sync/store callback would only fail against the lock now.
         missionKeyReady.value = false
         // re-arm app lock so coming back requires PIN again
         if (appLock.isEnabled) locked.value = true
+        // Last, with the key already gone, so nothing a notification does can hold the lock
+        // up. The service notification is about to vanish and this is all a locked phone shows.
+        if (startCutShort) TrackRecordingService.notifyStartInterrupted(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -461,6 +471,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        (application as TacticalApp).mapOnScreen = ::mapShowing
         shareSheetLock.onResume()
         // one more day the app got opened, for the review prompt's "3 distinct days" rule
         (application as TacticalApp).reviewPrompt.noteLaunch()
@@ -482,6 +494,24 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         if (restoreAfterRedeem) {
             restoreAfterRedeem = false
             billing.restore()
+        }
+        // last, the device-bound key was only reopened a few lines up
+        takeDownRecordingAlertIfMapShowing()
+    }
+
+    /** Resumed, past App Lock and with the mission key open: the map is what the user sees. */
+    private fun mapShowing() = resumed && !locked.value && missionKeyReady.value
+
+    /**
+     * A recording that ended on its own while nobody was looking left a notification behind.
+     * Once the map's back it says so itself, as long as the app still has that to show.
+     * Behind the PIN pad it cant, and after a process death it has nothing left to show, so
+     * in both of those the notification stays: its the only explanation there is.
+     */
+    private fun takeDownRecordingAlertIfMapShowing() {
+        if (!mapShowing()) return
+        if ((application as TacticalApp).trackRecorder.uiState.value.phase == TrackRecordingPhase.Interrupted) {
+            TrackRecordingService.clearAlert(this)
         }
     }
 
@@ -711,6 +741,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         }.getOrDefault(false)
 
         if (!recorder.requestStart(access, gpsEnabled)) return
+        // starting again makes an old "did not start" or "stopped" notification stale
+        TrackRecordingService.clearAlert(this)
         val preflight = AndroidTrackRecordingPreflight.inspect(
             context = this,
             activityVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),

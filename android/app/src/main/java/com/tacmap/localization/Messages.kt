@@ -848,6 +848,10 @@ object Messages {
         L10n.message("id.recording_activation_failed", "Could not activate background track recording: %1\$s", detail)
     fun recordingActivationFailedMessage(detail: String): LocalizedMessage =
         LocalizedMessage("id.recording_activation_failed", "Could not activate background track recording: %1\$s", listOf(detail))
+    fun recordingAlertsChannel(): String =
+        L10n.message("id.recording_alerts_channel", "Track recording alerts")
+    fun recordingAlertsChannelDescription(): String =
+        L10n.message("id.recording_alerts_channel_description", "Shown when a track recording could not start or stopped on its own.")
     fun recordingDiscardActive(value: String): String =
         L10n.message("id.recording_discard_active", "Recording will stop and the encrypted track log, including all %1\$s saved point(s), will be permanently deleted.", value)
     fun recordingDiscardActiveMessage(value: String): LocalizedMessage =
@@ -872,6 +876,12 @@ object Messages {
         L10n.message("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.")
     fun recordingPreciseRequiredRetryMessage(): LocalizedMessage =
         LocalizedMessage("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.", listOf())
+    fun recordingStartFailedAlertText(): String =
+        L10n.message("id.recording_start_failed_alert_text", "The recording could not start. Open TacMap and try again.")
+    fun recordingStartInterruptedText(): String =
+        L10n.message("id.recording_start_interrupted_text", "TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC.")
+    fun recordingStartInterruptedTitle(): String =
+        L10n.message("id.recording_start_interrupted_title", "Track recording did not start")
     fun recordingStatusAwaitingLocation(): String =
         L10n.message("id.recording_status_awaiting_location", "AWAITING LOCATION")
     fun recordingStatusIdle(): String =
@@ -886,6 +896,10 @@ object Messages {
         L10n.message("id.recording_status_starting", "STARTING")
     fun recordingStatusStartingMessage(): LocalizedMessage =
         LocalizedMessage("id.recording_status_starting", "STARTING", listOf())
+    fun recordingStoppedAlertText(): String =
+        L10n.message("id.recording_stopped_alert_text", "TacMap stopped recording on its own. Open TacMap to check the track and start again.")
+    fun recordingStoppedAlertTitle(): String =
+        L10n.message("id.recording_stopped_alert_title", "Track recording stopped")
     fun relayRecoveryFailed(): String =
         L10n.message("id.relay_recovery_failed", "The saved Unit Sync relay was unsafe or obsolete. TacMap is using its secure default for this run, but could not repair the saved setting.")
     fun relayRecoveryFailedMessage(): LocalizedMessage =

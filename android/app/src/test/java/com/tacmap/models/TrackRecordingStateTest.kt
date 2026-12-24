@@ -6,6 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrackRecordingStateTest {
+    @Test fun everyNotificationHasItsOwnId() {
+        // notify() with an id thats in use just rewrites that notification, a running
+        // foreground service's included
+        val ids = listOf(
+            TrackRecordingService.NOTIF_ID,
+            TrackRecordingService.ALERT_NOTIF_ID,
+            com.tacmap.sync.BackgroundUnitSyncLocationService.NOTIFICATION_ID,
+            com.tacmap.sync.BackgroundUnitSyncLocationService.PAUSED_NOTIFICATION_ID,
+        )
+        assertEquals("two notifications share an id: $ids", ids.size, ids.toSet().size)
+    }
+
     @Test fun permissionPolicyDistinguishesPreciseApproximateAndDenied() {
         assertEquals(LocationAccess.Precise, LocationAccessPolicy.resolve(true, true))
         assertEquals(LocationAccess.ApproximateOnly, LocationAccessPolicy.resolve(false, true))

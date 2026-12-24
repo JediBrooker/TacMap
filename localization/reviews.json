@@ -15336,6 +15336,55 @@
         "translation": "8e3a8df9b8c92ee750c805bcaffbd34a3e3afdb69cb89cca8e45cf5b66e48fbb",
         "status": "reviewed"
       }
+    },
+    "recording_start_interrupted_title": {
+      "de": {
+        "source": "4f0ef95c88d68c60cb6e33ce3cc2434c810ae2a8e322838940311c2503c99b43",
+        "translation": "6052d4311755e45facc9f9ca2b48287076579acd7e014cf3cbbb290e7d461700",
+        "status": "reviewed"
+      }
+    },
+    "recording_start_interrupted_text": {
+      "de": {
+        "source": "87fb26cfa53f8ad0c8a36438af61dc22f4171b12e43b4096160b1336b696fc1e",
+        "translation": "023febe96c41c4f5a2a508574d55a7b6e6e9e577e49f3eb1d69142329bb33844",
+        "status": "reviewed"
+      }
+    },
+    "recording_alerts_channel": {
+      "de": {
+        "source": "0c9e384095f54e7e1fa1767800e42e0103032197889a4a23d624c508802806ad",
+        "translation": "eb3a3370c18c6388b63caae92437b30c8ae1544249337c77ad5b264bd6e0d7a5",
+        "status": "reviewed"
+      }
+    },
+    "recording_alerts_channel_description": {
+      "de": {
+        "source": "245132bc08eb4af2b03bf571b1a212592d416feaf8acd47f5ca7d3ad10fae5f5",
+        "translation": "4d8a547dca2a997ebbd9634e78295ea12c534adf07d9dac7583b047a7bf56e0a",
+        "status": "reviewed"
+      }
+    },
+    "recording_start_failed_alert_text": {
+      "de": {
+        "source": "5409110f9b43fd73230e0557d2c6aab0c39a63118a283efe1227e3e615729064",
+        "translation": "292277f2d18296cfb6109ae7064196f00232800f55bdc603eaadc210438f90f8",
+        "status": "reviewed"
+      }
+    },
+    "recording_stopped_alert_title": {
+      "de": {
+        "source": "f5e859df2565cb988ead875ae91afc198b9258a3326a3c8e721bef08f63fcd64",
+        "translation": "255ca8ba6cabef86bc249002471cab25f3fdc48c17384012babf5b690e7bab19",
+        "status": "reviewed"
+      }
+    },
+    "recording_stopped_alert_text": {
+      "de": {
+        "source": "9af43e32b23b68c282bd3b0fed7c13ce27862fcebdb1dbedca35cb35701a7660",
+        "translation": "a0264a3b3a364442b7bd42165ae5efcdb49b4111b9f4aac8ac29cbb06283f223",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

@@ -1,15 +1,22 @@
 package com.tacmap.models
 
 import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import com.tacmap.app.MainActivity
 import com.tacmap.app.TacticalApp
+import com.tacmap.localization.Messages
 import com.tacmap.map.FirstRunTips
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -63,6 +71,7 @@ class RecordingServiceStartFailureTest {
         }
         instrumentation.waitForIdleSync()
         scenario?.close()
+        TrackRecordingService.clearAlert(context)
         original?.let { slot.set(app, it) }
         worker.shutdown()
         val drained = worker.awaitTermination(10, TimeUnit.SECONDS)
@@ -79,6 +88,7 @@ class RecordingServiceStartFailureTest {
             stopRecordingService = { TrackRecordingService.stop(context) },
             worker = worker,
             main = Executor { mainThread.post(it) },
+            onInterrupted = { TrackRecordingService.onInterrupted(context, it) },
             recordingKeyProvider = { ByteArray(32) { 42 } },
         )
         slot.set(app, recorder)
@@ -117,6 +127,171 @@ class RecordingServiceStartFailureTest {
             assertTrue("the recording service is still running", SystemClock.uptimeMillis() < deadline)
             SystemClock.sleep(100)
         }
+    }
+
+    /** Through the shell, Android wont let the test itself start an activity this soon after Home. */
+    private fun reopenApp() {
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(
+                "am start --activity-single-top -n ${context.packageName}/${MainActivity::class.java.name}"
+            )
+        ).use { it.readBytes() }
+    }
+
+    private fun awaitOffScreen() {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (app.mapOnScreen() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        assertFalse("the app is still on screen", app.mapOnScreen())
+    }
+
+    private fun alertText() = alert()?.notification?.extras?.getString(Notification.EXTRA_TEXT)
+
+    /** Puts the App Lock PIN pad up, or takes it down, without anybody having to type a PIN. */
+    @Suppress("UNCHECKED_CAST")
+    private fun appLockScreen(up: Boolean) {
+        checkNotNull(scenario).onActivity { activity ->
+            val locked = MainActivity::class.java.getDeclaredField("locked").apply { isAccessible = true }
+            (locked.get(activity) as MutableState<Boolean>).value = up
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun alert() =
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .firstOrNull { it.id == TrackRecordingService.ALERT_NOTIF_ID }
+
+    private fun awaitAlert(showing: Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while ((alert() != null) != showing && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(50)
+        }
+        assertEquals("recording alert showing", showing, alert() != null)
+    }
+
+    @Test fun startTheLockInterruptsLeavesANotificationUntilTheAppIsBack() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        // the writer is busy, so the log cant be ready by the time the app has gone
+        val busy = CountDownLatch(1)
+        // long enough for a slow emulator to get as far as Home, the finally lets it go
+        worker.execute { busy.await(120, TimeUnit.SECONDS) }
+        val recorder: TrackRecorder
+        try {
+            recorder = recorderInRunningApp()
+            tapStart(recorder)
+            // Home is enough, the key locks whenever the app leaves the screen
+            UiDevice.getInstance(instrumentation).pressHome()
+            awaitPhase(recorder, TrackRecordingPhase.Interrupted)
+            awaitAlert(showing = true)
+            assertEquals(
+                Messages.recordingStartInterruptedTitle(),
+                alert()?.notification?.extras?.getString(Notification.EXTRA_TITLE),
+            )
+            // the lock's own wording, the general "could not start" one has the same title
+            assertEquals(Messages.recordingStartInterruptedText(), alertText())
+        } finally {
+            busy.countDown()
+        }
+        assertAppSurvivedAndServiceIsGone()
+        assertEquals(
+            "gone with the service, or the late start command got to say it again in other words",
+            Messages.recordingStartInterruptedText(), alertText(),
+        )
+
+        // back on screen with the interrupted start still to show, the app says it itself
+        reopenApp()
+        awaitAlert(showing = false)
+    }
+
+    @Test fun recordingThatStopsOffScreenLeavesANotificationUntilTheAppIsBack() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        val recorder = recorderInRunningApp()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+        UiDevice.getInstance(instrumentation).pressHome()
+        awaitOffScreen()
+        assertEquals("it keeps recording behind the lock", TrackRecordingPhase.Recording, recorder.uiState.value.phase)
+
+        // what a fix that cant be written does: the recorder gives up by itself
+        instrumentation.runOnMainSync { recorder.failRecording(Messages.recordingServiceStoppedMessage()) }
+        awaitAlert(showing = true)
+        assertEquals(
+            Messages.recordingStoppedAlertTitle(),
+            alert()?.notification?.extras?.getString(Notification.EXTRA_TITLE),
+        )
+        assertAppSurvivedAndServiceIsGone()
+        assertTrue("the notification went with the service", alert() != null)
+
+        reopenApp()
+        awaitAlert(showing = false)
+    }
+
+    @Test fun recordingThatStopsOnScreenLeavesNoNotification() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        val recorder = recorderInRunningApp()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+
+        instrumentation.runOnMainSync { recorder.failRecording(Messages.recordingServiceStoppedMessage()) }
+        // a notification would come one main-queue hop behind the failure, so let that run
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync { }
+        assertAppSurvivedAndServiceIsGone()
+        assertTrue("the app is on screen and says it itself", alert() == null)
+    }
+
+    @Test fun notificationStaysWhenTheAppComesBackWithNothingToShow() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        // what a process that died in the background leaves behind: the notification, and a
+        // recorder that knows nothing about the start it was for
+        TrackRecordingService.notifyStartInterrupted(context)
+        awaitAlert(showing = true)
+
+        // launch only returns once the activity is resumed, so its onResume has had its say
+        val recorder = recorderInRunningApp()
+        assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
+        // a cancel takes a moment to show up in the active list, dont look too soon
+        SystemClock.sleep(2_000)
+        assertTrue("the only explanation left was cleared", alert() != null)
+    }
+
+    @Test fun recordingThatStopsBehindTheAppLockScreenStillLeavesANotification() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        val recorder = recorderInRunningApp()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+        // resumed, but its the PIN pad thats showing and that says nothing about recordings
+        appLockScreen(up = true)
+
+        instrumentation.runOnMainSync { recorder.failRecording(Messages.recordingServiceStoppedMessage()) }
+        awaitAlert(showing = true)
+        assertEquals(Messages.recordingStoppedAlertText(), alertText())
+    }
+
+    @Test fun notificationWaitsBehindTheAppLockScreenAndGoesOnceTheMapIsBack() {
+        instrumentation.grantRecordingPermissions(notifications = true)
+        val recorder = recorderInRunningApp()
+        tapStart(recorder)
+        awaitPhase(recorder, TrackRecordingPhase.Recording)
+        UiDevice.getInstance(instrumentation).pressHome()
+        awaitOffScreen()
+        instrumentation.runOnMainSync { recorder.failRecording(Messages.recordingServiceStoppedMessage()) }
+        awaitAlert(showing = true)
+
+        // comes back to the PIN pad: resumed, with an interrupted recording, and nothing on
+        // screen to say so
+        appLockScreen(up = true)
+        reopenApp()
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (checkNotNull(scenario).state != Lifecycle.State.RESUMED && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(50)
+        }
+        assertEquals(Lifecycle.State.RESUMED, checkNotNull(scenario).state)
+        SystemClock.sleep(2_000)
+        assertTrue("cleared behind the PIN pad, before the app had said anything", alert() != null)
+
+        // PIN done, the map and its dialog are back
+        appLockScreen(up = false)
+        awaitAlert(showing = false)
     }
 
     @Test fun startThatCannotPrepareLeavesTheAppRunning() {

@@ -586,6 +586,25 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   the auth-bound key as well as App Lock), but do not defend retained memory
   against code executing inside a compromised process.
 
+  When a recording ends without being asked to and nobody is looking at the
+  map, Android posts a notification, because the ongoing recording notification
+  disappears with its service. That covers a start the key lock interrupted
+  (this one is posted only after the cache has been cleared), a start that
+  failed for another reason once TacMap had left the screen, and a running
+  recording that stopped on its own off screen (storage full, location switched
+  off). It says only that the recording did not start or has stopped. It names
+  no place and no track, and it never carries the failure's own text, which can
+  include a file path; TacMap shows that reason itself for as long as it is
+  still running. How much of the notification the lock screen shows follows the
+  device's own notification settings, and it only appears if notifications are
+  allowed for TacMap. Unlike TacMap's other notifications it can make a sound,
+  vibrate or light the screen; the "Track recording alerts" category can be
+  silenced in Android's settings. TacMap removes it when the map is back on
+  screen, past App Lock and with the mission key open, while it still has the
+  interruption to show, or when a new recording is started; tapping it or
+  swiping it away removes it too. If Android ends the whole app, as it does when
+  a permission is removed in Settings, nothing can be posted.
+
   On iOS the App Lock view is shown in its own window above alert level in every
   scene of the app, and so is the "Mission data locked" screen shown while the
   mission-data key is locked (with the auth-bound key, after every trip out of the

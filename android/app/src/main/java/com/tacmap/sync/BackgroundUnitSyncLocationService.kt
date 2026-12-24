@@ -251,7 +251,7 @@ class BackgroundUnitSyncLocationService : Service(), UnitSyncRuntime.ServiceCont
 
     companion object {
         private const val CHANNEL_ID = "background_unit_sync"
-        private const val NOTIFICATION_ID = 4202
+        internal const val NOTIFICATION_ID = 4202
         private const val STOP_REQUEST_CODE = 4202
         private const val EXTRA_GENERATION = "com.tacmap.sync.extra.GENERATION"
         private const val ACTION_STOP_SHARING = "com.tacmap.sync.action.STOP_BACKGROUND_SHARING"
@@ -275,7 +275,7 @@ class BackgroundUnitSyncLocationService : Service(), UnitSyncRuntime.ServiceCont
          * bare Intent(MainActivity) doesn't match the task's root intent and the platform
          * stacks a second MainActivity on top, with its own MapViewModel and library copy
          */
-        private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        internal fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
             context,
             0,
             Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
@@ -320,6 +320,6 @@ class BackgroundUnitSyncLocationService : Service(), UnitSyncRuntime.ServiceCont
             runCatching { manager.cancel(PAUSED_NOTIFICATION_ID) }
         }
 
-        private const val PAUSED_NOTIFICATION_ID = 4203
+        internal const val PAUSED_NOTIFICATION_ID = 4203
     }
 }

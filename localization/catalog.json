@@ -21515,5 +21515,82 @@
     "legacy": false,
     "accessor": "searchUtmHemisphereSouth",
     "parameters": []
+  },
+  "recording_start_interrupted_title": {
+    "en": "Track recording did not start",
+    "de": "Trackaufzeichnung nicht gestartet",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification title. Posted when a recording that was just started is not running after all and nobody is looking at the map: the app left the screen or the device locked before it had finished preparing, or the start failed for another reason once the app was off screen. Keep it short, it shows on the lock screen.",
+    "legacy": false,
+    "accessor": "recordingStartInterruptedTitle",
+    "parameters": []
+  },
+  "recording_start_interrupted_text": {
+    "en": "TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC.",
+    "de": "TacMap wurde geschlossen oder das Gerät gesperrt, bevor die Aufzeichnung bereit war. Öffne TacMap, starte die Aufzeichnung erneut und warte, bis „AUFN.“ angezeigt wird.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording did not start'. Says why and what to do. REC is the on-screen recording indicator: use the catalogue's own translation of it (German: AUFN.), in quotation marks if that reads better.",
+    "legacy": false,
+    "accessor": "recordingStartInterruptedText",
+    "parameters": []
+  },
+  "recording_alerts_channel": {
+    "en": "Track recording alerts",
+    "de": "Hinweise zur Trackaufzeichnung",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification channel name, shown in the system's notification settings for TacMap. The channel carries the notices that a track recording did not start or stopped on its own.",
+    "legacy": false,
+    "accessor": "recordingAlertsChannel",
+    "parameters": []
+  },
+  "recording_alerts_channel_description": {
+    "en": "Shown when a track recording could not start or stopped on its own.",
+    "de": "Wird angezeigt, wenn eine Trackaufzeichnung nicht gestartet werden konnte oder von selbst gestoppt wurde.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification channel description, shown in the system's notification settings under the channel 'Track recording alerts'.",
+    "legacy": false,
+    "accessor": "recordingAlertsChannelDescription",
+    "parameters": []
+  },
+  "recording_start_failed_alert_text": {
+    "en": "The recording could not start. Open TacMap and try again.",
+    "de": "Die Aufzeichnung konnte nicht gestartet werden. Öffne TacMap und versuche es erneut.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording did not start'. Posted when a recording that was just started failed after the app had left the screen (location switched off, the start timed out). Do not name a reason and do not promise that the app will show one.",
+    "legacy": false,
+    "accessor": "recordingStartFailedAlertText",
+    "parameters": []
+  },
+  "recording_stopped_alert_title": {
+    "en": "Track recording stopped",
+    "de": "Trackaufzeichnung gestoppt",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification title. Posted when a running track recording stopped without the user asking, while nobody was looking at the map. Keep it short, it shows on the lock screen.",
+    "legacy": false,
+    "accessor": "recordingStoppedAlertTitle",
+    "parameters": []
+  },
+  "recording_stopped_alert_text": {
+    "en": "TacMap stopped recording on its own. Open TacMap to check the track and start again.",
+    "de": "TacMap hat die Aufzeichnung von selbst gestoppt. Öffne TacMap, prüfe den Track und starte die Aufzeichnung erneut.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording stopped'. Posted when a running recording stopped without the user asking while the app was off screen (storage full, location switched off). Do not name a reason and do not promise that the app will show one.",
+    "legacy": false,
+    "accessor": "recordingStoppedAlertText",
+    "parameters": []
   }
 }

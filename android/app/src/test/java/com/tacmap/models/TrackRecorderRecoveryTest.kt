@@ -634,6 +634,141 @@ class TrackRecorderRecoveryTest {
         assertFalse(recorder.hasRetainedRecordingKey())
     }
 
+    @Test fun lockReportsAStartItCutShortOnce() {
+        val worker = Queue()
+        val recorder = TrackRecorder(file, worker = worker)
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { }
+
+        recorder.settlePendingStart(0)
+        assertTrue(recorder.onMissionKeyLock())
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+
+        // locking again, or the writer getting round to the dead start, reports nothing more
+        assertFalse(recorder.onMissionKeyLock())
+        worker.drain()
+        assertFalse(recorder.onMissionKeyLock())
+    }
+
+    @Test fun lockReportsNothingForAStartAlreadyHandedOver() {
+        val worker = Queue()
+        val recorder = TrackRecorder(file, worker = worker)
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { } }
+        worker.drain()
+
+        recorder.settlePendingStart(0)
+        assertFalse(recorder.onMissionKeyLock())
+        assertEquals(TrackRecordingPhase.Starting, recorder.uiState.value.phase)
+    }
+
+    @Test fun lockReportsNothingWhenNothingIsStarting() {
+        val recorder = TrackRecorder(file)
+
+        assertFalse(recorder.onMissionKeyLock())
+        assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
+    }
+
+    @Test fun lockReportsNothingForARunningRecording() {
+        val recorder = TrackRecorder(file)
+        start(recorder)
+
+        assertFalse(recorder.onMissionKeyLock())
+        assertEquals(TrackRecordingPhase.Recording, recorder.uiState.value.phase)
+    }
+
+    @Test fun recordingTheServiceLosesIsAnnouncedAsStopped() {
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(file, onInterrupted = { seen += it })
+        val generation = start(recorder)
+
+        // what the service does when GPS gets switched off
+        recorder.onServiceFailure(
+            generation, Messages.recordingGpsDisabledMessage(), TrackRecordingSettingsTarget.LocationServices,
+        )
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(listOf(TrackRecordingInterruption.RecordingStopped), seen)
+
+        // the service going afterwards is the same interruption, not another one
+        recorder.onServiceDestroyed(generation)
+        assertEquals(1, seen.size)
+    }
+
+    @Test fun recordingThatFailsOnItsOwnIsAnnouncedAsStopped() {
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(file, onInterrupted = { seen += it })
+        start(recorder)
+
+        recorder.failRecording(Messages.recordingServiceStoppedMessage())
+        assertEquals(listOf(TrackRecordingInterruption.RecordingStopped), seen)
+    }
+
+    @Test fun startThatTimesOutIsAnnouncedAsNotStarted() {
+        val worker = Queue()
+        val timeouts = mutableListOf<() -> Unit>()
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(
+            file, worker = worker, scheduleActivationTimeout = { _, action -> timeouts += action },
+            onInterrupted = { seen += it },
+        )
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { }
+
+        timeouts.single().invoke()
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(listOf(TrackRecordingInterruption.StartFailed), seen)
+    }
+
+    @Test fun stopTheUserAskedForIsNotAnnounced() {
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(file, onInterrupted = { seen += it })
+        val generation = start(recorder)
+
+        recorder.stop()
+        recorder.onServiceDestroyed(generation)
+        assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
+        assertEquals(emptyList<TrackRecordingInterruption>(), seen)
+    }
+
+    @Test fun startTheLockCutsShortIsLeftToTheLockToReport() {
+        val worker = Queue()
+        val timeouts = mutableListOf<() -> Unit>()
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(
+            file, worker = worker, scheduleActivationTimeout = { _, action -> timeouts += action },
+            onInterrupted = { seen += it },
+        )
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { }
+        val generation = requireNotNull(recorder.requestedServiceGeneration())
+
+        recorder.settlePendingStart(0)
+        // the screen posts that one itself, once the key is gone. Two would be one too many
+        assertTrue(recorder.onMissionKeyLock())
+        assertEquals(emptyList<TrackRecordingInterruption>(), seen)
+
+        // and nothing that turns up late for the dead start gets to say it again in other words
+        worker.drain()
+        timeouts.forEach { it() }
+        recorder.onServiceFailure(generation, Messages.recordingGpsDisabledMessage())
+        recorder.onServiceDestroyed(generation)
+        assertEquals(emptyList<TrackRecordingInterruption>(), seen)
+    }
+
+    @Test fun recordingThatFailsTwiceIsAnnouncedOnce() {
+        val seen = mutableListOf<TrackRecordingInterruption>()
+        val recorder = TrackRecorder(file, onInterrupted = { seen += it })
+        start(recorder)
+
+        recorder.failRecording(Messages.recordingServiceStoppedMessage())
+        recorder.failRecording(Messages.recordingGpsDisabledMessage())
+        assertEquals(listOf(TrackRecordingInterruption.RecordingStopped), seen)
+    }
+
     @Test fun startStuckBehindABusyWorkerStillTimesOut() {
         val worker = Queue()
         val timeouts = mutableListOf<() -> Unit>()

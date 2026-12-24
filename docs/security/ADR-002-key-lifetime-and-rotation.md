@@ -337,6 +337,19 @@ Android tests must cover:
   queued, a refused fix, and a refused close on service destruction, each ending
   with the key zeroed, the wake lock released and no recursive service stop,
   plus a refused close against the real service on a device;
+- a start the key lock interrupts: the lock reports it once, and not for a
+  start already handed over, an idle recorder or a running recording; every
+  notification has its own id; plus, on a device, that the notification is
+  posted, outlives the stopped service, goes when the app is back on screen
+  with the interrupted start to show, and stays when the app comes back with
+  nothing to show;
+- a recording that ends on its own is announced once with what it had got as
+  far as (did not start, or stopped), and a stop the user asked for or a start
+  the lock cut short is not, whatever arrives late for it; plus, on a device,
+  that a recording which stops off screen leaves a notification, one which
+  stops with the map on screen leaves none, one which stops behind the App Lock
+  screen still leaves one, and a notification is not cleared behind the App
+  Lock screen but is once the map is back;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.
 

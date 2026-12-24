@@ -25,6 +25,14 @@ class TacticalApp : Application() {
     lateinit var trackRecorder: TrackRecorder
         private set
 
+    /**
+     * Is the map whats on screen right now, so whatever the app has to say can be read off
+     * it. Not just "resumed": behind the App Lock PIN pad or the unlock screen the map isnt
+     * there. A recording that ends on its own while this says no gets a notification
+     * instead. The screen hands this over while its resumed and takes it back on pause.
+     */
+    @Volatile var mapOnScreen: () -> Boolean = { false }
+
     /** Owns the one v3 Unit Sync client across a screen-off key lock. */
     lateinit var unitSyncRuntime: UnitSyncRuntime
         private set
