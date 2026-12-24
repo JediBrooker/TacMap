@@ -1114,6 +1114,7 @@
     <string name="ui_no_room_messages_yet_e615e8c1">"Noch keine Raumnachrichten"</string>
     <string name="ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_35eaaf26">"Noch keine Symbole. Verschiebe das Fadenkreuz auf ein Merkmal und füge unten einen Marker, eine Einheit oder einen Auftrag hinzu."</string>
     <string name="ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed">"es verlassen keine Kachelanfragen das Gerät. Bei Aktivierung können Google, Esri oder "</string>
+    <string name="ui_no_track_recorded_yet_6459b08a">"Noch kein Track aufgezeichnet."</string>
     <string name="ui_none_dc937b59">"Keine"</string>
     <string name="ui_north_reference_pending_36809d8f">"Nordbezug ausstehend"</string>
     <string name="ui_north_up_81ce6533">"Norden oben"</string>

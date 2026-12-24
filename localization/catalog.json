@@ -2114,6 +2114,13 @@
       "ios"
     ]
   },
+  "ui_no_track_recorded_yet_start_recording_from_the_m_6a1cbbae": {
+    "en": "No track recorded yet. Start recording from the menu, move, then export.",
+    "de": "Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track.",
+    "platforms": [
+      "ios"
+    ]
+  },
   "ui_format_gpx_1_1_opens_in_garmin_strava_gaia_gps_q_62b5b993": {
     "en": "Format: GPX 1.1 - opens in Garmin, Strava, Gaia GPS, QGIS, Google Earth, and most GPS tools.",
     "de": "Format: GPX 1.1 – kompatibel mit Garmin, Strava, Gaia GPS, QGIS, Google Earth und den meisten GPS-Anwendungen.",
@@ -5578,6 +5585,13 @@
   "ui_no_app_available_to_export_geojson_a96e2df5": {
     "en": "No app available to export GeoJSON.",
     "de": "Keine App zum Exportieren von GeoJSON verfügbar.",
+    "platforms": [
+      "android"
+    ]
+  },
+  "ui_no_track_recorded_yet_6459b08a": {
+    "en": "No track recorded yet.",
+    "de": "Noch kein Track aufgezeichnet.",
     "platforms": [
       "android"
     ]

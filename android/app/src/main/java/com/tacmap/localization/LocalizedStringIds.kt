@@ -1687,6 +1687,8 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "No symbols yet. Pan the crosshair to a feature and add a marker, unit, or task below." to R.string.ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_35eaaf26,
     "id.ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed" to R.string.ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed,
     "no tile request leaves the device. Turning it on lets Google, Esri or " to R.string.ui_no_tile_request_leaves_the_device_turning_it_on__35aa6aed,
+    "id.ui_no_track_recorded_yet_6459b08a" to R.string.ui_no_track_recorded_yet_6459b08a,
+    "No track recorded yet." to R.string.ui_no_track_recorded_yet_6459b08a,
     "id.ui_none_dc937b59" to R.string.ui_none_dc937b59,
     "None" to R.string.ui_none_dc937b59,
     "id.ui_north_reference_pending_36809d8f" to R.string.ui_north_reference_pending_36809d8f,

@@ -1583,6 +1583,8 @@
 "No room messages yet" = "Noch keine Raumnachrichten";
 "id.ui_no_symbols_yet_pan_the_crosshair_to_a_feature_an_02534e2d" = "Noch keine Symbole. Verschiebe das Fadenkreuz auf ein Merkmal und tippe unten auf „Am Fadenkreuz hinzufügen“.";
 "No symbols yet. Pan the crosshair to a feature and tap “Add at Crosshair” below." = "Noch keine Symbole. Verschiebe das Fadenkreuz auf ein Merkmal und tippe unten auf „Am Fadenkreuz hinzufügen“.";
+"id.ui_no_track_recorded_yet_start_recording_from_the_m_6a1cbbae" = "Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track.";
+"No track recorded yet. Start recording from the menu, move, then export." = "Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track.";
 "id.ui_no_unread_messages_41080bff" = "Keine ungelesenen Nachrichten";
 "No unread messages" = "Keine ungelesenen Nachrichten";
 "id.ui_none_dc937b59" = "Keine";
