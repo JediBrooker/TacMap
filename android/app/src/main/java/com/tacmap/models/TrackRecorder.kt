@@ -148,7 +148,8 @@ class TrackRecorder internal constructor(
         val buffer = TrackPointBuffer()
         var distance = 0.0
         var failed = false
-        // Guarded by the recorder monitor. Only a rejected close needs this handover.
+        // Both only touched under the recorder monitor. They exist for one case: the writer
+        // wont take the close job, so the last fix thats still queued has to do the closing.
         var pendingFixes = 0
         var closeAfterFixes: Status? = null
     }
@@ -231,10 +232,10 @@ class TrackRecorder internal constructor(
     private var recoveryReady = false
     // Not looked at yet, or the key was locked when we tried. The next unlock retries it.
     private var recoveryPending = true
-    // The writer normally owns the receipt. If it refuses a close after the last
-    // append, the recorder can retain the expected digest under its monitor.
+    // Normally the writer's. The one time someone else sets it is a close the writer refused
+    // after the last append: then the recorder keeps the digest it expects, under its monitor.
     private var currentReceipt: Receipt? = null
-    // False while the receipt exists only in memory and the summary needs a retry.
+    // false = the receipt only exists in memory (its summary wouldnt write, think full disk)
     private var receiptOnDisk = false
     private var unverified: Unverified? = null
     // the message recovery itself put up, so a later good pass only clears its own
@@ -838,13 +839,16 @@ class TrackRecorder internal constructor(
         try {
             if (closing != null) queueClose(closing, status)
         } finally {
-            // Revoke authority first. A failure to queue the save must never strand GPS.
+            // The authority is gone by now, so the service's onDestroy has nothing to
+            // interrupt. In a finally because failing to queue the save must not leave GPS on.
             if (requestServiceStop) stopServiceWhenSafe()
         }
     }
 
-    /** A direct executor can throw from inside the job. Only a refused submission
-     * leaves cleanup to the caller. */
+    /**
+     * Hands a job to the writer. A test's direct executor runs it right here, so an exception
+     * can also be the job's own. Only when the writer wouldnt take it does the caller clean up.
+     */
     private inline fun submitWrite(onRejected: () -> Unit, crossinline write: () -> Unit) {
         var started = false
         try {
@@ -874,18 +878,18 @@ class TrackRecorder internal constructor(
         _savingTrack.value = closingKeys > 0
     }
 
-    /** Called under the monitor. Only the serial writer may verify or write the log. */
+    /** Monitor held. Checking the log and writing its summary is the writer's job, not ours. */
     private fun queueClose(closing: Session, status: Status) {
         closingKeys++
         _savingTrack.value = true
         _canExportTrack.value = false
         submitWrite(onRejected = {
             if (closing.pendingFixes > 0) {
-                // The last accepted fix can still run the close on the serial writer.
+                // theres still a fix queued that the writer did take, let that one close up
                 closing.closeAfterFixes = status
             } else {
-                // Every published fix is already durable. Keep the expected digest in
-                // memory. Export, removal, and the next save all check it against disk.
+                // Every fix thats been shown is on disk already. Keep the digest we expect
+                // in memory: export, removal and the next save all hold the log to it.
                 try {
                     receiptFor(closing, status)?.let {
                         publishStopped(it, onDisk = false)
@@ -903,7 +907,9 @@ class TrackRecorder internal constructor(
             val receipt = receiptFor(closing, status)
             if (receipt != null) {
                 store.verifyCurrent(receipt)
-                // If only the summary fails, retry it when the next recording starts.
+                // Every fix is on disk at this point. If the little summary wont write (full
+                // disk is the usual one) the track is still fine: keep the receipt in memory,
+                // say so, and have another go when the next recording starts.
                 val written = try {
                     store.writeCurrentReceipt(receipt, closing.key)
                     true
@@ -913,11 +919,14 @@ class TrackRecorder internal constructor(
                 publishStopped(receipt, onDisk = written)
                 if (!written) reportSummaryPending()
             } else if (closing.failed) {
-                // A failed rollback of the first fix can leave bytes in the log.
+                // the very first fix failed. if its rollback failed too there are bytes
+                // in the log that nobody knows about yet
                 recover()
             }
         } catch (_: Exception) {
-            // The log changed or disappeared. Show what can still be recovered.
+            // Whats on disk isnt what this session wrote (a failed write that couldnt be
+            // rolled back, or the file went away). Read it again so the user gets whatever
+            // is really there instead of a trail they cant do anything with.
             recover()
         } finally {
             releaseClosingKey(closing)

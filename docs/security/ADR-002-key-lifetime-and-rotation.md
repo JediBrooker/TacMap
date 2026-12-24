@@ -333,6 +333,10 @@ Android tests must cover:
 - a wake lock held from a fix being queued until its append has run or been
   dropped, released once for overlapping fixes, and never able to cost a fix
   when it cannot be acquired;
+- a writer that refuses work: a refused close with and without fixes still
+  queued, a refused fix, and a refused close on service destruction, each ending
+  with the key zeroed, the wake lock released and no recursive service stop,
+  plus a refused close against the real service on a device;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.
 

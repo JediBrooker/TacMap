@@ -65,8 +65,10 @@ class RecordingServiceStartFailureTest {
         scenario?.close()
         original?.let { slot.set(app, it) }
         worker.shutdown()
-        assertTrue("recording writer did not drain", worker.awaitTermination(10, TimeUnit.SECONDS))
+        val drained = worker.awaitTermination(10, TimeUnit.SECONDS)
+        // clean up first, a failed assert would leave the test log in the cache folder
         folder.deleteRecursively()
+        assertTrue("recording writer did not drain", drained)
     }
 
     /** Same wiring as TacticalApp gives the real one, then the app is opened on top of it. */

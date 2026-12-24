@@ -790,8 +790,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     private companion object {
         const val LIVE_MAP_LOCATION_PREFS = "live_map_location_ui_v1"
         const val LIVE_MAP_LOCATION_REQUESTED = "permission_requested"
-        // how long onPause waits for a Start thats still preparing. well under the ~500 ms
-        // the system gives onPause, so the service start still happens while we're on screen
+        // how long onPause waits for a Start thats still preparing its log. The service was
+        // already asked for at the tap, this only gives the writer a moment before the key
+        // locks. Well under the ~500 ms the system gives onPause.
         const val PENDING_TRACK_START_GRACE_MS = 300L
         // savedInstanceState keys, same names the old prefs file used
         const val PENDING_IMPORT_TOKEN = PendingDocumentImportRestore.KEY_TOKEN
