@@ -559,7 +559,8 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   Android then waits up to two seconds for Unit Sync sealed writes already queued on
   its persistence worker, which normally includes the presence clean point; if
   another sync write holds the store at that moment, the clean point fails
-  closed instead and the next reload applies the safe presence floor. Once cleared, the
+  closed instead and the next reload applies the safe presence floor. A recording
+  start whose log becomes ready during that wait is kept as well. Once cleared, the
   general key is not unwrapped again in either mode until the foreground unlock
   (device-mode resume, the App Lock PIN, a platform credential or a confirmed
   protection change). A write still in flight behind the lock fails closed

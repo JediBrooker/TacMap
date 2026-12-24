@@ -437,17 +437,19 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     private fun lockForBackground() {
         // The service was requested from the visible tap. Give the writer a short
         // chance to finish before locking the key, even if its callback is queued.
-        (application as TacticalApp).trackRecorder.settlePendingStart(PENDING_TRACK_START_GRACE_MS)
-        // Reduce an eligible v3 client to egress-only presence before the
-        // mission key and its screen-owned stores are torn down. It also waits
-        // (bounded) for the sealed writes it queued, so they use the key that's
-        // still cached instead of failing against the lock below.
-        (application as TacticalApp).unitSyncRuntime.onActivityPausing()
+        // The recorder gets a second go at that after the Unit Sync wait in the
+        // middle, a log can easily get ready while we sit in it.
+        val startCutShort = (application as TacticalApp).trackRecorder.settleAroundLock(PENDING_TRACK_START_GRACE_MS) {
+            // Reduce an eligible v3 client to egress-only presence before the
+            // mission key and its screen-owned stores are torn down. It also waits
+            // (bounded) for the sealed writes it queued, so they use the key that's
+            // still cached instead of failing against the lock below.
+            (application as TacticalApp).unitSyncRuntime.onActivityPausing()
+        }
         // Never retain the mission DEK behind an App Lock/background boundary.
         // Device-bound mode unwraps again locally on resume; auth-bound mode requires
         // a fresh platform authentication window. Both go through DataKey.unlock(),
         // anything that asks for the key before that is refused.
-        val startCutShort = (application as TacticalApp).trackRecorder.onMissionKeyLock()
         DataKey.lock()
         // Tear down MapScreen and its observers for both key modes, a retained
         // background sync/store callback would only fail against the lock now.

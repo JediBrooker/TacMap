@@ -618,6 +618,43 @@ class TrackRecorderRecoveryTest {
         assertTrue(recorder.onServiceActivated(requireNotNull(recorder.preparedServiceGeneration())))
     }
 
+    @Test fun startThatGetsReadyWhileTheScreenIsStillBusyIsKept() {
+        val worker = Queue()
+        val main = Queue()
+        val recorder = TrackRecorder(file, worker = worker, main = main)
+        worker.drain()
+        var launched = 0
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { launched++ } }
+
+        // The grace runs out with the writer still busy, and the log gets ready while the
+        // screen is waiting on Unit Sync. Its hand-over is sat in the main queue behind us
+        val cutShort = recorder.settleAroundLock(0) { worker.drain() }
+        assertFalse("a start that was ready got cut short", cutShort)
+        assertEquals(1, launched)
+        assertEquals(TrackRecordingPhase.Starting, recorder.uiState.value.phase)
+        assertTrue(recorder.hasRetainedRecordingKey())
+
+        main.drain()
+        assertEquals("the posted callback must not start GPS twice", 1, launched)
+        assertTrue(recorder.onServiceActivated(requireNotNull(recorder.preparedServiceGeneration())))
+    }
+
+    @Test fun startStillNotReadyWhenTheScreenLocksIsCutShort() {
+        val worker = Queue()
+        val recorder = TrackRecorder(file, worker = worker)
+        worker.drain()
+        var launched = 0
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { launched++ } }
+
+        assertTrue(recorder.settleAroundLock(0) { })
+        worker.drain()
+        assertEquals(0, launched)
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertFalse(recorder.hasRetainedRecordingKey())
+    }
+
     @Test fun startStillBeingPreparedIsNotHandedOver() {
         val worker = Queue()
         val recorder = TrackRecorder(file, worker = worker)

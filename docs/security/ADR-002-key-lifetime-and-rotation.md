@@ -337,6 +337,10 @@ Android tests must cover:
   queued, a refused fix, and a refused close on service destruction, each ending
   with the key zeroed, the wake lock released and no recursive service stop,
   plus a refused close against the real service on a device;
+- the lock sequence as one unit: a start whose log becomes ready while the
+  screen is still finishing its other work before the lock is handed over and
+  kept, one that is still not ready is cut short, and the lock by itself never
+  hands a start over;
 - a start the key lock interrupts: the lock reports it once, and not for a
   start already handed over, an idle recorder or a running recording; every
   notification has its own id; plus, on a device, that the notification is

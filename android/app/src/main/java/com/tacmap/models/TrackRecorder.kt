@@ -693,6 +693,22 @@ class TrackRecorder internal constructor(
         if (prepared && pending.ok) dispatch(pending)
     }
 
+    /**
+     * The recorder's side of the screen locking the key, in the order it has to happen. A
+     * start gets its grace, then the screen does whatever else has to finish before the lock
+     * (Unit Sync's own wait, which can run to a couple of seconds), then the lock. True when
+     * the lock cut a start short.
+     */
+    fun settleAroundLock(graceMillis: Long, beforeLock: () -> Unit): Boolean {
+        settlePendingStart(graceMillis)
+        beforeLock()
+        // A log that got ready during that is a start thats fine, only its hand-over is sat
+        // in the main queue behind the caller. Take it now, the lock itself never hands over
+        // and would kill it.
+        settlePendingStart(0)
+        return onMissionKeyLock()
+    }
+
     internal fun prepareStart(): Boolean {
         val generation = synchronized(this) { currentSessionGeneration } ?: return false
         return prepareStart(generation)
