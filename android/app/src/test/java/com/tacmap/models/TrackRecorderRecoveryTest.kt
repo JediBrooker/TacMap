@@ -655,6 +655,18 @@ class TrackRecorderRecoveryTest {
         assertFalse(recorder.hasRetainedRecordingKey())
     }
 
+    @Test fun startTheLockCutShortSaysItDidNotStart() {
+        val worker = Queue()
+        val recorder = TrackRecorder(file, worker = worker)
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { }
+
+        assertTrue(recorder.settleAroundLock(0) { })
+        // not "stopped because its session key was unavailable", nothing ever got going
+        assertEquals(Messages.recordingStartCutShortMessage(), recorder.uiState.value.pendingMessage)
+    }
+
     @Test fun startStillBeingPreparedIsNotHandedOver() {
         val worker = Queue()
         val recorder = TrackRecorder(file, worker = worker)

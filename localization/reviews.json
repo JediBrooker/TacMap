@@ -15385,6 +15385,13 @@
         "translation": "a0264a3b3a364442b7bd42165ae5efcdb49b4111b9f4aac8ac29cbb06283f223",
         "status": "reviewed"
       }
+    },
+    "recording_start_cut_short": {
+      "de": {
+        "source": "edbc909657594f72c6319a5a90433e3dbd1b0bc3a1460b58cdb32045296f6d6c",
+        "translation": "bd32e2e0a354e989a24730a66c889ec1af481730761d0cdd411ab6b4a17d64ae",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

@@ -410,6 +410,7 @@
     <string name="recording_pill_recording_a11y">"Recording track — %1$s. Tap to stop."</string>
     <string name="recording_pill_starting_a11y">"Track recording is starting."</string>
     <string name="recording_precise_required_retry">"Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry."</string>
+    <string name="recording_start_cut_short">"Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC."</string>
     <string name="recording_start_failed_alert_text">"The recording could not start. Open TacMap and try again."</string>
     <string name="recording_start_interrupted_text">"TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC."</string>
     <string name="recording_start_interrupted_title">"Track recording did not start"</string>

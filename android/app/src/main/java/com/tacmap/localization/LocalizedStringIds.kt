@@ -417,6 +417,7 @@ internal val localizedStringIds: Map<String, Int> = mapOf(
     "id.recording_pill_recording_a11y" to R.string.recording_pill_recording_a11y,
     "id.recording_pill_starting_a11y" to R.string.recording_pill_starting_a11y,
     "id.recording_precise_required_retry" to R.string.recording_precise_required_retry,
+    "id.recording_start_cut_short" to R.string.recording_start_cut_short,
     "id.recording_start_failed_alert_text" to R.string.recording_start_failed_alert_text,
     "id.recording_start_interrupted_text" to R.string.recording_start_interrupted_text,
     "id.recording_start_interrupted_title" to R.string.recording_start_interrupted_title,

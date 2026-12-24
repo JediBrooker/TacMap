@@ -410,6 +410,7 @@
     <string name="recording_pill_recording_a11y">"Trackaufzeichnung – %1$s. Zum Stoppen tippen."</string>
     <string name="recording_pill_starting_a11y">"Trackaufzeichnung wird gestartet."</string>
     <string name="recording_precise_required_retry">"Der ungefähre Standort reicht für TacMaps genaue GPS-Trackaufzeichnung nicht aus. Erlaube den genauen Standort und versuche es erneut."</string>
+    <string name="recording_start_cut_short">"Die Aufzeichnung wurde nicht gestartet. TacMap wurde geschlossen oder das Gerät gesperrt, bevor sie bereit war. Starte erneut und warte, bis „AUFN.“ angezeigt wird."</string>
     <string name="recording_start_failed_alert_text">"Die Aufzeichnung konnte nicht gestartet werden. Öffne TacMap und versuche es erneut."</string>
     <string name="recording_start_interrupted_text">"TacMap wurde geschlossen oder das Gerät gesperrt, bevor die Aufzeichnung bereit war. Öffne TacMap, starte die Aufzeichnung erneut und warte, bis „AUFN.“ angezeigt wird."</string>
     <string name="recording_start_interrupted_title">"Trackaufzeichnung nicht gestartet"</string>

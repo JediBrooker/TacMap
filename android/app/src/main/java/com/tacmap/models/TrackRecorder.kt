@@ -1079,8 +1079,10 @@ class TrackRecorder internal constructor(
         val startCutShort = _uiState.value.isAuthorizedSession && (session == null || pendingStart != null)
         // not announced: the caller posts this one itself, after it has locked the key
         if (startCutShort) {
+            // says it never started and why. The old "stopped because its session key was
+            // unavailable" text read as if something had been recording
             interruptRecording(
-                Messages.recordingSessionKeyUnavailableMessage(), null, requestServiceStop = true, announce = false,
+                Messages.recordingStartCutShortMessage(), null, requestServiceStop = true, announce = false,
             )
         }
         return startCutShort

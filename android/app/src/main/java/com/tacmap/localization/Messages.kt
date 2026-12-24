@@ -876,6 +876,10 @@ object Messages {
         L10n.message("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.")
     fun recordingPreciseRequiredRetryMessage(): LocalizedMessage =
         LocalizedMessage("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.", listOf())
+    fun recordingStartCutShort(): String =
+        L10n.message("id.recording_start_cut_short", "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.")
+    fun recordingStartCutShortMessage(): LocalizedMessage =
+        LocalizedMessage("id.recording_start_cut_short", "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.", listOf())
     fun recordingStartFailedAlertText(): String =
         L10n.message("id.recording_start_failed_alert_text", "The recording could not start. Open TacMap and try again.")
     fun recordingStartInterruptedText(): String =

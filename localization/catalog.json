@@ -21592,5 +21592,17 @@
     "legacy": false,
     "accessor": "recordingStoppedAlertText",
     "parameters": []
+  },
+  "recording_start_cut_short": {
+    "en": "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.",
+    "de": "Die Aufzeichnung wurde nicht gestartet. TacMap wurde geschlossen oder das Gerät gesperrt, bevor sie bereit war. Starte erneut und warte, bis „AUFN.“ angezeigt wird.",
+    "platforms": [
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "recordingStartCutShort",
+    "deferred": true,
+    "context": "Android in-app message, shown when the user comes back after a recording start that was cut short because the app left the screen or the device locked before the recording was ready. Nothing was recorded. REC is the on-screen recording indicator: use the catalogue's own translation of it (German: AUFN.).",
+    "parameters": []
   }
 }
