@@ -621,6 +621,109 @@ class TrackRecorderRecoveryTest {
         assertEquals(1, timeouts.size)
     }
 
+    // Android kills the whole app if a service it was asked to start in the foreground gets
+    // stopped before it has called startForeground. The next few tests are about never
+    // doing that, a JVM test cant see the crash itself (RecordingServiceStartFailureTest does).
+    @Test fun startThatFailsToPrepareLeavesAnUndeliveredServiceAlone() {
+        interruptedLog(first, second)
+        file.appendText("v1:torn")
+        val worker = Queue()
+        var stops = 0
+        val recorder = TrackRecorder(file, worker = worker, stopRecordingService = { stops++ })
+        worker.drain()
+        assertTrue(recorder.currentTrackBlocked.value)
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        var requested: Long? = null
+        recorder.prepareStartAsync { requested = it }
+        val id = requireNotNull(requested) { "the service was never asked for" }
+
+        worker.drain()
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals("stopService ahead of the start command is the crash", 0, stops)
+        // the command lands, the service goes foreground and says so
+        recorder.onServiceStartDelivered(id)
+        assertEquals(
+            "nobody wants this start any more, so the service stops itself",
+            TrackRecordingServiceStartDecision.Reject,
+            TrackRecordingServiceStartPolicy.decide(null, recorder.requestedServiceGeneration(), id),
+        )
+    }
+
+    @Test fun failureAfterTheServiceIsUpStopsItOnce() {
+        val worker = Queue()
+        var stops = 0
+        val recorder = TrackRecorder(file, worker = worker, stopRecordingService = { stops++ })
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        var requested: Long? = null
+        recorder.prepareStartAsync { requested = it }
+        recorder.onServiceStartDelivered(requireNotNull(requested))
+
+        recorder.onMissionKeyLock()
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(1, stops)
+    }
+
+    @Test fun stopBeforeTheStartCommandLandsLeavesTheServiceToStopItself() {
+        val worker = Queue()
+        var stops = 0
+        val recorder = TrackRecorder(file, worker = worker, stopRecordingService = { stops++ })
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        var requested: Long? = null
+        recorder.prepareStartAsync { requested = it }
+        val id = requireNotNull(requested)
+
+        recorder.stop()
+        worker.drain()
+        assertEquals(0, stops)
+        recorder.onServiceStartDelivered(id)
+        assertEquals(
+            TrackRecordingServiceStartDecision.Reject,
+            TrackRecordingServiceStartPolicy.decide(null, recorder.requestedServiceGeneration(), id),
+        )
+        // from here on a stop is safe again
+        recorder.stop()
+        assertEquals(1, stops)
+    }
+
+    @Test fun olderStartCommandLandingDoesNotFreeANewerOneStillOnItsWay() {
+        interruptedLog(first, second)
+        file.appendText("v1:torn")
+        val worker = Queue()
+        var stops = 0
+        val recorder = TrackRecorder(file, worker = worker, stopRecordingService = { stops++ })
+        worker.drain()
+        val sent = mutableListOf<Long>()
+        // Start tapped twice, both fail to prepare, and neither command has got to the service
+        repeat(2) {
+            assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+            recorder.prepareStartAsync { sent += it }
+            worker.drain()
+            assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+            recorder.dismissRecordingMessage()
+        }
+        assertEquals(2, sent.size)
+        assertEquals(0, stops)
+
+        recorder.onServiceStartDelivered(sent[0])
+        recorder.stop()
+        assertEquals("the second command is still on its way", 0, stops)
+        recorder.onServiceStartDelivered(sent[1])
+        recorder.stop()
+        assertEquals(1, stops)
+    }
+
+    @Test fun userStopTakesTheServiceDownItself() {
+        var stops = 0
+        val recorder = TrackRecorder(file, stopRecordingService = { stops++ })
+        start(recorder)
+        recorder.recordPoint(first)
+
+        recorder.stop()
+        assertEquals("one place decides when stopping the service is safe", 1, stops)
+    }
+
     @Test fun olderOutingsAreDecodedOffTheFixWriter() {
         twoOutings()
         val worker = Queue()

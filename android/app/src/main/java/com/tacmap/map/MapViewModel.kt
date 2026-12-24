@@ -61,7 +61,6 @@ import com.tacmap.calibration.RestoreStatus
 import com.tacmap.mgrs.MgrsFormatter
 import com.tacmap.models.LocationService
 import com.tacmap.models.HeadingService
-import com.tacmap.models.TrackRecordingService
 import com.tacmap.map.render.MapCamera
 import com.tacmap.settings.MapOrientationMode
 import kotlinx.coroutines.Dispatchers
@@ -1910,10 +1909,13 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         return action
     }
 
-    /** Stop recording, tear down the foreground service. */
+    /**
+     * Stop recording. The recorder takes the foreground service down itself: it knows
+     * whether the service has had its start command yet, and stopping it before that
+     * gets the app killed.
+     */
     fun stopTrackRecording() {
         trackRecorder.stop()
-        TrackRecordingService.stop(getApplication<android.app.Application>())
     }
 
     /** Permanently remove a saved track after the UI has obtained destructive

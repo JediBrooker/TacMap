@@ -165,6 +165,16 @@ service commands for the active authorized generation are ignored rather than
 stopping the service. A stale watchdog cannot stop an activated or newer
 generation.
 
+Android terminates the app if a service requested with
+`startForegroundService` is stopped before it has called `startForeground`.
+The service therefore enters the foreground as the first thing it does for
+every start command, before it decides whether that command is still wanted.
+The recorder never stops the service while a start command is still on its
+way. A start that failed, or was stopped, in that window is left to the
+service: it enters the foreground, finds that its generation is no longer
+requested, and stops itself. Every stop, including the user's, goes through the
+recorder so that this rule is applied in one place.
+
 Each accepted fix is sealed and appended with the recorder-owned key, flushed,
 and `fsync`ed before it is published to observers. Stop, discard, append error,
 permission loss, GPS loss, activation timeout, or an unexpected service destroy
@@ -302,6 +312,9 @@ Android tests must cover:
 - `REC` only after service acknowledgement;
 - duplicate Activity/service starts, generation supersession, stale watchdogs,
   activation timeout, unexpected teardown, and non-recursive expected stop;
+- no service stop ahead of an undelivered start command (failed preparation or
+  a stop right after Start), run against the real service on a device because a
+  JVM test cannot observe the termination;
 - retained-key removal on stop, failure, discard, permission loss, and timeout;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.

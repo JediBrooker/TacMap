@@ -103,9 +103,11 @@ class TrackRecorderLifecycleTest {
         assertEquals(0, stopRequests)
 
         recorder.stop()
+        // the recorder stops the service for a user stop now (it knows when thats safe)
+        assertEquals(1, stopRequests)
         recorder.onServiceDestroyed(firstGeneration)
         assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
-        assertEquals(0, stopRequests)
+        assertEquals("the expected onDestroy must not ask again", 1, stopRequests)
 
         assertTrue(recorder.discard())
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
@@ -115,7 +117,7 @@ class TrackRecorderLifecycleTest {
 
         assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
         assertFalse(recorder.hasRetainedRecordingKey())
-        assertEquals(1, stopRequests)
+        assertEquals("one for the stop above, one for the timed out start", 2, stopRequests)
     }
 
     @Test fun startingAnotherOutingKeepsTheStoppedTrackInAnIndependentEncryptedLog() {

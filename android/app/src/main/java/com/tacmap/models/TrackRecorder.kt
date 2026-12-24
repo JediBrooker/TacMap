@@ -163,6 +163,11 @@ class TrackRecorder internal constructor(
     private var nextSessionGeneration = 0L
     private var currentSessionGeneration: Long? = null
     private var pendingStart: PendingStart? = null
+    // The newest start command sent to the service that it hasnt answered yet. Android kills
+    // the whole app if the service gets stopped before it has called startForeground, so
+    // while one is on its way nothing here stops the service. It stops itself when the
+    // command lands and nobody wants that start any more.
+    private var serviceStartInFlight: Long? = null
     private var watchdogGeneration: Long? = null
     private var lockEpoch = 0L
     private var missionLocked = false
@@ -594,9 +599,13 @@ class TrackRecorder internal constructor(
         if (!isPending(generation) || pendingStart != null) return
         val pending = PendingStart(generation)
         pendingStart = pending
+        val earlier = serviceStartInFlight
+        serviceStartInFlight = generation
         try {
             requestService(generation)
         } catch (_: RuntimeException) {
+            // nothing was sent, but an older command may still be on its way
+            serviceStartInFlight = earlier
             failStart(generation, Messages.recordingVisibleRequiredMessage())
             return
         }
@@ -611,6 +620,20 @@ class TrackRecorder internal constructor(
 
     @Synchronized
     internal fun requestedServiceGeneration(): Long? = currentSessionGeneration
+
+    /** Main, from the service once it has called startForeground for a start command. */
+    @Synchronized
+    internal fun onServiceStartDelivered(generation: Long?) {
+        // commands arrive in the order they were sent, so an older one landing says nothing
+        // about a newer one
+        val waiting = serviceStartInFlight ?: return
+        if (generation != null && generation >= waiting) serviceStartInFlight = null
+    }
+
+    /** Monitor held. See [serviceStartInFlight] for why this cant just stop it. */
+    private fun stopServiceWhenSafe() {
+        if (serviceStartInFlight == null) stopRecordingService()
+    }
 
     /** Main. The service and the prepared log can arrive in either order. */
     internal fun whenPrepared(generation: Long, onReady: () -> Unit) {
@@ -785,6 +808,8 @@ class TrackRecorder internal constructor(
         _isRecording.value = false
         _uiState.value = TrackRecordingReducer.reduce(_uiState.value, TrackRecordingEvent.Stopped)
         endSession(Status.Saved)
+        // after the authority is gone, so the service's onDestroy has nothing to interrupt
+        stopServiceWhenSafe()
     }
 
     /** Revoke service authority immediately. All previously admitted fixes precede this close. */
@@ -945,7 +970,7 @@ class TrackRecorder internal constructor(
             _uiState.value, TrackRecordingEvent.Interrupted(message, settingsTarget),
         )
         endSession(Status.Recovered)
-        if (requestServiceStop) stopRecordingService()
+        if (requestServiceStop) stopServiceWhenSafe()
     }
 
     private companion object {

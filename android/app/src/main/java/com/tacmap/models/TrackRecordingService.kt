@@ -77,40 +77,53 @@ class TrackRecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val recorder = (application as TacticalApp).trackRecorder
+        val delivered = intent?.getLongExtra(EXTRA_GENERATION, -1L)
+        // Before anything else, whatever this command turns out to be. Every one of them was
+        // sent with startForegroundService, and Android kills the app if the service then
+        // stops (or just sits there) without having gone foreground. A start that failed
+        // or was stopped while its command was on the way ends up in Reject below.
+        val foreground = enterForeground()
+        recorder.onServiceStartDelivered(delivered)
         val serviceGeneration = activeGeneration
-        val requested = recorder.requestedServiceGeneration()
         val decision = TrackRecordingServiceStartPolicy.decide(
             activeGeneration = serviceGeneration,
-            requestedGeneration = requested,
-            deliveredGeneration = intent?.getLongExtra(EXTRA_GENERATION, -1L),
+            requestedGeneration = recorder.requestedServiceGeneration(),
+            deliveredGeneration = delivered,
         )
         val generation = when (decision) {
             TrackRecordingServiceStartDecision.IgnoreDuplicate -> return START_NOT_STICKY
             is TrackRecordingServiceStartDecision.Activate -> decision.generation
             TrackRecordingServiceStartDecision.Reject -> {
+                // no-op if a newer command is already queued behind this one
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
         }
+        activeGeneration = generation
         if (serviceGeneration != null && serviceGeneration != generation) {
             removeLocationListener()
+            refreshNotification()
         }
-        activeGeneration = generation
-        try {
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            } else {
-                @Suppress("DEPRECATION")
-                startForeground(NOTIF_ID, notification)
-            }
-        } catch (_: RuntimeException) {
+        if (!foreground) {
             recorder.onServiceFailure(generation, Messages.recordingVisibleRequiredMessage())
             stopSelf(startId)
             return START_NOT_STICKY
         }
         recorder.whenPrepared(generation) { startGps(recorder, generation, startId) }
         return START_NOT_STICKY
+    }
+
+    private fun enterForeground(): Boolean = try {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } else {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIF_ID, notification)
+        }
+        true
+    } catch (_: RuntimeException) {
+        false
     }
 
     @SuppressLint("MissingPermission")
