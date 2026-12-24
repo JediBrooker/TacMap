@@ -145,16 +145,20 @@ Android uses this order:
    is enabled, and checks the foreground-location service prerequisites. On API
    34+ this includes the manifest foreground-service permissions and the
    service's `location` type.
-3. The recorder enters `Starting`. It marks the log as sealed-only, fsyncs an
-   empty temporary log, and atomically replaces the target.
-4. Only after that durable preparation does it obtain a copy of the mission DEK,
-   copy it into recorder-owned memory, zero the supplied temporary array, assign
-   a session generation, and arm a generation-bound ten-second activation
-   watchdog.
-5. `TrackRecordingService` enters the foreground, verifies precise permission
-   and GPS again, and successfully registers its `GPS_PROVIDER` listener.
-6. The service acknowledges the same generation. Only then does the reducer
-   enter `Recording` and allow the UI to display `REC`.
+3. The recorder enters `Starting` and assigns a session generation. The visible
+   Activity requests the location foreground service for that generation before
+   queuing any archive work. A ten-second timeout covers both the service and
+   log preparation. The service can show `STARTING` while it waits.
+4. The writer preserves any verified previous outing, prepares the new encrypted
+   log, and only then copies the mission DEK into recorder-owned memory. It
+   zeroes the supplied temporary array. On pause the Activity gives a pending
+   start up to 300 ms to finish. A start still pending when the mission key
+   locks is interrupted.
+5. Once the foreground service and the prepared writer are both ready for the
+   same generation, the service rechecks precise permission and GPS, then
+   registers its `GPS_PROVIDER` listener.
+6. The service acknowledges that generation. Only then does the reducer enter
+   `Recording` and allow the UI to display `REC`.
 
 Repeated Activity requests while `Starting` or `Recording` are no-ops. Repeated
 service commands for the active authorized generation are ignored rather than

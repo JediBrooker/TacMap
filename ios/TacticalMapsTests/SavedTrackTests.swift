@@ -407,6 +407,25 @@ final class SavedTrackTests: XCTestCase {
         XCTAssertEqual(try moved.store.library(key: key).tracks, [receipt.track])
     }
 
+    @MainActor func testDeletingAnArchiveRecoveredAfterTheMoveDoesNotBlockTheNextRecording() throws {
+        let recorder = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recorder.start())
+        recorder.ingest(fix(10))
+        recorder.stop()
+        let receipt = try XCTUnwrap(recorder.store.currentReceipt(key: key))
+        // Termination between the rename and removal of the current summary.
+        try recorder.store.archive(receipt, key: key)
+
+        let recovered = TrackRecorder(fileURL: log)
+        XCTAssertTrue(recovered.canStartRecording)
+        XCTAssertEqual(try recovered.store.library(key: key).tracks, [receipt.track])
+        try recovered.store.remove(receipt.track, key: key)
+        XCTAssertTrue(recovered.start())
+        recovered.ingest(fix(20))
+        recovered.stop()
+        XCTAssertEqual(TrackRecorder(fileURL: log).points.map(\.coordinate.longitude), [20])
+    }
+
     @MainActor func testNonRepresentableDatesCannotReachDurationFormatting() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let bytes = Data("{\"lat\":10,\"lon\":11,\"t\":1e100}\n".utf8)
@@ -592,6 +611,21 @@ final class SavedTrackTests: XCTestCase {
         }
         recorder.stop()
         try FileManager.default.removeItem(at: log.appendingPathExtension("summary"))
+    }
+
+    @MainActor func testCompleteLastRecordWithoutNewlineCanBeArchivedAfterInterruption() throws {
+        try interruptedLog()
+        let data = try Data(contentsOf: log)
+        XCTAssertEqual(data.last, 10)
+        try Data(data.dropLast()).write(to: log)
+
+        let recovered = TrackRecorder(fileURL: log)
+        XCTAssertEqual(recovered.points.count, 2)
+        XCTAssertTrue(recovered.canExportTrack)
+        let outing = try XCTUnwrap(recovered.currentTrack)
+        XCTAssertTrue(recovered.start())
+        recovered.stop()
+        XCTAssertEqual(try recovered.store.library(key: key).tracks, [outing])
     }
 
     @MainActor func testOneUnreadableRecordLeavesTheRestExportableButNeverArchived() async throws {

@@ -154,10 +154,9 @@ object TrackLog {
                     carriageReturn = c == '\r'
                 }
             }
-            if (pending.isNotEmpty()) {
-                if (SealedEnvelope.isSealedLine(pending.toString())) invalid = true
-                consume(pending.toString())
-            }
+            // An interrupted write can lose just the separator. The final record
+            // still has to open and decode, and any summary covers the exact bytes.
+            if (pending.isNotEmpty()) consume(pending.toString())
         }
         return Recovered(points, legacy, invalid, Base64.getEncoder().encodeToString(digest.digest()))
     }

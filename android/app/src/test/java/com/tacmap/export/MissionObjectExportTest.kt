@@ -17,6 +17,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MissionObjectExportTest {
+    @Test fun gpxUsesPlainDecimalsForSmallCoordinatesAndElevation() {
+        val fix = TrackPoint(0.00005, -0.000000123456789, -0.0000025, 1_700_000_000_000L)
+        val xml = GpxExporter.export(listOf(fix), "Test")
+        assertTrue(xml.contains("lat=\"0.00005\""))
+        assertTrue(xml.contains("lon=\"-0.000000123456789\""))
+        assertTrue(xml.contains("<ele>-0.0000025</ele>"))
+    }
+
     @Test
     fun productionExportGateAndPayloadPreserveALayerOnlyMission() {
         val layer = DrawingLayer(

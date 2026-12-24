@@ -593,10 +593,13 @@ at the following onStop instead (as soon as you actually leave: the share
 target opens, Home, recents or screen off), and closing the sheet back into
 TacMap locks nothing. While that sheet is up the mission stores stay attached,
 the key stays cached and Unit Sync keeps processing. Before clearing the cache,
-Android first gives a track recording you have just started up to 0.3 seconds to
-finish preparing and reach its foreground service (so locking the phone straight
-after tapping Start does not cancel it), then
-waits up to two seconds for Unit Sync sealed writes already queued on
+Android gives a recording you just started up to 0.3 seconds to finish
+preparing its encrypted log. TacMap requests the location service as soon
+as you tap Start with the required permissions while the app is visible.
+The service can show STARTING during preparation. It only starts listening
+for GPS once the log is ready. If the key locks before preparation finishes,
+the start is interrupted. Wait for REC before putting the phone away.
+Android then waits up to two seconds for Unit Sync sealed writes already queued on
 its persistence worker, which normally includes the presence clean point; if
 another sync write holds the store at that moment, the clean point fails
 closed instead and the next reload applies the safe presence floor. Once cleared, the

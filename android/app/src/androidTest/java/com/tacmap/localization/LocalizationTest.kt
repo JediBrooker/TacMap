@@ -359,11 +359,12 @@ class RecordingNotificationLocaleTest {
             org.junit.Assert.fail("Recording notification did not become: $expected")
         }
         try {
-            scenario.onActivity {
-                AppLanguage.select(it, SupportedLanguage.ENGLISH)
+            scenario.onActivity { activity ->
+                AppLanguage.select(activity, SupportedLanguage.ENGLISH)
                 org.junit.Assert.assertTrue(recorder.requestStart(com.tacmap.models.LocationAccess.Precise, true))
-                org.junit.Assert.assertTrue(recorder.prepareStart())
-                com.tacmap.models.TrackRecordingService.start(it)
+                recorder.prepareStartAsync { generation ->
+                    com.tacmap.models.TrackRecordingService.start(activity, generation)
+                }
             }
             awaitTitle("Recording patrol track")
             val activationDeadline = android.os.SystemClock.uptimeMillis() + 10000
@@ -371,14 +372,13 @@ class RecordingNotificationLocaleTest {
                 android.os.SystemClock.sleep(100)
             }
             val state = recorder.uiState.value
-            val generationField = com.tacmap.models.TrackRecorder::class.java.getDeclaredField("currentSessionGeneration").apply { isAccessible = true }
-            val generation = generationField.get(recorder)
+            val generation = requireNotNull(recorder.requestedServiceGeneration())
             org.junit.Assert.assertTrue(recorder.isRecording.value)
             androidx.test.uiautomator.UiDevice.getInstance(instrumentation).pressHome()
             instrumentation.runOnMainSync { AppLanguage.select(context, SupportedLanguage.GERMAN) }
             awaitTitle(L10n.text("Recording patrol track"))
             assertEquals(state.phase, recorder.uiState.value.phase)
-            assertEquals(generation, generationField.get(recorder))
+            assertEquals(generation, recorder.requestedServiceGeneration())
             org.junit.Assert.assertTrue(recorder.isRecording.value)
             org.junit.Assert.assertSame(recorder, app.trackRecorder)
         } finally {

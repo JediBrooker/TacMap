@@ -64,6 +64,7 @@ import com.tacmap.models.LiveMapLocationPermissionPolicy
 import com.tacmap.models.LiveMapLocationState
 import com.tacmap.models.LocationAccess
 import com.tacmap.models.LocationAccessPolicy
+import com.tacmap.models.TrackRecordingPhase
 import com.tacmap.models.TrackRecordingService
 import com.tacmap.models.TrackRecordingSettingsTarget
 import com.tacmap.util.DataKey
@@ -427,10 +428,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     override fun ownShareSheetLaunchFailed() = shareSheetLock.shareSheetLaunchFailed()
 
     private fun lockForBackground() {
-        // Start tapped a moment ago and still preparing? let it get to its service before
-        // anything else in here, otherwise pocketing the phone right after Start cancels
-        // the recording. First and short on purpose: the service has to be started while
-        // this Activity still counts as on screen, and the sync drain below can take 2 s.
+        // The service was requested from the visible tap. Give the writer a short
+        // chance to finish before locking the key, even if its callback is queued.
         (application as TacticalApp).trackRecorder.settlePendingStart(PENDING_TRACK_START_GRACE_MS)
         // Reduce an eligible v3 client to egress-only presence before the
         // mission key and its screen-owned stores are torn down. It also waits
@@ -725,44 +724,15 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
             )
             return
         }
-        recorder.prepareStartAsync {
-            // Archiving a long outing may outlive the Activity or its permission.
-            // The service must still be started by a visible, unlocked Activity.
-            // STARTED and not RESUMED: onPause hands a just-prepared start over before it
-            // locks (settlePendingStart), and the Activity is still on screen at that point
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
-                isFinishing || locked.value || !missionKeyReady.value
-            ) {
-                recorder.failRecording(Messages.recordingVisibleRequiredMessage())
-                return@prepareStartAsync
-            }
-            val current = AndroidTrackRecordingPreflight.inspect(
-                context = this,
-                activityVisible = true,
-                locationAccess = currentLocationAccess(),
-                gpsEnabled = runCatching {
-                    getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)
-                }.getOrDefault(false),
-            )
-            if (!current.canStart) {
-                recorder.failRecording(
-                    current.pendingMessage ?: Messages.recordingPrerequisitesUnavailableMessage(),
-                    current.settingsTarget,
-                )
-                return@prepareStartAsync
-            }
-            runCatching { TrackRecordingService.start(this) }.onFailure {
-                recorder.failRecording(Messages.recordingBackgroundStartFailedMessage(it.message ?: "null"))
-                return@prepareStartAsync
-            }
-            // only once, so dont spend it on a start that got handed over mid pause
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                showNotificationPermissionExplanationOnce()
-            }
+        recorder.prepareStartAsync { generation ->
+            TrackRecordingService.start(this, generation)
+        }
+        if (recorder.uiState.value.phase == TrackRecordingPhase.Starting &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showNotificationPermissionExplanationOnce()
         }
     }
 

@@ -99,24 +99,35 @@ class TrackRecordingStateTest {
             TrackRecordingServiceStartDecision.IgnoreDuplicate,
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = 7L,
-                activeGenerationAuthorized = true,
-                preparedGeneration = null,
+                requestedGeneration = 7L,
+                deliveredGeneration = 7L,
             ),
         )
         assertEquals(
             TrackRecordingServiceStartDecision.Activate(8L),
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = null,
-                activeGenerationAuthorized = false,
-                preparedGeneration = 8L,
+                requestedGeneration = 8L,
+                deliveredGeneration = 8L,
             ),
         )
         assertEquals(
             TrackRecordingServiceStartDecision.Reject,
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = null,
-                activeGenerationAuthorized = false,
-                preparedGeneration = null,
+                requestedGeneration = null,
+                deliveredGeneration = 7L,
+            ),
+        )
+    }
+
+    @Test fun delayedIntentCannotPromoteALaterRequest() {
+        assertEquals(
+            TrackRecordingServiceStartDecision.Reject,
+            TrackRecordingServiceStartPolicy.decide(
+                activeGeneration = null,
+                requestedGeneration = 8L,
+                deliveredGeneration = 7L,
             ),
         )
     }

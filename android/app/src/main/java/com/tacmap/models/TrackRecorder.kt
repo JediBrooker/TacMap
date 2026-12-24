@@ -148,7 +148,8 @@ class TrackRecorder internal constructor(
     }
 
     /** A start the worker is still preparing, or that is waiting for its main-thread callback. */
-    private class PendingStart(val generation: Long, val onReady: () -> Unit) {
+    private class PendingStart(val generation: Long) {
+        var onReady: (() -> Unit)? = null
         val prepared = CountDownLatch(1)
         @Volatile var ok = false
     }
@@ -161,7 +162,6 @@ class TrackRecorder internal constructor(
     private var session: Session? = null
     private var nextSessionGeneration = 0L
     private var currentSessionGeneration: Long? = null
-    private var awaitingDispatch: Long? = null
     private var pendingStart: PendingStart? = null
     private var watchdogGeneration: Long? = null
     private var lockEpoch = 0L
@@ -261,12 +261,12 @@ class TrackRecorder internal constructor(
         // authentic, so it can be exported. A log that opens fine but isnt the bytes its
         // summary certified has been altered, and that never gets offered as a track.
         var damaged = false
+        var decoded = emptyList<TrackPoint>()
         try {
             var restored = TrackLog.read(logFile)
             shown = restored.fingerprint
-            // Trail first. A summary that wont open must never hide fixes that did.
-            _points.value = restored.points
-            _recovered.value = restored.points.isNotEmpty()
+            // Keep the trail private until we know what the summary says.
+            decoded = restored.points
             damaged = restored.hadInvalidLines && !restored.hadLegacyLines
             val prior = try {
                 withKey { store.currentReceipt(it) }
@@ -289,7 +289,7 @@ class TrackRecorder internal constructor(
                 }
                 restored = TrackLog.read(logFile)
                 shown = restored.fingerprint
-                check(!restored.hadLegacyLines && !restored.hadInvalidLines && restored.points == _points.value)
+                check(!restored.hadLegacyLines && !restored.hadInvalidLines && restored.points == decoded)
             }
             if (restored.points.isEmpty()) {
                 check(prior == null)
@@ -298,6 +298,7 @@ class TrackRecorder internal constructor(
                 // The digest is the thing a receipt certifies, so hold the log to that and not
                 // to a summary recomputed from scratch (float sums, future format tweaks).
                 check(prior.fingerprint == restored.fingerprint && prior.track.pointCount == restored.points.size)
+                _points.value = restored.points
                 publishStopped(prior, onDisk = true)
             } else {
                 val track = SavedTrack.from(UUID.randomUUID().toString(), restored.points, Status.Recovered)
@@ -312,6 +313,7 @@ class TrackRecorder internal constructor(
                 } catch (_: Exception) {
                     false
                 }
+                _points.value = restored.points
                 publishStopped(receipt, onDisk = written)
                 if (!written) reportSummaryPending()
             }
@@ -324,7 +326,7 @@ class TrackRecorder internal constructor(
             recoveryPending = true
         } catch (_: Exception) {
             val fingerprint = shown ?: try { store.currentFingerprint() } catch (_: Exception) { null }
-            markUnverified(fingerprint, reencrypt, salvage = damaged)
+            markUnverified(fingerprint, reencrypt, decoded, salvage = damaged)
         } finally {
             requestLibrary()
         }
@@ -336,14 +338,14 @@ class TrackRecorder internal constructor(
      * first. Without it (the log opens but isnt what its summary certified, or nothing
      * opens at all) it isnt drawn either, same as iOS. Either way the discard is on offer.
      */
-    private fun markUnverified(fingerprint: String?, reencrypt: Exception?, salvage: Boolean) {
+    private fun markUnverified(
+        fingerprint: String?, reencrypt: Exception?, decoded: List<TrackPoint>, salvage: Boolean,
+    ) {
         unverified = Unverified(fingerprint)
-        // a legacy log that only failed to re-encrypt is intact, keep showing that one
-        if (!salvage && reencrypt == null) {
-            _points.value = emptyList()
-            _recovered.value = false
-        }
-        val points = _points.value
+        // A legacy log that only failed to re-encrypt is intact, keep showing that one.
+        val points = if (salvage || reencrypt != null) decoded else emptyList()
+        _points.value = points
+        _recovered.value = points.isNotEmpty()
         _currentTrack.value = if (points.isEmpty()) null
             else SavedTrack.from(UUID.randomUUID().toString(), points, Status.Recovered)
         val exportable = salvage && points.isNotEmpty()
@@ -585,16 +587,20 @@ class TrackRecorder internal constructor(
         return true
     }
 
-    /** Called from the Activity. The callback runs on main only for the same pending start. */
+    /** Ask Android while the Start tap is still in the foreground. Disk work can take much longer. */
     @Synchronized
-    fun prepareStartAsync(onReady: () -> Unit) {
+    fun prepareStartAsync(requestService: (Long) -> Unit) {
         val generation = currentSessionGeneration ?: return
-        if (!isPending(generation) || awaitingDispatch != null) return
-        awaitingDispatch = generation
-        val pending = PendingStart(generation, onReady)
+        if (!isPending(generation) || pendingStart != null) return
+        val pending = PendingStart(generation)
         pendingStart = pending
-        // Armed here and not once the worker gets round to it, so a start stuck behind a
-        // busy worker still times out instead of sitting on STARTING for ever.
+        try {
+            requestService(generation)
+        } catch (_: RuntimeException) {
+            failStart(generation, Messages.recordingVisibleRequiredMessage())
+            return
+        }
+        // Cover a stuck writer as well as a service that never arrives.
         armActivationTimeout(generation)
         worker.execute {
             pending.ok = prepareStart(generation)
@@ -603,23 +609,34 @@ class TrackRecorder internal constructor(
         }
     }
 
-    /** Main. Whoever gets here first (the posted callback or [settlePendingStart]) wins, the other is a no-op. */
-    private fun dispatch(pending: PendingStart) {
-        val ready = synchronized(this) {
-            if (pendingStart === pending) pendingStart = null
-            if (awaitingDispatch != pending.generation) false else {
-                awaitingDispatch = null
-                preparedServiceGeneration() == pending.generation
+    @Synchronized
+    internal fun requestedServiceGeneration(): Long? = currentSessionGeneration
+
+    /** Main. The service and the prepared log can arrive in either order. */
+    internal fun whenPrepared(generation: Long, onReady: () -> Unit) {
+        synchronized(this) {
+            if (currentSessionGeneration != generation) return
+            pendingStart?.let {
+                it.onReady = onReady
+                return
             }
+            if (preparedServiceGeneration() != generation) return
         }
-        if (ready) pending.onReady()
+        onReady()
     }
 
-    /**
-     * Main thread, right before the mission key locks. A start the user already tapped gets
-     * a moment to finish preparing and reach its service. Without this, tapping Start and
-     * pocketing the phone cancelled the recording without a sound.
-     */
+    /** Main. The posted callback and the pause handover can both arrive for the same start. */
+    private fun dispatch(pending: PendingStart) {
+        val onReady = synchronized(this) {
+            if (pendingStart !== pending) return
+            pendingStart = null
+            if (preparedServiceGeneration() != pending.generation) return
+            pending.onReady
+        }
+        onReady?.invoke()
+    }
+
+    /** Give the worker a bounded chance to finish before the mission key locks. */
     fun settlePendingStart(timeoutMillis: Long) {
         val pending = synchronized(this) { pendingStart } ?: return
         val prepared = try {
@@ -737,7 +754,7 @@ class TrackRecorder internal constructor(
 
     @Synchronized
     internal fun preparedServiceGeneration(): Long? =
-        session?.generation?.takeIf { awaitingDispatch == null && _uiState.value.phase == TrackRecordingPhase.Starting }
+        session?.generation?.takeIf { pendingStart == null && _uiState.value.phase == TrackRecordingPhase.Starting }
 
     @Synchronized
     internal fun isServiceSessionAuthorized(generation: Long): Boolean =
@@ -759,7 +776,8 @@ class TrackRecorder internal constructor(
     internal fun onServiceFailure(
         generation: Long, message: LocalizedMessage, settingsTarget: TrackRecordingSettingsTarget? = null,
     ) {
-        if (isServiceSessionAuthorized(generation)) interruptRecording(message, settingsTarget, requestServiceStop = false)
+        // A service can fail before the writer has finished preparing.
+        if (currentSessionGeneration == generation) interruptRecording(message, settingsTarget, requestServiceStop = false)
     }
 
     @Synchronized
@@ -772,7 +790,6 @@ class TrackRecorder internal constructor(
     /** Revoke service authority immediately. All previously admitted fixes precede this close. */
     private fun endSession(status: Status) {
         currentSessionGeneration = null
-        awaitingDispatch = null
         pendingStart = null
         val closing = session ?: return
         session = null
@@ -911,7 +928,7 @@ class TrackRecorder internal constructor(
     fun onMissionKeyLock() {
         missionLocked = true
         lockEpoch++
-        if (_uiState.value.isAuthorizedSession && (session == null || awaitingDispatch != null)) {
+        if (_uiState.value.isAuthorizedSession && (session == null || pendingStart != null)) {
             failRecording(Messages.recordingSessionKeyUnavailableMessage())
         }
     }

@@ -118,12 +118,13 @@ sealed interface TrackRecordingServiceStartDecision {
 object TrackRecordingServiceStartPolicy {
     fun decide(
         activeGeneration: Long?,
-        activeGenerationAuthorized: Boolean,
-        preparedGeneration: Long?,
+        requestedGeneration: Long?,
+        deliveredGeneration: Long?,
     ): TrackRecordingServiceStartDecision = when {
-        activeGeneration != null && activeGenerationAuthorized ->
+        activeGeneration != null && activeGeneration == requestedGeneration ->
             TrackRecordingServiceStartDecision.IgnoreDuplicate
-        preparedGeneration != null -> TrackRecordingServiceStartDecision.Activate(preparedGeneration)
+        requestedGeneration != null && deliveredGeneration == requestedGeneration ->
+            TrackRecordingServiceStartDecision.Activate(requestedGeneration)
         else -> TrackRecordingServiceStartDecision.Reject
     }
 }

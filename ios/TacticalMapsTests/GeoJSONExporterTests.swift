@@ -88,6 +88,15 @@ final class GeoJSONExporterTests: XCTestCase {
         XCTAssertEqual(restored.reinforcementStatus, .reduced)
     }
 
+    func testGPXUsesPlainDecimalsForSmallCoordinatesAndElevation() {
+        let fix = TrackPoint(coordinate: .init(latitude: 0.00005, longitude: -0.000000123456789),
+                             elevation: -0.0000025, time: Date())
+        let xml = GPXExporter.export(points: [fix], name: "Test")
+        XCTAssertTrue(xml.contains(#"lat="0.00005""#))
+        XCTAssertTrue(xml.contains(#"lon="-0.000000123456789""#))
+        XCTAssertTrue(xml.contains("<ele>-0.0000025</ele>"))
+    }
+
     func testMissionObjectActionUsesTruthfulTitleAndKeepsTrackInSeparateGPX() throws {
         XCTAssertEqual(MissionObjectExport.actionTitle, "Export All Mission Objects")
         XCTAssertEqual(MissionObjectExport.shareTitle, MissionObjectExport.actionTitle)

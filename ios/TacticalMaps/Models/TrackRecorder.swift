@@ -921,6 +921,13 @@ final class TrackRecorder: ObservableObject {
                 do {
                     guard try store.hasCurrentReceipt() else { return }
                     try store.verifyCommittedArchive(key: SafeStore.keyProvider())
+                    // The move committed. Finish it now, while the archive still exists
+                    // to prove where the old log went. The user can delete it afterwards.
+                    do {
+                        try store.clearCurrentReceipt()
+                    } catch {
+                        result.unavailable(error)
+                    }
                 } catch is DataKey.LockedError {
                     result.unavailable(DataKey.LockedError())
                 } catch {

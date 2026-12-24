@@ -288,7 +288,7 @@ class SavedTrackStoreTest {
         val recorder = TrackRecorder(file, worker = worker, main = main)
         var activations = 0
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { activations++ }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { activations++ } }
         recorder.onMissionKeyLock()
         worker.drain()
         main.drain()
@@ -297,14 +297,14 @@ class SavedTrackStoreTest {
         assertFalse("a locked activity cannot request a session", recorder.requestStart(LocationAccess.Precise, true))
         recorder.reloadAfterUnlock()
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { activations++ }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { activations++ } }
         worker.drain()
         recorder.onLocationAccessChanged(LocationAccess.Denied)
         main.drain()
         assertEquals(0, activations)
         assertFalse(recorder.hasRetainedRecordingKey())
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { activations++ }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { activations++ } }
         worker.drain()
         main.drain()
         assertEquals(1, activations)
@@ -316,7 +316,7 @@ class SavedTrackStoreTest {
         val recorder = TrackRecorder(file, worker = worker, main = main)
         var launched = false
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { launched = true }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { launched = true } }
         worker.drain()
         assertTrue(recorder.hasRetainedRecordingKey())
         recorder.onMissionKeyLock()
@@ -435,9 +435,11 @@ class SavedTrackStoreTest {
             val recorder = TrackRecorder(file, worker = worker)
             val begun = CountDownLatch(1)
             assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-            recorder.prepareStartAsync {
-                recorder.onServiceActivated(checkNotNull(recorder.preparedServiceGeneration()))
-                begun.countDown()
+            recorder.prepareStartAsync { id ->
+                recorder.whenPrepared(id) {
+                    recorder.onServiceActivated(id)
+                    begun.countDown()
+                }
             }
             assertTrue(begun.await(5, TimeUnit.SECONDS))
             worker.execute { release.await(5, TimeUnit.SECONDS) }
@@ -447,7 +449,7 @@ class SavedTrackStoreTest {
             assertTrue(recorder.points.value.isEmpty())
             assertTrue(recorder.requestStart(LocationAccess.Precise, true))
             val restarted = CountDownLatch(1)
-            recorder.prepareStartAsync { restarted.countDown() }
+            recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { restarted.countDown() } }
             assertTrue(recorder.points.value.isEmpty())
             release.countDown()
             assertTrue(restarted.await(5, TimeUnit.SECONDS))

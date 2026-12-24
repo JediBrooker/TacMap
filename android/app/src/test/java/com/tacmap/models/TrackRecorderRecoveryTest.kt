@@ -3,6 +3,9 @@ package com.tacmap.models
 import com.tacmap.localization.Messages
 import com.tacmap.util.DataKey
 import com.tacmap.util.SafeStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,6 +90,23 @@ class TrackRecorderRecoveryTest {
         recorder.stop()
     }
 
+    @Test fun completeLastRecordWithoutNewlineCanBeArchivedAfterInterruption() {
+        interruptedLog(first, second)
+        val bytes = file.readBytes()
+        assertEquals(10, bytes.last().toInt())
+        file.writeBytes(bytes.copyOf(bytes.size - 1))
+
+        val recorder = TrackRecorder(file)
+        assertEquals(listOf(first, second), recorder.points.value)
+        assertTrue(recorder.canExportTrack.value)
+        assertFalse(recorder.currentTrackBlocked.value)
+        val outing = requireNotNull(recorder.currentTrack.value)
+        start(recorder)
+        var exported: List<TrackPoint>? = null
+        recorder.loadForExport(outing) { exported = it }
+        assertEquals(listOf(first, second), exported)
+    }
+
     @Test fun oneUnreadableRecordLeavesTheRestExportableButNeverArchived() {
         interruptedLog(first, second)
         file.appendText("v1:torn")
@@ -160,6 +180,42 @@ class TrackRecorderRecoveryTest {
         assertFalse(file.exists())
         assertFalse(summary.exists())
         assertFalse(recorder.currentTrackBlocked.value)
+    }
+
+    @Test fun aReadableLogWithOnlyItsFinalNewlineRemovedStillHasToMatchItsSummary() {
+        val recorder = TrackRecorder(file)
+        start(recorder)
+        recorder.recordPoint(first)
+        recorder.stop()
+        val bytes = file.readBytes()
+        file.writeBytes(bytes.copyOf(bytes.size - 1))
+
+        val recovered = TrackRecorder(file)
+        assertTrue(recovered.currentTrackBlocked.value)
+        assertFalse(recovered.canExportTrack.value)
+        assertTrue(recovered.points.value.isEmpty())
+    }
+
+    @Test fun pointsFromAMismatchedLogAreNeverPublishedDuringRecovery() = runBlocking {
+        val original = TrackRecorder(file)
+        start(original)
+        original.recordPoint(first)
+        original.recordPoint(second)
+        original.stop()
+        file.writeText(file.readLines().first() + "\n")
+
+        val worker = Queue()
+        val recovered = TrackRecorder(file, worker = worker)
+        val counts = mutableListOf<Int>()
+        // Observe each publication. A final-state assertion misses a transient trail.
+        val observer = launch(Dispatchers.Unconfined) { recovered.points.collect { counts += it.size } }
+        try {
+            worker.drain()
+            assertTrue(recovered.currentTrackBlocked.value)
+            assertEquals(listOf(0), counts)
+        } finally {
+            observer.cancel()
+        }
     }
 
     @Test fun alteredLogIsNeverOfferedForExportButCanStillBeDiscarded() {
@@ -440,6 +496,73 @@ class TrackRecorderRecoveryTest {
         assertFalse(recorder.hasUnreadableTracks.value)
     }
 
+    @Test fun foregroundRequestIsImmediateEvenIfTheServiceArrivesAfterHome() {
+        val worker = Queue()
+        val main = Queue()
+        val recorder = TrackRecorder(file, worker = worker, main = main)
+        worker.drain()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        var requested: Long? = null
+        recorder.prepareStartAsync { requested = it }
+        val id = requireNotNull(requested) { "Ask for the service inside the visible Start action" }
+        assertFalse(recorder.isRecording.value)
+        assertFalse(recorder.hasRetainedRecordingKey())
+
+        worker.drain()
+        recorder.settlePendingStart(0)
+        recorder.onMissionKeyLock()
+        lock()
+        assertFalse(recorder.isRecording.value)
+        recorder.whenPrepared(id) { assertTrue(recorder.onServiceActivated(id)) }
+        main.drain()
+        assertTrue(recorder.isRecording.value)
+        recorder.recordPoint(first, id)
+        worker.drain()
+        assertEquals(listOf(first), recorder.points.value)
+        recorder.stop()
+        worker.drain()
+    }
+
+    @Test fun rejectedForegroundRequestLeavesThePreviousOutingAlone() {
+        twoOutings()
+        val prior = file.readBytes()
+        val priorSummary = summary.readBytes()
+        val recorder = TrackRecorder(file)
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { throw SecurityException("platform detail") }
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(Messages.recordingVisibleRequiredMessage(), recorder.persistError.value)
+        assertFalse(recorder.hasRetainedRecordingKey())
+        assertTrue(prior.contentEquals(file.readBytes()))
+        assertTrue(priorSummary.contentEquals(summary.readBytes()))
+    }
+
+    @Test fun serviceDeathDuringPreparationCancelsItsWriterAndCannotAffectARetry() {
+        val worker = Queue()
+        val recorder = TrackRecorder(file, worker = worker)
+        worker.drain()
+        var firstId: Long? = null
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { firstId = it }
+        val stale = requireNotNull(firstId)
+        recorder.onServiceDestroyed(stale)
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        worker.drain()
+        assertFalse(recorder.hasRetainedRecordingKey())
+        assertFalse(file.exists())
+
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        recorder.prepareStartAsync { id ->
+            recorder.whenPrepared(id) { assertTrue(recorder.onServiceActivated(id)) }
+        }
+        recorder.whenPrepared(stale) { throw AssertionError("stale service took the next start") }
+        recorder.onServiceDestroyed(stale)
+        worker.drain()
+        assertTrue(recorder.isRecording.value)
+        recorder.stop()
+        worker.drain()
+    }
+
     @Test fun preparedStartCanBeHandedOverBeforeTheKeyLocks() {
         val worker = Queue()
         val main = Queue()
@@ -447,7 +570,7 @@ class TrackRecorderRecoveryTest {
         worker.drain()
         var launched = 0
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { launched++ }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { launched++ } }
         worker.drain()
         assertEquals("the callback is still sitting in the main queue", 0, launched)
 
@@ -458,7 +581,7 @@ class TrackRecorderRecoveryTest {
         assertTrue(recorder.hasRetainedRecordingKey())
 
         main.drain()
-        assertEquals("the posted callback must not start a second service", 1, launched)
+        assertEquals("the posted callback must not start GPS twice", 1, launched)
         assertTrue(recorder.onServiceActivated(requireNotNull(recorder.preparedServiceGeneration())))
     }
 
@@ -468,7 +591,7 @@ class TrackRecorderRecoveryTest {
         worker.drain()
         var launched = 0
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { launched++ }
+        recorder.prepareStartAsync { id -> recorder.whenPrepared(id) { launched++ } }
 
         recorder.settlePendingStart(0)
         recorder.onMissionKeyLock()
@@ -486,7 +609,9 @@ class TrackRecorderRecoveryTest {
         )
         worker.drain()
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
-        recorder.prepareStartAsync { throw AssertionError("a timed out start must not launch") }
+        recorder.prepareStartAsync { id ->
+            recorder.whenPrepared(id) { throw AssertionError("a timed out start must not activate GPS") }
+        }
         assertEquals("armed when the request is queued, not when the worker gets to it", 1, timeouts.size)
 
         timeouts.single().invoke()
