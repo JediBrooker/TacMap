@@ -385,9 +385,9 @@ object CoordinateInputParser {
         val ctx = CoordinateParseContext(GeoDatums.WGS84)
         return try {
             val ours = parseUtm(u, ctx, mapReadout = true) ?: return listOfNotNull(parseDecimal(u))
-            // the same text read the way calibration reads it: band first
+            // Calibration allows half a degree either side. Only offer S if the point is in S.
             val standard = try { parseUtm(u, ctx) } catch (_: Fail) { null }
-            if (standard != null && standard.south != ours.south) listOf(standard, ours) else listOf(ours)
+            if (standard?.band == 'S' && standard.south != ours.south) listOf(standard, ours) else listOf(ours)
         } catch (_: Fail) {
             emptyList()
         }

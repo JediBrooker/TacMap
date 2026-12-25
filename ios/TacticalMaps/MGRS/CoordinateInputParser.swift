@@ -505,9 +505,9 @@ enum CoordinateInputParser {
             guard let ours = try parseUTM(u, context, datum: datum, mapReadout: true) else {
                 return try parseDecimal(u).map { [coordinate($0)] } ?? []
             }
-            // the same text read the way calibration reads it: band first
+            // Calibration allows half a degree either side. Only offer S if the point is in S.
             if let standard = try? parseUTM(u, context, datum: datum),
-               (standard.resolved.lat < 0) != (ours.resolved.lat < 0) {
+               standard.band == "S", standard.south != ours.south {
                 return [coordinate(standard), coordinate(ours)]
             }
             return [coordinate(ours)]
