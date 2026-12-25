@@ -376,8 +376,9 @@ object CoordinateInputParser {
      * Nearly always one answer. The exception is a UTM readout with the letter S and mE/mN:
      * our own header prints S for the southern hemisphere, and everyone else's notation
      * (USGS sheets, textbooks) uses S for the latitude band at 32 to 40 north. When the
-     * northing fits that band too there is no telling which was meant, so search gets both,
-     * the standard reading first. Guessing here once sent Arizona to the Southern Ocean.
+     * northing fits that band too (give or take the half degree calibration allows) there is
+     * no telling which was meant, so search gets both, the standard reading first. Guessing
+     * here once sent Arizona to the Southern Ocean.
      */
     fun mapReadouts(raw: String): List<ParsedReference> {
         if (raw.length > MAX_INPUT_UTF16_UNITS) return emptyList()
@@ -385,9 +386,11 @@ object CoordinateInputParser {
         val ctx = CoordinateParseContext(GeoDatums.WGS84)
         return try {
             val ours = parseUtm(u, ctx, mapReadout = true) ?: return listOfNotNull(parseDecimal(u))
-            // Calibration allows half a degree either side. Only offer S if the point is in S.
+            // the same text read the way calibration reads it: band first, with its half degree
+            // of slack either side. On purpose. People a few km past the band edge still write S
+            // out of habit, and dropping the northern row there is the Southern Ocean bug again
             val standard = try { parseUtm(u, ctx) } catch (_: Fail) { null }
-            if (standard?.band == 'S' && standard.south != ours.south) listOf(standard, ours) else listOf(ours)
+            if (standard != null && standard.south != ours.south) listOf(standard, ours) else listOf(ours)
         } catch (_: Fail) {
             emptyList()
         }

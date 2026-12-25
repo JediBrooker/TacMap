@@ -119,10 +119,30 @@
       "networkRequests": 0
     },
     {
-      "caseKey": "utm_s_one_metre_below_first_whole_northing_in_band_S",
-      "query": "32S 500000mE 3540435mN",
+      "caseKey": "utm_s_one_metre_past_the_half_degree_below_band_S_is_southern_only",
+      "query": "32S 500000mE 3485016mN",
       "expectedResultIds": ["coordinate:lat-lon"],
-      "expectedCoordinate": { "latitude": -58.277134, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "expectedCoordinate": { "latitude": -58.774869, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_first_whole_northing_within_half_a_degree_below_band_S",
+      "query": "32S 500000mE 3485017mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 31.500003, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -58.77486, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_below_band_S_still_offers_both",
+      "query": "32S 500000mE 3540435mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 31.999994, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -58.277134, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
       "networkRequests": 0
     },
     {
@@ -146,10 +166,30 @@
       "networkRequests": 0
     },
     {
-      "caseKey": "utm_s_one_metre_above_last_whole_northing_in_band_S",
+      "caseKey": "utm_s_one_metre_above_band_S_still_offers_both",
       "query": "32S 500000mE 4427758mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 40.000007, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -50.302294, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_last_whole_northing_within_half_a_degree_above_band_S",
+      "query": "32S 500000mE 4483254mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 40.499993, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -49.803164, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_past_the_half_degree_above_band_S_is_southern_only",
+      "query": "32S 500000mE 4483255mN",
       "expectedResultIds": ["coordinate:lat-lon"],
-      "expectedCoordinate": { "latitude": -50.302294, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "expectedCoordinate": { "latitude": -49.803155, "longitude": 9, "toleranceDegrees": 0.00001 },
       "networkRequests": 0
     },
     {
@@ -229,10 +269,14 @@
     "mustStayOffline": [
       "32N 578892mE 4983548mN",
       "32S 500000mE 4000000mN",
+      "32S 500000mE 3485016mN",
+      "32S 500000mE 3485017mN",
       "32S 500000mE 3540435mN",
       "32S 500000mE 3540436mN",
       "32S 500000mE 4427757mN",
       "32S 500000mE 4427758mN",
+      "32S 500000mE 4483254mN",
+      "32S 500000mE 4483255mN",
       "32N 578892m",
       "32n 578892me 498",
       "32 N 578892 mE 4983548 mN",

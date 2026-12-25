@@ -492,8 +492,9 @@ enum CoordinateInputParser {
     /// Nearly always one answer. The exception is a UTM readout with the letter S and
     /// mE/mN: our own header prints S for the southern hemisphere, and everyone else's
     /// notation (USGS sheets, textbooks) uses S for the latitude band at 32 to 40 north.
-    /// When the northing fits that band too there is no telling which was meant, so search
-    /// gets both, the standard reading first. Guessing once sent Arizona to the Southern Ocean.
+    /// When the northing fits that band too (give or take the half degree calibration allows)
+    /// there is no telling which was meant, so search gets both, the standard reading first.
+    /// Guessing once sent Arizona to the Southern Ocean.
     static func mapReadouts(_ raw: String) -> [CLLocationCoordinate2D] {
         guard raw.utf16.count <= maxInputUTF16Units, let datum = GeoDatum.named("WGS84") else { return [] }
         let u = normalise(raw).uppercased()
@@ -505,9 +506,11 @@ enum CoordinateInputParser {
             guard let ours = try parseUTM(u, context, datum: datum, mapReadout: true) else {
                 return try parseDecimal(u).map { [coordinate($0)] } ?? []
             }
-            // Calibration allows half a degree either side. Only offer S if the point is in S.
+            // the same text read the way calibration reads it: band first, with its half degree
+            // of slack either side. On purpose. People a few km past the band edge still write S
+            // out of habit, and dropping the northern row there is the Southern Ocean bug again
             if let standard = try? parseUTM(u, context, datum: datum),
-               standard.band == "S", standard.south != ours.south {
+               standard.south != ours.south {
                 return [coordinate(standard), coordinate(ours)]
             }
             return [coordinate(ours)]
