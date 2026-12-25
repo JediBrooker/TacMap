@@ -11,7 +11,7 @@ Tick a box when the result matches **Expect**. Anything else is a finding, even 
 - **Phones.** One iPhone and one Android phone. A Samsung is the best Android choice, because its battery manager is the strictest.
 - **Do part A first.** It needs the store version (3.1.4) on the phone *before* the test build goes on.
 - **Full version.** Recording and export are paid tools, so each phone needs the unlock. TestFlight and a Play internal testing release keep the purchase and install over the store version. Whether a sideloaded build sees the purchase has not been checked.
-- **Build number.** A build for TestFlight or Play needs build 87 or higher. The tree still says 85.
+- **Build number.** The test build is 3.2.0 (87). Check it before you start: on Android, **About & Credits** in the map menu shows it; on iPhone, TestFlight shows it. A later rebuild needs a higher number.
 - **Map.** Import an offline map of the area you will walk, and leave online maps off (the default).
 - **Settings.** Leave battery settings at the phone's defaults. Don't exempt TacMap from battery optimisation: the point is to see what a normal user gets.
 
