@@ -2,6 +2,14 @@
 
 [English](/support) · [Datenschutz](/de/privacy) · [TacMap](/de)
 
+## Neu in 3.2.0
+
+**Gespeicherte Tracks.** Jede Aufzeichnung bleibt erhalten. Öffne das Kartenmenü und **Gespeicherte Tracks**: Dort steht jeder Track mit Datum, Dauer, Entfernung und Punktzahl, und du kannst ihn als GPX exportieren oder löschen. Eine abgebrochene Aufzeichnung erscheint als **Wiederhergestellt**. Deine Route wird während der Aufzeichnung auf der Karte gezeichnet.
+
+**Offline-Check.** Bewege die Karte zu deinem Ziel und öffne im Kartenmenü den **Offline-Check**. Er vergleicht das Fadenkreuz mit dem Kartenbereich deiner Offlinekarte und zeigt die letzte GPS-Position, den freien Speicher, den Stand der Aufzeichnung und welche Online-Dienste eingeschaltet sind. Innerhalb des Kartenbereichs kann es Lücken geben; prüfe deine Route deshalb auch ohne Netz.
+
+**Suche.** Was du eintippst, bleibt auf dem Gerät. Sind Onlineabfragen eingeschaltet, wird ein Ortsname erst gesendet, wenn du **Orte online suchen** antippst. Text in Koordinatenform wird nie gesendet.
+
 ## Neu in 3.1.4
 
 **Kompasseinheiten.** Öffne das Kartenmenü und **Einstellungen, Datenschutz und OPSEC**. Unter **Kompasseinheiten** wählst du **Strich (6400)** oder **Grad (360°)**. Die eine Einstellung gilt gemeinsam für Kompass, Peilung im Messwerkzeug und den Gitter-magnetischen Winkel (G-M), sodass alle drei übereinstimmen. Standard ist Strich. Ein Tipp auf den G-M-Winkel in der Kopfzeile schaltet dieselbe Einstellung um. Hattest du den G-M-Winkel in einer früheren Version auf Grad gestellt, zeigt die ganze App jetzt Grad. Erfordert 3.1.4 oder neuer.

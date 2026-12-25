@@ -284,6 +284,15 @@ version ships. The full store notes for the release being prepared live in
 `docs/store/localizations/*.json`, and shipped ones, English and German, in
 [`docs/store/RELEASE_NOTES.md`](docs/store/RELEASE_NOTES.md).
 
+### 3.2.0 (build 87), December 2026
+- Saved Tracks keeps every recording with its date, duration, distance and point count, exports each as GPX, and lists a recording that was cut short as Recovered. The route is drawn on the map as a live trail.
+- Offline readiness in the map menu checks the crosshair against the offline map's bounds, the last GPS fix, free storage, recording status and online settings. A blank map offers Add offline map.
+- Search keeps typing on the device: a place name is sent only on Search online places, coordinate-shaped text never is, and a UTM coordinate with an ambiguous S lists both readings.
+- The GeoJSON preview starts with visible layers and no notes, with All layers and Include notes as choices.
+- Unit Sync uses a separate signing key for each v3 room joined for the first time on a device and a random first session number for it; existing rooms keep their key.
+- Android posts an alert when a recording could not start or stopped on its own while the app was off screen.
+- Weather gives no positive rating from missing readings or readings older than 30 minutes, Lock graphics blocks pin drops, edits, undo and redo, and measuring follows the short path across the date line.
+
 ### 3.1.4 (build 85), November 2026
 - A Compass units setting in Settings, Privacy & OPSEC shows bearings in mils (6400, the default) or degrees (360°). One setting drives the compass chip, the measure tool bearing and the grid-magnetic angle; tapping the angle in the header flips it, and an earlier degrees choice on that angle carries over.
 
