@@ -1,10 +1,11 @@
 package com.tacmap.map
 
-import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +26,8 @@ import com.tacmap.calibration.EntryMenuAction
 import org.junit.Assert.assertSame
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import com.tacmap.calibration.BasemapStyle
@@ -52,8 +55,7 @@ import com.tacmap.map.render.TileIndex
 import com.tacmap.map.render.pdf.PdfRenderExecutor
 import com.tacmap.util.DataKey
 import com.tacmap.util.MissionKeyUnlockRule
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -208,28 +210,18 @@ class MbtilesOpenGuardInstrumentedTest {
     /** a new process as far as the guard can tell: a fresh instance over the file */
     private fun relaunch(): MbtilesOpenGuard = MbtilesOpenGuard(guardFile).also { app.mbtilesOpenGuard = it }
 
-    private fun viewModel(): MapViewModel {
+    private fun viewModel(
+        factory: ViewModelProvider.Factory = ViewModelProvider.AndroidViewModelFactory.getInstance(app),
+    ): MapViewModel {
         val store = ViewModelStore().also { stores += it }
         var vm: MapViewModel? = null
         instrumentation.runOnMainSync {
-            vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app as Application))[MapViewModel::class.java]
+            vm = ViewModelProvider(store, factory)[MapViewModel::class.java]
         }
         return vm!!
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
-
-    /** fills Dispatchers.IO up, nothing new starts on it till the latch this hands back is counted down */
-    private fun fillIo(): CountDownLatch {
-        val release = CountDownLatch(1).also { gates += it }
-        // as wide as IO is unless somebody sets kotlinx.coroutines.io.parallelism
-        val width = maxOf(64, Runtime.getRuntime().availableProcessors())
-        val running = CountDownLatch(width)
-        val io = Dispatchers.IO.asExecutor()
-        repeat(width) { io.execute { running.countDown(); release.await(10, TimeUnit.SECONDS) } }
-        assertTrue("IO never filled up", running.await(10, TimeUnit.SECONDS))
-        return release
-    }
 
     private fun waitUntil(ms: Long = 10_000, what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
@@ -823,17 +815,18 @@ class MbtilesOpenGuardInstrumentedTest {
         seed(pack)
         val guard = relaunch()
         recordAdmissions({ guard })
-        // IO's full, so the admission sits queued behind it and can't start
-        val io = fillIo()
-        viewModel()
+        // Only hold this pack's open. Other IO on the phone can carry on.
+        val queued = LinkedBlockingQueue<Runnable>()
+        val dispatcher = Executor { queued.add(it) }.asCoroutineDispatcher()
+        viewModel(viewModelFactory { initializer { MapViewModel(app, dispatcher) } })
+        val admission = checkNotNull(queued.poll(10, TimeUnit.SECONDS)) { "no pack check queued" }
         assertEquals(listOf(pack.id), armed(guard))
         onMain { stores.forEach { it.clear() } }
         stores.clear()
-        // IO frees up and gets to an admission nobody's waiting on anymore. cancelled, it's never
-        // run, but its marker has to go all the same or the next launch holds a fine pack back
-        io.countDown()
+        // The check lost its screen before it ran. Its marker still has to go.
+        admission.run()
         waitUntil(what = "marker gone") { armed(guard).isEmpty() }
-        assertEquals("the check ran anyway, or IO wasn't really full", 0, underway.get())
+        assertEquals("the cancelled check opened the pack", 0, underway.get())
     }
 
     @Test

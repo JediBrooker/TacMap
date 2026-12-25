@@ -63,6 +63,7 @@ import com.tacmap.models.LocationService
 import com.tacmap.models.HeadingService
 import com.tacmap.map.render.MapCamera
 import com.tacmap.settings.MapOrientationMode
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -174,7 +175,11 @@ sealed interface CrashSuspect {
  * Cleared by centreOnUser. Coords are bare (lat, lng, zoom) so we
  * don't depend on any particular map SDK.
  */
-class MapViewModel(app: Application) : AndroidViewModel(app) {
+class MapViewModel internal constructor(
+    app: Application,
+    private val packDispatcher: CoroutineDispatcher,
+) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, Dispatchers.IO)
 
     val locationService = LocationService(app)
     val headingService = HeadingService(app) { locationService.lastLocation.value }
@@ -772,7 +777,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var opened: OfflineTileMapSourceAndroid? = null
             try {
-                withContext(Dispatchers.IO) {
+                withContext(packDispatcher) {
                     // stat'd first, bytes that change under the open never match this key again
                     val size = file.length()
                     val modified = file.lastModified()
