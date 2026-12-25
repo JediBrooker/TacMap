@@ -587,24 +587,26 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   the auth-bound key as well as App Lock), but do not defend retained memory
   against code executing inside a compromised process.
 
-  When a recording ends without being asked to and nobody is looking at the
-  map, Android posts a notification, because the ongoing recording notification
-  disappears with its service. That covers a start the key lock interrupted
-  (this one is posted only after the cache has been cleared), a start that
-  failed for another reason once TacMap had left the screen, and a running
-  recording that stopped on its own off screen (storage full, location switched
-  off). It says only that the recording did not start or has stopped. It names
-  no place and no track, and it never carries the failure's own text, which can
-  include a file path; TacMap shows that reason itself for as long as it is
-  still running. How much of the notification the lock screen shows follows the
-  device's own notification settings, and it only appears if notifications are
-  allowed for TacMap. Unlike TacMap's other notifications it can make a sound,
-  vibrate or light the screen; the "Track recording alerts" category can be
-  silenced in Android's settings. TacMap removes it when the map is back on
-  screen, past App Lock and with the mission key open, while it still has the
-  interruption to show, or when a new recording is started; tapping it or
-  swiping it away removes it too. If Android ends the whole app, as it does when
-  a permission is removed in Settings, nothing can be posted.
+  On Android, the ongoing recording notification disappears when its service
+  stops. If a start fails or a recording stops unexpectedly, TacMap checks
+  whether any resumed window can show the interruption on an unlocked map.
+  If none can, it posts a separate alert. When locking the mission key cuts
+  a start short, TacMap clears the key cache before checking for a visible map.
+  The alert says whether recording failed to start or stopped. For a start
+  cut short by locking, it also mentions closing TacMap or locking the device.
+  It omits locations, track names, and the original error text, which can
+  contain a file path. The in-app reason stays in memory until dismissed,
+  replaced, or lost when the process ends.
+
+  Both TacMap notifications and the "Track recording alerts" channel must
+  be enabled for the alert to appear. Device and channel settings control
+  sound, vibration, and what appears on the lock screen. Tapping or swiping
+  away the alert dismisses it. When you return via the app icon, TacMap
+  clears the alert once the map can show the interruption, past App Lock
+  and the mission key prompt. A new recording start also clears it.
+  If Android ends the process, for example after a permission change,
+  TacMap cannot post a new alert. An earlier alert can survive a restart
+  even though the in-app reason is gone.
 
   On iOS the App Lock view is shown in its own window above alert level in every
   scene of the app, and so is the "Mission data locked" screen shown while the

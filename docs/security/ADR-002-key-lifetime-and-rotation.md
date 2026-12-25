@@ -141,22 +141,23 @@ Android uses this order:
 
 1. A visible `MainActivity` receives the user action. No ViewModel or background
    caller can directly start the recording service.
-2. The Activity resolves `Precise`, `ApproximateOnly`, or `Denied`, confirms GPS
-   is enabled, and checks the foreground-location service prerequisites. On API
-   34+ this includes the manifest foreground-service permissions and the
-   service's `location` type.
-3. The recorder enters `Starting` and assigns a session generation. The visible
-   Activity requests the location foreground service for that generation before
-   queuing any archive work. A ten-second timeout covers both the service and
-   log preparation. The service can show `STARTING` while it waits.
+2. The Activity resolves `Precise`, `ApproximateOnly`, or `Denied` and checks GPS.
+   With precise access and GPS enabled, the recorder can accept the start,
+   enter `Starting`, and assign a session generation.
+3. The Activity checks the foreground service prerequisites. On API 34+ these
+   include the manifest foreground service permissions and the service's
+   `location` type. If the checks pass, the visible Activity requests the
+   service for that generation before queuing archive work. A ten-second
+   timeout covers the service and log preparation. The service can show
+   `STARTING` while it waits.
 4. The writer preserves any verified previous outing, prepares the new encrypted
    log, and only then copies the mission DEK into recorder-owned memory. It
-   zeroes the supplied temporary array. On pause the Activity gives a pending
-   start up to 300 ms to finish. After the Unit Sync drain that follows, a start
-   whose log became ready in the meantime is handed over too, still before the
-   key locks. So the recorder's copy can be kept for a start that gets ready up
-   to about 2.3 s into the pause, not only in the first 0.3 s. A start still
-   pending when the mission key locks is interrupted.
+   zeroes the supplied temporary array. Before locking the key, the Activity
+   waits up to 300 ms for a pending start and then up to two seconds for Unit
+   Sync writes to drain. It checks the recorder again without waiting, so a
+   start prepared during the drain can still be handed over. The combined
+   wait budget is 2.3 seconds. Other work can take additional time.
+   A start still pending when the key locks is interrupted.
 5. Once the foreground service and the prepared writer are both ready for the
    same generation, the service rechecks precise permission and GPS, then
    registers its `GPS_PROVIDER` listener.
@@ -351,7 +352,9 @@ Android tests must cover:
   notification has its own id; plus, on a device, that the notification is
   posted, outlives the stopped service, goes when the app is back on screen
   with the interrupted start to show, and stays when the app comes back with
-  nothing to show;
+  nothing to show. If another resumed window can show the interruption,
+  no alert is posted. The device test models that window with a second
+  visibility callback.
 - a recording that ends on its own is announced once with what it had got as
   far as (did not start, or stopped), and a stop the user asked for or a start
   the lock cut short is not, whatever arrives late for it; plus, on a device,

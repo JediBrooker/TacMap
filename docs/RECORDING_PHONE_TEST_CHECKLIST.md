@@ -41,19 +41,28 @@ B7 on the Samsung is the single most useful test here.
 
 ## C. Starting
 
-Do these on Android first. C1 and C3 measure a known weak spot: the app locks its key whenever it leaves the screen, and a start that is still preparing is cancelled. Android says so with a "Track recording did not start" notification.
+Do these on Android first. For C1 and C3, count how often the recorder finishes preparing before the mission key locks. A start still pending at that point is cancelled.
+
+**Android alert checks for C and F**
+
+- Record the app's notification permission, the "Track recording alerts" channel settings, lock-screen visibility, and Do Not Disturb status.
+- Check the notification drawer before returning to the map. Expect an alert if no unlocked map was visible, both the app and channel allowed notifications, and the process survived to post it.
+- Record sound, vibration, and lock-screen display separately. A silent or hidden lock-screen alert can be correct for those settings.
+
+For the clearing check, open TacMap from its icon. While the app still has the interruption to show, the alert stays behind the PIN or mission unlock screen and clears when the map returns. Tapping the alert itself dismisses it, even if the PIN is still required. After a process restart, an existing alert can remain until you dismiss it or start again.
 
 | | Steps | Expect | iPhone | Android |
 |---|---|---|---|---|
-| C1 | Tap Start Track Recording and press the power button at once. Wait 30 seconds and unlock. Do it five times. | One of two outcomes only: REC is on and counting, or the start was cancelled. A cancelled start on Android puts a "Track recording did not start" notification on the lock screen with a sound or vibration, and after you unlock a message says recording stopped, with no REC and no "Recording patrol track" notification. Opening TacMap clears the notification; with App Lock on it stays until you have entered the PIN. Write down how many times each happened. | ☐ | ☐ |
+| C1 | Tap Start Track Recording and press the power button at once. Wait 30 seconds, check the notification drawer if available, and unlock. Repeat five times. | Count starts that reach REC and starts that are cancelled. For a cancelled start on Android, check for "Track recording did not start" as described above. On return, the app says "Recording did not start" and prompts you to retry and wait for REC. No REC or ongoing recording notification remains. | ☐ | ☐ |
 | C2 | Tap Start, then Stop as fast as you can. Five times. | No crash. No notification left behind. Start works afterwards. | ☐ | ☐ |
 | C3 | Tap Start and press Home (or switch app) at once. Five times. | Same two outcomes as C1. | ☐ | ☐ |
-| C4 | Android 13 or later: turn TacMap's notifications off, then Start. | "Recording notification is off" explains it and offers Continue recording. Recording then works. | n/a | ☐ |
+| C4 | On Android 13 or later, deny notification permission and start recording with precise location enabled. Restore notification permission afterwards. | Recording works. The first time, "Recording notification is off" offers Continue recording. Repeats can skip the explanation. | n/a | ☐ |
 | C5 | Android: set Location to Approximate, then Start. | "Allow Precise location, then retry." No recording, no crash. | n/a | ☐ |
-| C6 | While recording, turn the phone's GPS (Location) off. Do it once with TacMap on screen and once from the lock screen or quick settings with TacMap off screen. | Recording stops with a message. The track so far is kept. Off screen, Android also shows a "Track recording stopped" notification, which goes when you open TacMap. On screen there is no notification. | ☐ | ☐ |
-| C7 | While recording, remove TacMap's Location permission in Settings. Return to TacMap. | Recording has stopped with a message. The track so far is kept. Android normally ends the app when a permission is removed, so expect no notification here; note it if one appears. | ☐ | ☐ |
+| C6 | While recording, switch Location off. Try this with an unlocked map visible, then again after pressing Home. Restore Location between runs. | Recording stops and saved points are kept. With a visible map the app shows the reason without a separate alert. Off screen, check for "Track recording stopped" on Android using the rules above. | ☐ | ☐ |
+| C7 | Record several points, remove TacMap's Location permission in Settings, and return to TacMap. | Recording has stopped. Confirm the saved points are recoverable. If Android ended the process, the interruption message can be absent on relaunch and the killed process cannot post an alert. If the process survived, check the in-app reason. | ☐ | ☐ |
+| C8 | On Android devices supporting two resumed TacMap windows, start recording, pause one window, and switch Location off while the other map remains unlocked and visible. Repeat with the windows reversed. | The remaining map shows the interruption. No separate alert is posted. If the device only allows one TacMap window, mark this check unavailable. | n/a | ☐ |
 
-Never acceptable in this part: a crash, REC showing while no points arrive, a "Recording patrol track" notification with no recording behind it, or on Android a cancelled start with no "Track recording did not start" notification (as long as TacMap's notifications are allowed).
+Report a crash, REC without points during movement with a good GPS fix, an ongoing notification after recording has stopped, or a missing alert when the conditions above are met.
 
 ## D. Being interrupted
 
@@ -84,7 +93,7 @@ Fill the phone until it refuses more (recording video is the quickest way).
 
 | | Steps | Expect | iPhone | Android |
 |---|---|---|---|---|
-| F1 | Start a recording, lock the phone and walk for a few minutes. | Either a message that recording could not start, or recording stops with a message and the part already saved is kept and exports. If it stopped while the phone was locked, Android shows a "Track recording stopped" notification. Never a track that can neither be opened nor discarded. | ☐ | ☐ |
+| F1 | Start a recording, lock the phone, and walk for a few minutes. Check alerts before returning. Free space before testing export. | Check whether the recording failed to start or stopped after starting. For an off-screen failure, apply the Android alert checks in C and expect "Track recording did not start" or "Track recording stopped" respectively. Any saved points should export after space is available. Report a track that can neither be opened nor discarded. | ☐ | ☐ |
 | F2 | Record first, then fill the storage, then stop. | The track is kept. You may be told its summary could not be written. | ☐ | ☐ |
 | F3 | Free some space and start a new recording. | It starts. The earlier track is in Saved Tracks. | ☐ | ☐ |
 
