@@ -599,8 +599,12 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   replaced, or lost when the process ends.
 
   Both TacMap notifications and the "Track recording alerts" channel must
-  be enabled for the alert to appear. Device and channel settings control
-  sound, vibration, and what appears on the lock screen. Tapping or swiping
+  be enabled for the alert to appear. Unlike TacMap's other notifications,
+  this alert can make a sound, vibrate or light the screen by default. To
+  keep it quiet, silence or turn off the "Track recording alerts" category
+  in Android's notification settings for TacMap. Silencing it does not
+  affect the message TacMap shows in the app. Device and channel settings
+  also control what appears on the lock screen. Tapping or swiping
   away the alert dismisses it. When you return via the app icon, TacMap
   clears the alert once the map can show the interruption, past App Lock
   and the mission key prompt. A new recording start also clears it.

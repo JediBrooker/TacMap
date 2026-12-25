@@ -640,8 +640,12 @@ It omits locations, track names, and the original error text, which can
 contain a file path. The in-app reason stays in memory until dismissed,
 replaced, or lost when the process ends.</p>
 <p>Both TacMap notifications and the &quot;Track recording alerts&quot; channel must
-be enabled for the alert to appear. Device and channel settings control
-sound, vibration, and what appears on the lock screen. Tapping or swiping
+be enabled for the alert to appear. Unlike TacMap&#39;s other notifications,
+this alert can make a sound, vibrate or light the screen by default. To
+keep it quiet, silence or turn off the &quot;Track recording alerts&quot; category
+in Android&#39;s notification settings for TacMap. Silencing it does not
+affect the message TacMap shows in the app. Device and channel settings
+also control what appears on the lock screen. Tapping or swiping
 away the alert dismisses it. When you return via the app icon, TacMap
 clears the alert once the map can show the interruption, past App Lock
 and the mission key prompt. A new recording start also clears it.

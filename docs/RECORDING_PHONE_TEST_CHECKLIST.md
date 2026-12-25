@@ -47,7 +47,7 @@ Do these on Android first. For C1 and C3, count how often the recorder finishes 
 
 - Record the app's notification permission, the "Track recording alerts" channel settings, lock-screen visibility, and Do Not Disturb status.
 - Check the notification drawer before returning to the map. Expect an alert if no unlocked map was visible, both the app and channel allowed notifications, and the process survived to post it.
-- Record sound, vibration, and lock-screen display separately. A silent or hidden lock-screen alert can be correct for those settings.
+- Record sound, vibration, and lock-screen display separately. With default settings, expect the alert to play the phone's notification sound or vibrate. It is the only TacMap notification that does. A silent or hidden lock-screen alert can be correct if the settings above were changed.
 
 For the clearing check, open TacMap from its icon. While the app still has the interruption to show, the alert stays behind the PIN or mission unlock screen and clears when the map returns. Tapping the alert itself dismisses it, even if the PIN is still required. After a process restart, an existing alert can remain until you dismiss it or start again.
 
