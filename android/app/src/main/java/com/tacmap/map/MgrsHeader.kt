@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,7 +38,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -88,19 +93,11 @@ fun MgrsHeader(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val gmMils = bearingUnit == BearingUnit.MILS
-    Column(
-        modifier = modifier
-            .padding(horizontal = 16.dp)
-            .then(highlightModifier)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xCC000000))
-            .combinedClickable(
-                // provisional: no copy action to announce either (OD-F15)
-                onClickLabel = if (notGeoreferenced) null else L10n.text("Copy %1\$s coordinate", coordinateType.shortLabel),
+    val coordinateActions = if (notGeoreferenced) Modifier else
+        Modifier.combinedClickable(
+                onClickLabel = L10n.text("Copy %1\$s coordinate", coordinateType.shortLabel),
                 role = Role.Button,
                 onClick = {
-                    // nothing real to copy off a provisional placement
-                    if (notGeoreferenced) return@combinedClickable
                     val copied = copySensitivePlainText(
                         context,
                         L10n.text("%1\$s coordinate", coordinateType.shortLabel),
@@ -117,19 +114,30 @@ fun MgrsHeader(
                     ).show()
                     if (copied) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
-                onLongClickLabel = if (notGeoreferenced) null else L10n.text("Drop pin at displayed coordinate"),
-                onLongClick = onDropPin?.takeUnless { notGeoreferenced }?.let { drop ->
+                onLongClickLabel = if (onDropPin == null) null else L10n.text("Drop pin at displayed coordinate"),
+                onLongClick = onDropPin?.let { drop ->
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         drop()
                     }
                 }
             )
+
+    Column(
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .then(highlightModifier)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xCC000000))
+            // Only the coordinate line and the chips do anything now, but the rest of the
+            // card still has to swallow touches. clip + background alone dont hit test, so
+            // a tap on ELEV went straight to the map underneath (and placed a vertex there)
+            .pointerInput(Unit) {}
             // Tight padding so it doesn't dominate the map. Matches
             // the iOS card's 5pt vertical / 14pt horizontal.
             .padding(horizontal = 14.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.Center
     ) {
         // The old source title was redundant; the selected primary coordinate
         // now leads the card directly.
@@ -144,12 +152,11 @@ fun MgrsHeader(
                 CoordinateDisplayType.UTM -> 18.sp
             },
             lineHeight = 26.sp,
-
-
-
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(coordinateActions)
+                .heightIn(min = 48.dp)
                 .semantics {
                     // OD-F15: a provisional placement's coordinate is made up, TalkBack only
                     // hears NOT GEOREFERENCED, same as what's on screen
@@ -160,148 +167,83 @@ fun MgrsHeader(
                     }
                 }
         )
-        // Immediate operational row: format chip then range on the left, elevation right.
-        // Off a provisional placement there's no real ground under the crosshair to measure to
         if (!notGeoreferenced) Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (onCycleCoordinateType != null) {
-                CoordinateFormatChip(coordinateType.shortLabel, onCycleCoordinateType)
-                Spacer(Modifier.size(8.dp))
+                HeaderControl(coordinateType.shortLabel, Messages.coordChipHint(coordinateType.shortLabel),
+                    "header.formatChip", onCycleCoordinateType)
             }
-            if (distanceFromUserMetres != null) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (distanceFromUserMetres != null) {
+                    FittedHudText(
+                        L10n.text("FROM ME %1\$s", MeasureFormat.distance(distanceFromUserMetres)),
+                        Color.White.copy(alpha = 0.88f), 11.sp, 14.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
                 FittedHudText(
-                    L10n.text("FROM ME %1\$s", MeasureFormat.distance(distanceFromUserMetres)),
-                    color = Color.White.copy(alpha = 0.75f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 12.sp,
-
-
-                    modifier = Modifier.weight(1f)
+                    elevationText(elevation, elevationApprox), Color.White.copy(alpha = 0.88f),
+                    11.sp, 14.sp, fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.size(8.dp))
-            } else {
-                Spacer(Modifier.weight(1f))
             }
-            FittedHudText(
-                elevationText(elevation, elevationApprox),
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 12.sp
-            )
+            if (gridMagneticDegrees != null) {
+                val angle = formatGridMagnetic(gridMagneticDegrees, gmMils)
+                if (onToggleBearingUnit != null) {
+                    HeaderControl(
+                        angle, Messages.fieldBearing(angle), "header.bearing", onToggleBearingUnit,
+                        clickLabel = L10n.text(
+                            if (gmMils) "Show grid-magnetic angle in degrees" else "Show grid-magnetic angle in mils"
+                        ),
+                    )
+                } else FittedHudText(angle, Color.White, 11.sp, 14.sp)
+            }
         }
-        if (basemapLabel != null || syncConnected || gridMagneticDegrees != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Equal-width slots keep Unit Sync geometrically centred in the
-                // card regardless of the status text on either side.
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart
-                ) {
+        if (basemapLabel != null || syncConnected) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
                     if (basemapLabel != null) {
+                        val preview = (calibrationReadout as? CalibrationReadout.Preview)?.showTag == true
                         FittedHudText(
-                            if ((calibrationReadout as? CalibrationReadout.Preview)?.showTag == true) {
-                                basemapLabel + " · " + Messages.calibrationPreviewTag()
-                            } else {
-                                basemapLabel
-                            },
-                            color = basemapColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 13.sp,
-
-
-                            modifier = Modifier.fillMaxWidth()
+                            if (preview) basemapLabel + " · " + Messages.calibrationPreviewTag() else basemapLabel,
+                            basemapColor, 12.sp, 15.sp, fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (syncConnected) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Sync,
-                                contentDescription = null,
-                                tint = SyncBlue,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(Modifier.size(4.dp))
-                            FittedHudText(
-                                L10n.text("Unit Sync"),
-                                color = SyncBlue,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 12.sp,
-
-                            )
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    if (gridMagneticDegrees != null && !notGeoreferenced) {
-                        FittedHudText(
-                            formatGridMagnetic(gridMagneticDegrees, gmMils),
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 12.sp,
-
-                            textAlign = TextAlign.End,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    enabled = onToggleBearingUnit != null,
-                                    onClickLabel = if (gmMils) {
-                                        L10n.text("Show grid-magnetic angle in degrees")
-                                    } else {
-                                        L10n.text("Show grid-magnetic angle in mils")
-                                    }
-                                ) {
-                                    onToggleBearingUnit?.invoke()
-                                }
-                        )
-                    }
+                if (syncConnected) {
+                    Icon(Icons.Default.Sync, contentDescription = null, tint = SyncBlue, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(4.dp))
+                    FittedHudText(L10n.text("Unit Sync"), SyncBlue, 11.sp, 14.sp,
+                        modifier = Modifier.widthIn(max = 132.dp), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     }
 }
 
-/**
- * The little MGRS / LAT/LON / UTM tag. Its own clickable so a tap here never reaches
- * the card's copy action, the big readout still copies exactly as before.
- */
+/** The hit area includes the padding around the chip. Only the coordinate copies or pins. */
 @Composable
-private fun CoordinateFormatChip(label: String, onCycle: () -> Unit) {
-    val hint = Messages.coordChipHint(label)
-    FittedHudText(
-        label,
-        color = Color.White.copy(alpha = 0.85f),
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = FontFamily.Monospace,
-        lineHeight = 12.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.16f))
-            .clickable(role = Role.Button, onClick = onCycle)
-            .semantics { contentDescription = hint }
-            .testTag("header.formatChip")
-            .padding(horizontal = 6.dp, vertical = 1.dp)
-    )
+private fun HeaderControl(
+    label: String, hint: String, tag: String, action: () -> Unit, clickLabel: String? = null,
+) {
+    Box(
+        Modifier.testTag(tag)
+            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = action)
+            // the hint already says whats on the chip, so drop the chip text for TalkBack
+            // or it gets read out a second time
+            .clearAndSetSemantics { contentDescription = hint }
+            .sizeIn(minHeight = 48.dp, minWidth = 48.dp, maxWidth = 120.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        FittedHudText(
+            label, Color.White, 12.sp, 16.sp,
+            fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
+            modifier = Modifier
+                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        )
+    }
 }
 
 /// iOS-matching elevation readout: "ELEV 0 m", "ELEV ~1025 m" (~ = approximate

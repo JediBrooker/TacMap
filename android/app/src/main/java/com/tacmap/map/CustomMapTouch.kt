@@ -589,6 +589,7 @@ internal fun MapInputOverlay(
     camera: MapCamera,
     density: Float,
     drawingInputEnabled: Boolean,
+    measuring: Boolean,
     freeDrawActive: Boolean,
     onDrawingTap: (lat: Double, lng: Double) -> Unit,
     onFreeDrawPoint: (lat: Double, lng: Double) -> Unit,
@@ -629,9 +630,9 @@ internal fun MapInputOverlay(
             }
         })
     } else {
-        Box(Modifier.fillMaxSize().pointerInput(drawingInputEnabled, freeDrawActive) {
+        Box(Modifier.fillMaxSize().pointerInput(drawingInputEnabled, freeDrawActive, measuring) {
             detectTapGestures { pos ->
-                val (lat, lng) = cProj.value.fromScreen(pos.x, pos.y)
+                val (lat, lng) = cProj.value.fromScreen(pos.x, pos.y, wrapLongitude = measuring)
                 if (cDrawing.value) cOnDraw.value(lat, lng)
             }
         })

@@ -6,21 +6,43 @@ import UniformTypeIdentifiers
 /// write it out to Files / Mail / AirDrop / etc.
 struct ExportSheet: View {
     @ObservedObject private var appLanguage = AppLanguage.shared
-    @ObservedObject var waypointStore: WaypointStore
-    @ObservedObject var drawingStore: DrawingStore
     @Environment(\.dismiss) private var dismiss
+    @State private var snapshot: GeoJSONExportSnapshot
+    @State private var options = Options()
+    @State private var prepared: GeoJSONExportSnapshot.Preview?
+    @State private var error: LocalizedMessage?
 
-    @State private var generatedURL: URL? = nil
-    @State private var preview: String = ""
-    @State private var error: LocalizedMessage? = nil
+    private struct Options: Equatable {
+        var allLayers = false
+        var includeNotes = false
+    }
+
+    init(waypointStore: WaypointStore, drawingStore: DrawingStore, visibility: LayerVisibility) {
+        _snapshot = State(initialValue: GeoJSONExportSnapshot(
+            waypoints: waypointStore.waypoints, drawings: drawingStore.shapes, layers: drawingStore.layers,
+            symbolsVisible: visibility.waypointsVisible, drawingsVisible: visibility.drawingsVisible))
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    summary
+                    VStack(spacing: 10) {
+                        Picker(Messages.layersScreenTitle(), selection: $options.allLayers) {
+                            Text(Messages.exportVisibleLayers()).tag(false)
+                            Text(Messages.exportAllLayers()).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        Toggle(Messages.exportIncludeNotes(), isOn: $options.includeNotes)
+                    }
+                    .padding(.horizontal)
 
-                    if let url = generatedURL {
+                    if let prepared {
+                        summary(prepared)
+                    } else if error == nil {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                    if let url = prepared?.url {
                         ShareLink(
                             item: url,
                             preview: SharePreview(L10n.text("TacMap export"), image: Image(systemName: "map"))
@@ -38,15 +60,17 @@ struct ExportSheet: View {
                         Text(error.text).foregroundStyle(.red).padding(.horizontal)
                     }
 
-                    Text(L10n.text("Preview"))
-                        .font(.headline)
-                        .padding(.horizontal)
-                    Text(preview.isEmpty ? "—" : preview)
-                        .font(.system(.caption2, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .padding(.horizontal)
+                    if let prepared, prepared.url != nil {
+                        Text(L10n.text("Preview"))
+                            .font(.headline)
+                            .padding(.horizontal)
+                        Text(verbatim: prepared.prefix + (prepared.truncated ? L10n.text("\n… (truncated, full file in Share)") : ""))
+                            .font(.system(.caption2, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            .padding(.horizontal)
+                    }
                 }
                 .padding(.top)
             }
@@ -54,44 +78,19 @@ struct ExportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button(L10n.text("Done")) { dismiss() } }
             }
-            .task { await generate() }
-            .onDisappear { ExportFileSecurity.remove(generatedURL) }
+            .onChange(of: options) { _ in clearPreview() }
+            .task(id: options) { [options] in await generate(options) }
+            .onDisappear { clearPreview() }
         }
     }
 
-    /// Per-type counts (skip empty types). Free-draws are basically polylines
-    /// with a lot of points, so we split them out using the >20 point
-    /// heuristic from elsewhere.
-    private var summaryItems: [(text: String, icon: String)] {
-        let wps = waypointStore.waypoints
-        let units = wps.filter { if case .military = $0.kind { return true }; return false }.count
-        let tasks = wps.filter { if case .controlMeasure = $0.kind { return true }; return false }.count
-        let markers = wps.filter { if case .generic = $0.kind { return true }; return false }.count
-
-        let shapes = drawingStore.shapes
-        let lineish = shapes.filter { $0.kind == .polyline || $0.kind == .freedraw }
-        let freeDraws = lineish.filter { $0.coordinates.count > 20 }.count
-        let lines = lineish.count - freeDraws
-        let areas = shapes.filter { $0.kind == .polygon }.count
-        let points = shapes.filter { $0.kind == .point }.count
-
-        var items: [(String, String)] = []
-        func add(_ n: Int, _ noun: String, _ icon: String) {
-            if n > 0 { items.append((L10n.quantity(noun, n), icon)) }
-        }
-        add(units,    "unit",      "shield.lefthalf.filled")
-        add(tasks,    "task",      "scope")
-        add(markers,  "marker",    "mappin")
-        add(lines,    "line",      "line.diagonal")
-        add(freeDraws,"free-draw", "scribble.variable")
-        add(areas,    "area",      "hexagon")
-        add(points,   "point",     "smallcircle.filled.circle")
-        return items
-    }
-
-    private var summary: some View {
+    private func summary(_ preview: GeoJSONExportSnapshot.Preview) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            let items = summaryItems
+            if preview.hiddenCount > 0 {
+                Label(Messages.exportHiddenCount(String(preview.hiddenCount)), systemImage: "eye.slash")
+                    .foregroundStyle(options.allLayers ? Color.orange : Color.secondary)
+            }
+            let items = summaryItems(preview.counts)
             if items.isEmpty {
                 Label(L10n.text("Nothing to export"), systemImage: "tray")
                     .foregroundStyle(.secondary)
@@ -108,18 +107,31 @@ struct ExportSheet: View {
         .padding(.horizontal)
     }
 
-    private func generate() async {
+    private func summaryItems(_ counts: [String: Int]) -> [(text: String, icon: String)] {
+        [("unit", "shield.lefthalf.filled"), ("task", "scope"), ("marker", "mappin"),
+         ("line", "line.diagonal"), ("free-draw", "scribble.variable"), ("area", "hexagon"),
+         ("point", "smallcircle.filled.circle")].compactMap { noun, icon in
+            guard let count = counts[noun] else { return nil }
+            return (L10n.quantity(noun, count), icon)
+        }
+    }
+
+    private func clearPreview() {
+        ExportFileSecurity.remove(prepared?.url)
+        prepared = nil
+        error = nil
+    }
+
+    @MainActor private func generate(_ selection: Options) async {
         do {
-            let url = try GeoJSONExporter.exportToFile(
-                waypoints: waypointStore.waypoints,
-                drawings:  drawingStore.shapes,
-                layers:    drawingStore.layers
-            )
-            let bytes = try Data(contentsOf: url, options: [.mappedIfSafe])
-            let str = String(decoding: bytes.prefix(4_000), as: UTF8.self)
-            generatedURL = url
-            preview = bytes.count > 4_000 ? str + L10n.text("\n… (truncated, full file in Share)") : str
+            let result = try await snapshot.prepare(allLayers: selection.allLayers, includeNotes: selection.includeNotes)
+            guard !Task.isCancelled, selection == options else {
+                ExportFileSecurity.remove(result.url)
+                return
+            }
+            prepared = result
         } catch {
+            guard !Task.isCancelled, selection == options else { return }
             self.error = Messages.displayExportFailedMessage("").withArgument(0, error.displayMessage)
         }
     }

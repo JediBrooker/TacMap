@@ -704,7 +704,8 @@ final class SyncClientBehaviourTests: XCTestCase {
                 let reservation = try HelloEpochPolicy.next(
                     persisted: persisted, nowMs: int(vector["nowMs"]),
                     after4014: vector["after4014"] as? Bool ?? false,
-                    rejected: rejected, bgOptIn: vector["bgOptIn"] as? Bool ?? false)
+                    rejected: rejected, bgOptIn: vector["bgOptIn"] as? Bool ?? false,
+                    initialRoomEpoch: (vector["initialRoomEpoch"] as? String).flatMap { UInt64($0, radix: 16) })
                 XCTAssertNil(vector["expectError"], name)
                 XCTAssertEqual(HelloEpochPolicy.hex(reservation.next), vector["expectNext"] as? String, name)
                 XCTAssertEqual(HelloEpochPolicy.hex(reservation.persisted), vector["expectPersisted"] as? String, name)

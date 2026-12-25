@@ -34,7 +34,7 @@ object WebMercator {
     fun mapSize(zoom: Double): Double = TILE_SIZE * Math.pow(2.0, zoom)
 
     /** Coordinate -> world point at [zoom]. */
-    fun worldPoint(latitude: Double, longitude: Double, zoom: Double): Vec2 {
+    fun worldPoint(latitude: Double, longitude: Double, zoom: Double, allowWorldCopies: Boolean = false): Vec2 {
         val size = mapSize(zoom)
         val lat = min(max(latitude, -LAT_LIMIT), LAT_LIMIT)
         val x = (longitude + 180) / 360 * size
@@ -42,7 +42,8 @@ object WebMercator {
         val y = (0.5 - ln((1 + sinLat) / (1 - sinLat)) / (4 * PI)) * size
         // A valid coord always lands inside the square; clamp off any
         // floating-point spill at the very edge so callers never see y<0.
-        return Vec2(min(max(x, 0.0), size), min(max(y, 0.0), size))
+        // Projection can lay out a path across two adjacent tile columns at ±180°.
+        return Vec2(if (allowWorldCopies) x else min(max(x, 0.0), size), min(max(y, 0.0), size))
     }
 
     /**

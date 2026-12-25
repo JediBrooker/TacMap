@@ -72,9 +72,12 @@ object SafeStore {
     }
 
     /** Seal [text] under [label] and atomically replace [file]. */
-    fun writeAtomically(file: File, label: String, text: String) {
+    fun writeAtomically(file: File, label: String, text: String) =
+        writeAtomically(file, label, text.toByteArray(Charsets.UTF_8))
+
+    internal fun writeAtomically(file: File, label: String, data: ByteArray) {
         val key = keyProvider.key()
-        val tmp = writeTemp(file, SealedEnvelope.sealFile(key, text.toByteArray(Charsets.UTF_8), label))
+        val tmp = writeTemp(file, SealedEnvelope.sealFile(key, data, label))
         // ledger after the flushed temp file and before the rename (WP4 s14.3). sealed bytes
         // still never hit the real path without it, but a write that dies before this point
         // (full disk) leaves no record of a write that never happened

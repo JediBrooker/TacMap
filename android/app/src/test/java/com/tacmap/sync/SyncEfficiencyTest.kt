@@ -172,6 +172,7 @@ class SyncEfficiencyTest {
         val beforeReplay = count("replay") + 1
         val beforeStore = count("waypoints")
 
+        SyncHarness.resetStoreLedger() // switch from the comparison install to the measured install
         h.join()
         h.socket.open(); h.runCurrent()
         resetCounts()
@@ -277,6 +278,7 @@ class SyncEfficiencyTest {
         // the first stride write rides along here too, count only the per-frame seals
         assertTrue(count("replay") >= 100)
         val beforeWrites = 100
+        SyncHarness.resetStoreLedger() // comparison and measured installs have independent stores
 
         val tombs = (1..2_000).map {
             peer.record(peer.wireId(UUID.randomUUID().toString()), it.toLong() + 2, "del", null, deleted = true)

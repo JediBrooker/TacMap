@@ -1,10 +1,11 @@
 package com.tacmap.map
 
-import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +26,8 @@ import com.tacmap.calibration.EntryMenuAction
 import org.junit.Assert.assertSame
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import com.tacmap.calibration.BasemapStyle
@@ -52,6 +55,7 @@ import com.tacmap.map.render.TileIndex
 import com.tacmap.map.render.pdf.PdfRenderExecutor
 import com.tacmap.util.DataKey
 import com.tacmap.util.MissionKeyUnlockRule
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -88,6 +92,8 @@ class MbtilesOpenGuardInstrumentedTest {
     private var wasForeground = true
     private val defaultAdmission = admitMbtilesPack
     private val gates = mutableListOf<CountDownLatch>()
+    /** admissions IO has actually picked up, counted before they wait on any gate */
+    private val underway = java.util.concurrent.atomic.AtomicInteger()
 
     /** what the off main admission saw: was it on main, what was armed then, what it opened */
     private class Admission(val path: String, val onMain: Boolean, val armedAtOpen: List<String>, val source: OfflineTileMapSourceAndroid?)
@@ -99,6 +105,7 @@ class MbtilesOpenGuardInstrumentedTest {
         admitMbtilesPack = { path, name ->
             val onMain = Looper.myLooper() == Looper.getMainLooper()
             val armedNow = armed(guard())
+            underway.incrementAndGet()
             hold.entries.firstOrNull { path.endsWith(it.key) }?.value?.await(5, TimeUnit.SECONDS)
             OfflineTileMapSourceAndroid.open(path, name).also { seen += Admission(path, onMain, armedNow, it) }
         }
@@ -203,11 +210,13 @@ class MbtilesOpenGuardInstrumentedTest {
     /** a new process as far as the guard can tell: a fresh instance over the file */
     private fun relaunch(): MbtilesOpenGuard = MbtilesOpenGuard(guardFile).also { app.mbtilesOpenGuard = it }
 
-    private fun viewModel(): MapViewModel {
+    private fun viewModel(
+        factory: ViewModelProvider.Factory = ViewModelProvider.AndroidViewModelFactory.getInstance(app),
+    ): MapViewModel {
         val store = ViewModelStore().also { stores += it }
         var vm: MapViewModel? = null
         instrumentation.runOnMainSync {
-            vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app as Application))[MapViewModel::class.java]
+            vm = ViewModelProvider(store, factory)[MapViewModel::class.java]
         }
         return vm!!
     }
@@ -789,11 +798,35 @@ class MbtilesOpenGuardInstrumentedTest {
         val seen = recordAdmissions({ guard }, mapOf(pack.fileName to gate))
         viewModel()
         assertEquals(listOf(pack.id), armed(guard))
+        // mid check means IO has picked the admission up. a screen that goes before that cancels
+        // it unrun: nothing's opened, so there's no close to wait for (the marker still goes).
+        // on a busy emulator the clear won that race now and then and this sat here till it timed out
+        waitUntil(what = "check underway") { underway.get() == 1 }
         onMain { stores.forEach { it.clear() } }
         stores.clear()
         gate.countDown()
         waitUntil(what = "closed") { seen.singleOrNull()?.source?.isClosedForTesting() == true }
         waitUntil(what = "marker gone") { armed(guard).isEmpty() }
+    }
+
+    @Test
+    fun aScreenThatGoesBeforeTheCheckStartsOpensNothingAndDropsItsMarker() {
+        val pack = packEntry()
+        seed(pack)
+        val guard = relaunch()
+        recordAdmissions({ guard })
+        // Only hold this pack's open. Other IO on the phone can carry on.
+        val queued = LinkedBlockingQueue<Runnable>()
+        val dispatcher = Executor { queued.add(it) }.asCoroutineDispatcher()
+        viewModel(viewModelFactory { initializer { MapViewModel(app, dispatcher) } })
+        val admission = checkNotNull(queued.poll(10, TimeUnit.SECONDS)) { "no pack check queued" }
+        assertEquals(listOf(pack.id), armed(guard))
+        onMain { stores.forEach { it.clear() } }
+        stores.clear()
+        // The check lost its screen before it ran. Its marker still has to go.
+        admission.run()
+        waitUntil(what = "marker gone") { armed(guard).isEmpty() }
+        assertEquals("the cancelled check opened the pack", 0, underway.get())
     }
 
     @Test

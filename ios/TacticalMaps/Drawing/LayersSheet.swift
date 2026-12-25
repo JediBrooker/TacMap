@@ -7,6 +7,7 @@ struct LayersSheet: View {
     @ObservedObject var mapVM: MapViewModel
     @ObservedObject var drawingStore: DrawingStore
     @ObservedObject var waypointStore: WaypointStore
+    var graphicsLocked = false
     /// Calibrate / refine an imported PDF. ContentView dismisses this sheet
     /// and runs the calibration start sequence.
     var onCalibrate: (UUID) -> Void = { _ in }
@@ -284,15 +285,17 @@ struct LayersSheet: View {
             ForEach(drawingStore.layers) { layer in
                 drawingLayerRow(layer)
             }
-            Button {
-                showingNewLayerSheet = true
-            } label: {
-                Label(L10n.text("New Layer…"), systemImage: "plus.circle")
+            if !graphicsLocked {
+                Button {
+                    showingNewLayerSheet = true
+                } label: {
+                    Label(L10n.text("New Layer…"), systemImage: "plus.circle")
+                }
             }
         } header: {
             Text(L10n.text("Drawing Layers"))
         } footer: {
-            Text(L10n.text("Toggle to hide a layer. Deleting a custom layer moves its waypoints and drawings to Friendly first. Default layers are always preserved."))
+            Text(graphicsLocked ? Messages.graphicsUnlockToEdit() : L10n.text("Toggle to hide a layer. Deleting a custom layer moves its waypoints and drawings to Friendly first. Default layers are always preserved."))
                 .font(.caption2)
         }
         .alert(L10n.text("Layer not deleted"),
@@ -339,7 +342,7 @@ struct LayersSheet: View {
         }
         .contentShape(Rectangle())
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !drawingStore.isProtectedDefaultLayer(layer),
+            if !graphicsLocked, !drawingStore.isProtectedDefaultLayer(layer),
                !drawingStore.needsLegacyProtectionReview(layer) {
                 Button(role: .destructive) {
                     pendingDeleteLayer = layer
@@ -347,7 +350,7 @@ struct LayersSheet: View {
                     Label(L10n.text("Delete"), systemImage: "trash")
                 }
             }
-            if !drawingStore.isProtectedDefaultLayer(layer),
+            if !graphicsLocked, !drawingStore.isProtectedDefaultLayer(layer),
                !drawingStore.needsLegacyProtectionReview(layer) {
                 Button {
                     editingLayer = layer
@@ -358,7 +361,7 @@ struct LayersSheet: View {
             }
         }
         .contextMenu {
-            if drawingStore.needsLegacyProtectionReview(layer) {
+            if !graphicsLocked, drawingStore.needsLegacyProtectionReview(layer) {
                 Button {
                     do {
                         try drawingStore.resolveLegacyProtectionReview(
@@ -383,7 +386,7 @@ struct LayersSheet: View {
                 } label: {
                     Label(L10n.text("Keep as Default Layer"), systemImage: "lock.shield")
                 }
-            } else if !drawingStore.isProtectedDefaultLayer(layer) {
+            } else if !graphicsLocked, !drawingStore.isProtectedDefaultLayer(layer) {
                 Button {
                     editingLayer = layer
                 } label: {

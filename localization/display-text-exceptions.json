@@ -208,6 +208,30 @@
     "reason": "Internal persistence or encryption associated-data label, not display text; changing it can break data compatibility."
   },
   {
+    "id": "13950cd4e32d2bd1",
+    "path": "ios/TacticalMaps/Sync/SyncRoomSigning.swift",
+    "sink": "wasSealedBefore.label",
+    "literal": "\"sync/room/\\(keys.roomId)\"",
+    "occurrences": 1,
+    "reason": "Authenticated storage label for local Unit Sync data. Translating it would prevent the app from reopening saved state."
+  },
+  {
+    "id": "ca74a8a0697d66ae",
+    "path": "ios/TacticalMaps/Sync/SyncRoomSigning.swift",
+    "sink": "wasSealedBefore.label",
+    "literal": "\"sync/chat/\\(room)\"",
+    "occurrences": 1,
+    "reason": "Authenticated storage label for local Unit Sync data. Translating it would prevent the app from reopening saved state."
+  },
+  {
+    "id": "3b0c8275a0d30e39",
+    "path": "ios/TacticalMaps/Sync/SyncRoomSigning.swift",
+    "sink": "property.label",
+    "literal": "\"sync/signing/v1/\\(keys.roomId)/\\(device.publicKey)\"",
+    "occurrences": 1,
+    "reason": "Authenticated storage label for local Unit Sync data. Translating it would prevent the app from reopening saved state."
+  },
+  {
     "id": "9bfb2d1cdefc85f8",
     "path": "ios/TacticalMaps/Waypoints/WaypointListSheet.swift",
     "sink": "Text",
@@ -328,6 +352,14 @@
     "reason": "Internal persistence or encryption associated-data label, not display text; changing it can break data compatibility."
   },
   {
+    "id": "71eeed98fbec2a72",
+    "path": "android/app/src/main/java/com/tacmap/sync/SyncRoomSigning.kt",
+    "sink": "property.label",
+    "literal": "\"sync/signing/v1/${keys.roomId}/${device.publicKey}\"",
+    "occurrences": 1,
+    "reason": "Authenticated storage label for local Unit Sync data. Translating it would prevent the app from reopening saved state."
+  },
+  {
     "id": "3f4235e08f844e57",
     "path": "android/app/src/main/java/com/tacmap/sync/TacMapChatDialog.kt",
     "sink": "Text",
@@ -422,5 +454,13 @@
     "literal": "\"map_library/v1\"",
     "occurrences": 1,
     "reason": "Sealed-envelope storage label (authenticated data binding for the imported-map library file); a storage key, not display text."
+  },
+  {
+    "id": "0f450b38694e64df",
+    "path": "ios/TacticalMaps/Models/TrackRecorder.swift",
+    "sink": "DispatchQueue.label",
+    "literal": "\"com.tacmap.recording\"",
+    "occurrences": 1,
+    "reason": "Internal dispatch queue identifier for ordered track writes. No UI displays it."
   }
 ]

@@ -1,0 +1,201 @@
+{
+  "id": "full",
+  "fps": 30,
+  "bpm": 120,
+  "durationRange": [
+    120,
+    150
+  ],
+  "posterShot": "team-live",
+  "music": {
+    "file": "music/one-cool-minute-full.m4a",
+    "licence": "music/LICENCE.md",
+    "offsetSeconds": 0,
+    "fadeOutSeconds": 4
+  },
+  "shots": [
+    {
+      "id": "symbols",
+      "kind": "phone",
+      "beats": 14,
+      "clips": [
+        "symbols"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "room",
+      "kind": "phone",
+      "beats": 14,
+      "clips": [
+        "room"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "team-live",
+      "kind": "team",
+      "beats": 18,
+      "clips": [
+        "team-live-ios",
+        "team-live-android"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "team-updates",
+      "kind": "team",
+      "beats": 22,
+      "clips": [
+        "team-updates-ios",
+        "team-updates-android"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "encryption",
+      "kind": "team",
+      "beats": 14,
+      "clips": [
+        "encryption-ios",
+        "encryption-android"
+      ],
+      "callouts": [
+        {
+          "at": 2.5,
+          "hold": 1.4,
+          "rect": [
+            0.07,
+            0.13,
+            0.53,
+            0.235
+          ],
+          "device": "ios"
+        },
+        {
+          "at": 4.3,
+          "hold": 1.7,
+          "rect": [
+            0.07,
+            0.775,
+            0.84,
+            0.06
+          ],
+          "device": "ios"
+        }
+      ]
+    },
+    {
+      "id": "readout",
+      "kind": "phone",
+      "beats": 20,
+      "clips": [
+        "readout"
+      ],
+      "callouts": [
+        {
+          "at": 1.2,
+          "hold": 8.2,
+          "rect": [
+            0.025,
+            0.068,
+            0.95,
+            0.094
+          ]
+        }
+      ]
+    },
+    {
+      "id": "track",
+      "kind": "phone",
+      "beats": 20,
+      "clips": [
+        "track"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "heatmap",
+      "kind": "phone",
+      "beats": 13,
+      "clips": [
+        "heatmap"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "sight",
+      "kind": "phone",
+      "beats": 19,
+      "clips": [
+        "sight"
+      ],
+      "callouts": [
+        {
+          "at": 5.0,
+          "hold": 3.6,
+          "rect": [
+            0.035,
+            0.632,
+            0.93,
+            0.042
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rings",
+      "kind": "phone",
+      "beats": 12,
+      "clips": [
+        "rings"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "drawings",
+      "kind": "phone",
+      "beats": 20,
+      "clips": [
+        "drawings"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "paper",
+      "kind": "phone",
+      "beats": 36,
+      "clips": [
+        "paper"
+      ],
+      "callouts": [
+        {
+          "at": 16.0,
+          "hold": 1.4,
+          "rect": [
+            0.2,
+            0.846,
+            0.6,
+            0.036
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geopdf",
+      "kind": "phone",
+      "beats": 13,
+      "clips": [
+        "geopdf"
+      ],
+      "callouts": []
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "beats": 14,
+      "clips": [],
+      "callouts": []
+    }
+  ]
+}

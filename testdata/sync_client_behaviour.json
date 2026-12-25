@@ -1003,7 +1003,7 @@
   "helloEpoch": {
     "timeFloorUnit": "unix minutes = floor(unixMillis / 60000)",
     "timeFloorAppliesWhen": [
-      "no persisted epoch for the local actor",
+      "no persisted epoch for an existing or restored key",
       "previous connection closed 4014"
     ],
     "escalationFactor": 2,
@@ -1012,10 +1012,27 @@
     "backgroundSpareBlock": 64,
     "backgroundSpareBlockAppliesWhen": "background presence is opted in for this v3 room at hello reservation time",
     "max": "ffffffffffffffff",
-    "formula": "next = max(persisted+1 (or 1), timeFloor if applicable, 2*rejected if 4014); persist next (+spare block if bg) before signing",
+    "initialRoomEpoch": "Independent random integer from 1 through 16777215 only when generating a new v3 room signing key, with no persisted counter and no 4014",
+    "formula": "next = max(persisted+1 (or 1), initialRoomEpoch if applicable, timeFloor if applicable, 2*rejected if 4014); persist next (+spare block if bg) before signing",
     "vectors": [
       {
+        "name": "new_room_random_start_with_background_reservation",
+        "initialRoomEpoch": "0000000000ffffff",
+        "persisted": null,
+        "nowMs": 1790812800000,
+        "after4014": false,
+        "bgOptIn": true,
+        "expectNext": "0000000000ffffff",
+        "expectPersisted": "000000000100003f",
+        "expectSpares": {
+          "first": "0000000001000000",
+          "last": "000000000100003f",
+          "count": 64
+        }
+      },
+      {
         "name": "plain_increment",
+        "initialRoomEpoch": "0000000000ffffff",
         "persisted": "0000000000000005",
         "nowMs": 1790812800000,
         "after4014": false,

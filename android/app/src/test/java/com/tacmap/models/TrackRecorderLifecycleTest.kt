@@ -10,13 +10,15 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 class TrackRecorderLifecycleTest {
     private val key = ByteArray(32) { (it + 1).toByte() }
     private val sealed = mutableSetOf<String>()
 
     @Before fun installTestKey() {
-        SafeStore.keyProvider = SafeStore.KeyProvider { key }
+        SafeStore.keyProvider = SafeStore.KeyProvider { key.copyOf() }
         SafeStore.migrationPolicy = object : SafeStore.MigrationPolicy {
             override fun isSealedOnly(label: String) = label in sealed
             override fun markSealedOnly(label: String) { sealed += label }
@@ -103,9 +105,11 @@ class TrackRecorderLifecycleTest {
         assertEquals(0, stopRequests)
 
         recorder.stop()
+        // the recorder stops the service for a user stop now (it knows when thats safe)
+        assertEquals(1, stopRequests)
         recorder.onServiceDestroyed(firstGeneration)
         assertEquals(TrackRecordingPhase.Idle, recorder.uiState.value.phase)
-        assertEquals(0, stopRequests)
+        assertEquals("the expected onDestroy must not ask again", 1, stopRequests)
 
         assertTrue(recorder.discard())
         assertTrue(recorder.requestStart(LocationAccess.Precise, true))
@@ -115,26 +119,50 @@ class TrackRecorderLifecycleTest {
 
         assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
         assertFalse(recorder.hasRetainedRecordingKey())
-        assertEquals(1, stopRequests)
+        assertEquals("one for the stop above, one for the timed out start", 2, stopRequests)
     }
 
-    @Test fun stoppedTrackBlocksRestartUntilExplicitDiscardThenSecondStartSucceeds() {
+    @Test fun startingAnotherOutingKeepsTheStoppedTrackInAnIndependentEncryptedLog() {
         val file = File(Files.createTempDirectory("recorder-lifecycle").toFile(), "recording.ndjson")
         val recorder = TrackRecorder(file)
         beginRecording(recorder)
-        recorder.recordPoint(TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L))
+        val first = TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L)
+        recorder.recordPoint(first)
+        val encrypted = file.readBytes()
         recorder.stop()
 
-        assertTrue(recorder.requestStart(LocationAccess.Precise, gpsEnabled = true))
-        assertFalse("saved points must not be truncated by a new start", recorder.prepareStart())
-        assertTrue(file.exists())
-        assertTrue(recorder.points.value.isNotEmpty())
-
-        assertTrue(recorder.discard())
-        assertFalse("discard removes the encrypted log", file.exists())
+        beginRecording(recorder)
         assertTrue(recorder.points.value.isEmpty())
-        assertTrue(recorder.requestStart(LocationAccess.Precise, gpsEnabled = true))
-        assertTrue("a new recording can begin after explicit discard", recorder.prepareStart())
+        val next = TrackPoint(-34.0, 151.22, null, 1_700_010_000_000L)
+        recorder.recordPoint(next)
+        assertEquals(listOf(next), TrackLog.read(file).points)
+        val archived = file.parentFile!!.walk().single { it.isFile && it.readBytes().contentEquals(encrypted) }
+        assertEquals(listOf(first), TrackLog.read(archived).points)
+        assertFalse(archived.readText().contains("-33.86"))
+    }
+
+    @Test fun corruptOrWrongKeyDataCannotLookLikeAnEmptyFileAtStart() {
+        val file = File(Files.createTempDirectory("recorder-corrupt").toFile(), "recording.ndjson")
+        TrackLog.prepareEmpty(file)
+        file.writeText("v1:truncated")
+        val recorder = TrackRecorder(file)
+        recorder.acknowledgePersistError()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        assertEquals("v1:truncated", file.readText())
+        assertFalse(recorder.hasRetainedRecordingKey())
+    }
+
+    @Test fun partialLegacyDataIsNeverRewrittenWithJustTheSurvivingPoints() {
+        val file = File(Files.createTempDirectory("recorder-legacy").toFile(), "recording.ndjson")
+        val source = """{"latitude":1.0,"longitude":2.0,"elevationMetres":null,"timeEpochMs":3}
+            |{"latitude":""".trimMargin()
+        file.writeText(source)
+        val recorder = TrackRecorder(file)
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        assertEquals(source, file.readText())
+        assertFalse(recorder.hasRetainedRecordingKey())
     }
 
     @Test fun activeTrackCannotBeDiscardedWithoutStop() {
@@ -153,6 +181,43 @@ class TrackRecorderLifecycleTest {
         assertTrue(recorder.isRecording.value)
         assertTrue(file.exists())
         assertTrue(recorder.points.value.isNotEmpty())
+    }
+
+    @Test fun normalStopAndInterruptedRecordingRemainDistinguishableAfterRelaunch() {
+        val file = File(Files.createTempDirectory("recorder-relaunch").toFile(), "recording.ndjson")
+        val original = TrackRecorder(file)
+        beginRecording(original)
+        val first = TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L)
+        original.recordPoint(first)
+        original.stop()
+        val reopened = TrackRecorder(file)
+        assertFalse(reopened.recovered.value)
+        assertEquals(listOf(first), reopened.points.value)
+        beginRecording(reopened)
+        val next = first.copy(latitude = -34.0, timeEpochMs = first.timeEpochMs + 10_000)
+        reopened.recordPoint(next)
+        val interrupted = TrackRecorder(file)
+        assertTrue(interrupted.recovered.value)
+        assertEquals(listOf(next), interrupted.points.value)
+        beginRecording(interrupted)
+        assertTrue(interrupted.points.value.isEmpty())
+    }
+
+    @Test fun tamperAfterStopCannotBeArchivedAsAValidTrackOrOverwritten() {
+        val file = File(Files.createTempDirectory("recorder-tampered").toFile(), "recording.ndjson")
+        val recorder = TrackRecorder(file)
+        beginRecording(recorder)
+        recorder.recordPoint(TrackPoint(-33.86, 151.21, 10.0, 1_700_000_000_000L))
+        recorder.recordPoint(TrackPoint(-33.85, 151.21, 10.0, 1_700_000_050_000L))
+        recorder.stop()
+        file.writeText(file.readLines().first() + "\n")
+        val shortened = file.readText()
+        assertTrue(recorder.requestStart(LocationAccess.Precise, true))
+        assertFalse(recorder.prepareStart())
+        val reopened = TrackRecorder(file)
+        assertTrue(reopened.requestStart(LocationAccess.Precise, true))
+        assertFalse(reopened.prepareStart())
+        assertEquals(shortened, file.readText())
     }
 
     @Test fun missionKeyLockKeepsAuthorizedSessionAndAppendNeverReacquiresGlobalKey() {
@@ -203,14 +268,216 @@ class TrackRecorderLifecycleTest {
         assertFalse(revoked.isRecording.value)
     }
 
+    // the recorder keeps its own copy of the key so it can write behind the lock. theres no
+    // api for the bytes (on purpose), so reach in for the array itself
+    private fun sessionKeyCopy(recorder: TrackRecorder): ByteArray {
+        val session = TrackRecorder::class.java.getDeclaredField("session").apply { isAccessible = true }
+            .get(recorder)
+        return session.javaClass.getDeclaredField("key").apply { isAccessible = true }.get(session) as ByteArray
+    }
+
+    private val aFix = TrackPoint(-33.86, 151.21, null, 1_700_000_000_000L)
+
+    @Test fun sessionKeyCopyIsZeroedOnEveryWayOut() {
+        fun recording(name: String): Pair<TrackRecorder, ByteArray> {
+            val recorder = TrackRecorder(
+                File(Files.createTempDirectory(name).toFile(), "recording.ndjson")
+            ) { key.copyOf() }
+            beginRecording(recorder)
+            recorder.recordPoint(aFix)
+            val copy = sessionKeyCopy(recorder)
+            assertTrue("the copy is live while recording", copy.contentEquals(key))
+            return recorder to copy
+        }
+        fun assertWiped(way: String, copy: ByteArray) = assertTrue(way, copy.all { it == 0.toByte() })
+
+        recording("wipe-stop").let { (recorder, copy) ->
+            recorder.stop()
+            assertWiped("stop", copy)
+        }
+        recording("wipe-fail").let { (recorder, copy) ->
+            recorder.failRecording(com.tacmap.localization.Messages.recordingStartFailedMessage("x"))
+            assertWiped("failure", copy)
+        }
+        recording("wipe-revoked").let { (recorder, copy) ->
+            recorder.onLocationAccessChanged(LocationAccess.ApproximateOnly)
+            assertWiped("permission loss", copy)
+        }
+        recording("wipe-service").let { (recorder, copy) ->
+            recorder.onServiceDestroyed(requireNotNull(recorder.requestedServiceGeneration()))
+            assertWiped("service death", copy)
+        }
+    }
+
+    @Test fun keyCopyCountsAsRetainedUntilTheQueuedCloseHasWipedIt() {
+        val queued = ArrayDeque<Runnable>()
+        var hold = false
+        val recorder = TrackRecorder(
+            logFile = File(Files.createTempDirectory("recorder-close-queue").toFile(), "recording.ndjson"),
+            worker = Executor { if (hold) queued += it else it.run() },
+            recordingKeyProvider = { key.copyOf() },
+        )
+        beginRecording(recorder)
+        recorder.recordPoint(aFix)
+        val copy = sessionKeyCopy(recorder)
+
+        hold = true
+        recorder.stop()
+        assertTrue("the close job hasnt run, so the copy is still there", copy.contentEquals(key))
+        assertTrue("and has to be reported", recorder.hasRetainedRecordingKey())
+
+        hold = false
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertTrue(copy.all { it == 0.toByte() })
+        assertFalse(recorder.hasRetainedRecordingKey())
+    }
+
+    /** Reject new work without dropping anything the writer already accepted. */
+    private inner class Recording {
+        val file = File(Files.createTempDirectory("recorder-rejected").toFile(), "recording.ndjson")
+        val queued = ArrayDeque<Runnable>()
+        var reject = false
+        var stops = 0
+        var awake = 0
+        val recorder = TrackRecorder(
+            logFile = file,
+            worker = Executor { if (reject) throw RejectedExecutionException() else queued.addLast(it) },
+            stopRecordingService = { stops++ },
+            holdAwake = { awake++; { awake-- } },
+        )
+
+        init {
+            queued.removeFirst().run() // initial recovery
+            beginRecording(recorder)
+        }
+
+        val copy = sessionKeyCopy(recorder)
+
+        fun assertReleased() {
+            assertEquals(0, awake)
+            assertFalse(recorder.isRecording.value)
+            assertFalse(recorder.savingTrack.value)
+            assertFalse(recorder.hasRetainedRecordingKey())
+            assertTrue(copy.all { it == 0.toByte() })
+        }
+    }
+
+    @Test fun rejectedCloseWithoutPendingWritesWipesTheKeyAndStopsTheService() = with(Recording()) {
+        recorder.recordPoint(aFix)
+        queued.removeFirst().run()
+        reject = true
+        recorder.stop()
+
+        assertEquals(1, stops)
+        assertReleased()
+        assertFalse("no summary I/O on the caller", File(file.path + ".summary").exists())
+        reject = false
+        val saved = recorder.savedTracks.value.single()
+        var exported: List<TrackPoint>? = null
+        recorder.loadForExport(saved) { exported = it }
+        queued.removeFirst().run()
+        assertEquals(listOf(aFix), exported)
+        assertEquals(listOf(aFix), TrackRecorder(file).points.value)
+    }
+
+    @Test fun rejectedCloseOnServiceDeathDoesNotStopTheServiceRecursively() = with(Recording()) {
+        reject = true
+        recorder.onServiceDestroyed(requireNotNull(recorder.requestedServiceGeneration()))
+        assertEquals(0, stops)
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertReleased()
+        assertTrue(recorder.savedTracks.value.isEmpty())
+    }
+
+    @Test fun rejectedCloseLetsEveryAcceptedFixFinishBeforeWipingTheKey() = with(Recording()) {
+        val next = aFix.copy(latitude = -33.85, timeEpochMs = aFix.timeEpochMs + 1_000)
+        recorder.recordPoint(aFix)
+        recorder.recordPoint(next)
+        reject = true
+        recorder.onLocationAccessChanged(LocationAccess.Denied)
+
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(1, stops)
+        assertFalse(recorder.isRecording.value)
+        assertTrue(recorder.savingTrack.value)
+        assertTrue(recorder.hasRetainedRecordingKey())
+        queued.removeFirst().run()
+        assertTrue("the second fix still needs the key", copy.contentEquals(key))
+        assertEquals(1, awake)
+        queued.removeFirst().run()
+        assertReleased()
+        assertEquals(SavedTrack.Status.Recovered, recorder.savedTracks.value.single().status)
+        assertEquals(listOf(aFix, next), TrackRecorder(file).points.value)
+    }
+
+    @Test fun rejectedFixCannotLeaveAnExtraHoldOrStrandTheRejectedClose() = with(Recording()) {
+        recorder.recordPoint(aFix)
+        reject = true
+        recorder.recordPoint(aFix.copy(latitude = -33.85))
+
+        assertEquals(TrackRecordingPhase.Interrupted, recorder.uiState.value.phase)
+        assertEquals(1, stops)
+        assertEquals("only the accepted fix holds the CPU", 1, awake)
+        queued.removeFirst().run()
+        assertReleased()
+        assertEquals(listOf(aFix), TrackRecorder(file).points.value)
+    }
+
+    @Test fun acceptedFixKeepsTheCpuAwakeUntilItsAppendHasRun() {
+        val queued = ArrayDeque<Runnable>()
+        var hold = false
+        var taken = 0
+        var released = 0
+        val recorder = TrackRecorder(
+            logFile = File(Files.createTempDirectory("recorder-awake").toFile(), "recording.ndjson"),
+            worker = Executor { if (hold) queued += it else it.run() },
+            holdAwake = { taken++; { released++ } },
+            recordingKeyProvider = { key.copyOf() },
+        )
+        beginRecording(recorder)
+
+        hold = true
+        recorder.recordPoint(aFix)
+        assertEquals(1, taken)
+        assertEquals("the append is still queued", 0, released)
+
+        queued.removeFirst().run()
+        assertEquals(1, recorder.points.value.size)
+        assertEquals(1, released)
+    }
+
+    @Test fun fixThatIsNotWrittenStillLetsGoOfTheCpu() {
+        var taken = 0
+        var released = 0
+        val recorder = TrackRecorder(
+            logFile = File(Files.createTempDirectory("recorder-awake-skip").toFile(), "recording.ndjson"),
+            holdAwake = { taken++; { released++ } },
+            recordingKeyProvider = { key.copyOf() },
+        )
+        recorder.recordPoint(aFix)
+        assertEquals("nothing is recording, so nothing is queued", 0, taken)
+
+        beginRecording(recorder)
+        recorder.recordPoint(TrackPoint(91.0, 151.21, null, 1_700_000_000_000L))
+        assertEquals("an impossible fix is dropped before the queue", 0, taken)
+
+        recorder.recordPoint(aFix)
+        // closer than the minimum spacing, the worker throws this one away
+        recorder.recordPoint(aFix.copy(timeEpochMs = aFix.timeEpochMs + 1_000))
+        assertEquals(1, recorder.points.value.size)
+        assertEquals(2, taken)
+        assertEquals(2, released)
+    }
+
     @Test fun keyIsNotCapturedWhenDurableStartPreparationIsRejected() {
         val file = File(Files.createTempDirectory("recorder-no-key").toFile(), "recording.ndjson")
-        TrackLog.truncate(file)
+        TrackLog.prepareEmpty(file)
         TrackLog.append(
             file,
             TrackPoint(-33.86, 151.21, null, 1_700_000_000_000L),
             key,
         )
+        file.appendText("v1:torn")
         var keyRequests = 0
         val recorder = TrackRecorder(file) {
             keyRequests += 1

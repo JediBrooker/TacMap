@@ -11,6 +11,37 @@ final class CustomSymbolPackTests: XCTestCase {
     }
     private enum Locked: Error { case unavailable }
 
+    /// An export encodes off the main thread and looks symbols up while the main thread can
+    /// clear or reload the store. Not a test that fails every time without the lock (its a
+    /// race), but it crashes often enough to be worth having.
+    func testLookupsFromABackgroundThreadSurviveTheStoreBeingReplaced() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = SafeStore.keyProvider
+        defer { SafeStore.keyProvider = old }
+        let key = Data(repeating: 9, count: 32)
+        SafeStore.keyProvider = { key }
+        SealedMigrationPolicy.resetForTests(key: key)
+        let store = CustomSymbolStore(directory: root)
+        let pack = try store.importPack(fixture)
+        let id = try XCTUnwrap(pack.symbols.first?.id)
+
+        let reading = expectation(description: "readers finished")
+        DispatchQueue.global(qos: .userInitiated).async {
+            for _ in 0..<20_000 {
+                _ = store.symbol(id)
+                _ = store.entries.count
+            }
+            reading.fulfill()
+        }
+        for _ in 0..<300 {
+            store.clear()
+            try store.reload()
+        }
+        wait(for: [reading], timeout: 30)
+        XCTAssertEqual(store.symbol(id)?.id, id)
+    }
+
     func testEncryptedPersistenceLockFailureAndTamperPreserveExistingStore() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

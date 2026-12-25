@@ -36,7 +36,14 @@ enum CustomSymbolPackError: Error { case invalid }
 
 final class CustomSymbolStore: ObservableObject {
     static let shared = CustomSymbolStore()
-    @Published private(set) var packs: [CustomSymbolPack] = []
+    @Published private(set) var packs: [CustomSymbolPack] = [] {
+        didSet { lock.withLock { snapshot = packs } }
+    }
+    // An export encodes off the main thread and looks symbols up from there, while the main
+    // thread can clear or reload `packs`. Those lookups read this copy under the lock.
+    private let lock = NSLock()
+    private var snapshot: [CustomSymbolPack] = []
+    private var current: [CustomSymbolPack] { lock.withLock { snapshot } }
     private let file: URL
     init(directory: URL? = nil) {
         let root = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -82,10 +89,10 @@ final class CustomSymbolStore: ObservableObject {
         pack.attribution.count <= 2000 && (1...1000).contains(pack.symbols.count) &&
         Set(pack.symbols.map(\.id)).count == pack.symbols.count && pack.symbols.allSatisfy { $0.image() != nil }
     }
-    func symbol(_ id: String) -> CustomSymbol? { packs.lazy.flatMap(\.symbols).first { $0.id == id } }
+    func symbol(_ id: String) -> CustomSymbol? { current.lazy.flatMap(\.symbols).first { $0.id == id } }
     var entries: [MarkerCatalog.Entry] {
         var seen = Set<String>()
-        return packs.flatMap { pack in pack.symbols.compactMap { symbol in
+        return current.flatMap { pack in pack.symbols.compactMap { symbol in
             guard seen.insert(symbol.id).inserted else { return nil }
             return MarkerCatalog.Entry(id: symbol.id, name: "\(pack.name) / \(symbol.name)", sfSymbol: "photo", defaultColorHex: "#3B7BE0")
         }}

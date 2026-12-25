@@ -24,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -86,7 +85,7 @@ class TacMapChatLiveInteropTest {
             }
 
             val opsecSettings = OpsecSettings(sandbox).apply { setRelayUrl(relay) }
-            assertEquals(relay.trim(), opsecSettings.relayUrl.value)
+            assertTrue(relay.trim() == opsecSettings.relayUrl.value)
 
             val waypoints = WaypointStore(sandbox)
             val drawings = DrawingStore(sandbox)
@@ -94,7 +93,10 @@ class TacMapChatLiveInteropTest {
                 waypointStore = waypoints,
                 drawingStore = drawings,
                 parentScope = parentScope,
-                context = sandbox,
+                env = SyncEnvironment.android(sandbox),
+                fixedV3Origins = if (arguments.getString("TACMAP_FIXED_V3") == "1") {
+                    setOf(relay)
+                } else RelayEndpointPolicy.fixedV3Origins,
             )
             manager = syncManager
             assertTrue(
@@ -116,19 +118,16 @@ class TacMapChatLiveInteropTest {
             if (lifecycle == "resume") {
                 assertEquals(2, waypoints.committedWaypoints.value.size)
                 assertEquals(2, drawings.committedDocument.value.features.size)
-                assertEquals(setOf("LIFE_ANDROID_WP:$runId", "LIFE_IOS_WP:$runId"), waypoints.committedWaypoints.value.map { it.name }.toSet())
-                assertEquals(setOf("LIFE_ANDROID_DRAW:$runId", "LIFE_IOS_DRAW:$runId"), drawings.committedDocument.value.features.map { it.name }.toSet())
-                println("LIFECYCLE_ANDROID_PREJOIN_RECOVERED records=2 drawings=2 $runId")
+                assertTrue(setOf("LIFE_ANDROID_WP:$runId", "LIFE_IOS_WP:$runId") == waypoints.committedWaypoints.value.map { it.name }.toSet())
+                assertTrue(setOf("LIFE_ANDROID_DRAW:$runId", "LIFE_IOS_DRAW:$runId") == drawings.committedDocument.value.features.map { it.name }.toSet())
+                println("LIFECYCLE_ANDROID_PREJOIN_RECOVERED records=2 drawings=2")
             }
             syncManager.join(joinCode)
 
             waitUntil(syncManager, "one authenticated iOS chat recipient") {
                 val recipients = syncManager.chatRecipients.value
                 if (recipients.size > 1) {
-                    throw AssertionError(
-                        "Expected one iOS interop peer, found ${recipients.size}: " +
-                            recipients.keys.sorted().joinToString()
-                    )
+                    throw AssertionError("Expected one iOS interop peer, found ${recipients.size}")
                 }
                 syncManager.status.value == SyncManager.Status.CONNECTED &&
                     syncManager.chatSessionReady.value &&
@@ -156,7 +155,7 @@ class TacMapChatLiveInteropTest {
                     barrier("SEEDED")
                     assertEquals(2, waypoints.committedWaypoints.value.size)
                     assertEquals(2, drawings.committedDocument.value.features.size)
-                    println("LIFECYCLE_ANDROID_KILL_READY records=2 drawings=2 $runId")
+                    println("LIFECYCLE_ANDROID_KILL_READY records=2 drawings=2")
                     delay(180_000)
                     throw AssertionError("Host did not kill the Android test process")
                 } else {
@@ -166,25 +165,32 @@ class TacMapChatLiveInteropTest {
                         waypoints.committedWaypoints.value.any { it.name == "LIFE_IOS_WP:$runId:resumed" }
                     }
                     barrier("RESUMED")
-                    val oldSession = syncManager.chatRecipients.value.getValue(iosTarget.actorId).sessionDomain
-                    println("LIFECYCLE_ANDROID_RELAY_RESTART_READY $runId")
+                    // A successful edit alone does not prove actor continuity.
+                    val history = syncManager.chatMessages.value
+                    for (side in listOf("IOS", "ANDROID")) {
+                        val before = history.single { it.body == "LIFE_${side}_SEEDED:$runId" }
+                        val after = history.single { it.body == "LIFE_${side}_RESUMED:$runId" }
+                        assertTrue("Actor changed across restart", before.senderActorId == after.senderActorId)
+                    }
+                    val oldSession = checkNotNull(syncManager.chatRecipients.value[iosTarget.actorId]).sessionDomain
+                    println("LIFECYCLE_ANDROID_RELAY_RESTART_READY")
                     waitUntil(syncManager, "new iOS session after actual relay restart", timeoutMs = 150_000) {
                         syncManager.status.value == SyncManager.Status.CONNECTED && syncManager.chatSessionReady.value &&
                             syncManager.chatRecipients.value[iosTarget.actorId]?.sessionDomain?.let { it != oldSession } == true
                     }
                     barrier("RELAY_RESTARTED")
-                    println("LIFECYCLE_ANDROID_RELAY_RESTART_OK $runId")
+                    println("LIFECYCLE_ANDROID_RELAY_RESTART_OK")
                     assertTrue(syncManager.enterBackgroundPresenceOnly(com.tacmap.settings.BackgroundUnitSyncInterval.ONE_MINUTE))
                     assertTrue(syncManager.isBackgroundPresenceOnly)
                     assertFalse(syncManager.chatSessionReady.value)
                     assertTrue(syncManager.chatRecipients.value.isEmpty())
-                    println("LIFECYCLE_ANDROID_BACKGROUND_ENTERED missionDetached chatPaused $runId")
+                    println("LIFECYCLE_ANDROID_BACKGROUND_ENTERED missionDetached chatPaused")
                     delay(20_000)
                     assertTrue(syncManager.isBackgroundPresenceOnly)
                     assertFalse(syncManager.chatSessionReady.value)
                     assertTrue(syncManager.chatMessages.value.none { it.body == "LIFE_IOS_BACKGROUND_CHAT:$runId" })
                     assertTrue(waypoints.committedWaypoints.value.none { it.name == "LIFE_IOS_WP:$runId:resumed:background" })
-                    println("LIFECYCLE_ANDROID_BACKGROUND_CHALLENGES_DROPPED roomChat modelApply $runId")
+                    println("LIFECYCLE_ANDROID_BACKGROUND_CHALLENGES_DROPPED roomChat modelApply")
                     syncManager.prepareForForegroundUnlock()
                     val restoredWaypoints = WaypointStore(sandbox)
                     val restoredDrawings = DrawingStore(sandbox)
@@ -207,7 +213,7 @@ class TacMapChatLiveInteropTest {
                     assertEquals(2, restoredWaypoints.committedWaypoints.value.size)
                     assertEquals(2, restoredDrawings.committedDocument.value.features.size)
                     barrier("FOREGROUND")
-                    println("LIFECYCLE_ANDROID_FOREGROUND_OK $runId")
+                    println("LIFECYCLE_ANDROID_FOREGROUND_OK")
                 }
             }
 
@@ -226,7 +232,7 @@ class TacMapChatLiveInteropTest {
             )
             val androidDirectId = sentMessageId(
                 syncManager.sendChat(
-                    target = syncManager.chatRecipients.value.getValue(iosTarget.actorId),
+                    target = checkNotNull(syncManager.chatRecipients.value[iosTarget.actorId]),
                     kind = TacMapChatContentKind.TEXT,
                     body = androidDirectBody,
                 ),
@@ -366,7 +372,7 @@ class TacMapChatLiveInteropTest {
         barrier("DELETED_SEEN")
         assertTrue(waypoints.committedWaypoints.value.isEmpty())
         assertTrue(drawings.committedDocument.value.features.isEmpty())
-        println("FULL_SYNC_INTEROP_ANDROID_OK presence waypointCRUD drawingCRUD $runId")
+        println("FULL_SYNC_INTEROP_ANDROID_OK presence waypointCRUD drawingCRUD")
     }
 
     private suspend fun waitUntil(
@@ -379,17 +385,13 @@ class TacMapChatLiveInteropTest {
         var nextDiagnostic = 0L
         while (!predicate()) {
             if (SystemClock.elapsedRealtime() >= nextDiagnostic) {
-                println("INTEROP_ANDROID_WAIT $description chat=" + manager.chatMessages.value.map { "${it.id}|${it.body}|out=${it.isOutgoing}|state=${it.deliveryState}|failure=${it.failureCode}" })
+                // Keep decrypted messages, identifiers, and server errors out of CI output.
+                println("INTEROP_ANDROID_WAIT $description messages=${manager.chatMessages.value.size} " +
+                    "recipients=${manager.chatRecipients.value.size} peers=${manager.peers.value.size}")
                 nextDiagnostic = SystemClock.elapsedRealtime() + 5_000
             }
             if (SystemClock.elapsedRealtime() >= deadline) {
-                throw AssertionError(
-                    "Timed out waiting for $description; " +
-                        "status=${manager.status.value}, " +
-                        "chatReady=${manager.chatSessionReady.value}, " +
-                        "recipients=${manager.chatRecipients.value.keys.sorted()}, peers=${manager.peers.value.keys.sorted()}, " +
-                        "lastError=${manager.lastError.value}"
-                )
+                throw AssertionError("Timed out waiting for $description")
             }
             delay(POLL_INTERVAL_MS)
         }
@@ -397,7 +399,7 @@ class TacMapChatLiveInteropTest {
 
     private fun sentMessageId(result: TacMapChatSendResult, label: String): String = when (result) {
         is TacMapChatSendResult.Sent -> result.messageId
-        is TacMapChatSendResult.Blocked -> throw AssertionError("$label was blocked: ${result.reason}")
+        is TacMapChatSendResult.Blocked -> throw AssertionError("$label was blocked")
     }
 
     private fun assertOutgoingMessage(
@@ -410,10 +412,10 @@ class TacMapChatLiveInteropTest {
         assertTrue(message.isOutgoing)
         assertEquals(expectedScope, message.scope)
         assertEquals(expectedKind, message.kind)
-        assertEquals(expectedBody, message.body)
-        assertEquals(expectedRecipientActorId, message.recipientActorId)
+        assertTrue(expectedBody == message.body)
+        assertTrue(expectedRecipientActorId == message.recipientActorId)
         assertEquals(TacMapChatDeliveryState.ROUTED, message.deliveryState)
-        assertNull(message.failureCode)
+        assertTrue(message.failureCode == null)
     }
 
     private fun assertInboundMessage(
@@ -427,16 +429,16 @@ class TacMapChatLiveInteropTest {
         assertFalse(message.isOutgoing)
         assertEquals(expectedScope, message.scope)
         assertEquals(expectedKind, message.kind)
-        assertEquals(expectedBody, message.body)
-        assertEquals(expectedSenderActorId, message.senderActorId)
+        assertTrue(expectedBody == message.body)
+        assertTrue(expectedSenderActorId == message.senderActorId)
         if (expectsRecipient) {
             assertTrue(message.recipientActorId != null)
             assertFalse(message.recipientActorId == message.senderActorId)
         } else {
-            assertNull(message.recipientActorId)
+            assertTrue(message.recipientActorId == null)
         }
         assertEquals(TacMapChatDeliveryState.RECEIVED, message.deliveryState)
-        assertNull(message.failureCode)
+        assertTrue(message.failureCode == null)
     }
 
     private fun requiredArgument(arguments: android.os.Bundle, names: List<String>): String {

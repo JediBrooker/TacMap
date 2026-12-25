@@ -1,5 +1,11 @@
 package com.tacmap.map
 
+import com.tacmap.drawings.DrawingLayer
+import com.tacmap.export.GeoJsonExporter
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.tacmap.drawings.DrawingFeature
 import com.tacmap.drawings.DrawingGeometry
 import com.tacmap.drawings.DrawingPoint
@@ -22,6 +28,46 @@ class ExportPreviewTest {
         points = List(points) { DrawingPoint(it * 0.001, 0.0) },
     )
 
+    @Test fun snapshotKeepsCountsInSyncWithSharedFeaturesAndRemovesBothNoteFields() {
+        val visible = DrawingLayer(name = "Shown")
+        val hidden = DrawingLayer(name = "Hidden", isVisible = false)
+        val layers = mutableListOf(visible, hidden)
+        val marker = waypoint(WaypointKind.Marker(MarkerSymbol())).copy(layerId = hidden.id, notes = "private")
+        val line = drawing(DrawingGeometry.LINE, 2).copy(layerId = visible.id, notes = "private")
+        val filtered = GeoJsonExportSnapshot(listOf(marker.copy(layerId = visible.id)), listOf(line), layers,
+            symbolsVisible = false, drawingsVisible = false)
+        assertEquals(2, filtered.select(allLayers = false, includeNotes = false).hiddenCount)
+        assertTrue(filtered.select(allLayers = false, includeNotes = false).counts.isEmpty())
+        assertEquals(2, filtered.select(allLayers = true, includeNotes = false).counts.sumOf { it.count })
+        val pins = mutableListOf(marker)
+        val source = GeoJsonExportSnapshot(pins, listOf(line), layers)
+        layers.clear()
+        pins.clear()
+        for (all in listOf(false, true)) for (notes in listOf(false, true)) {
+            val selection = source.select(allLayers = all, includeNotes = notes)
+            val text = GeoJsonExporter.export(selection.waypoints, selection.drawings, selection.layers)
+            val features = Json.parseToJsonElement(text).jsonObject.getValue("features").jsonArray
+            assertEquals(1, selection.hiddenCount)
+            assertEquals(if (all) 2 else 1, features.size)
+            assertEquals(features.size, selection.counts.sumOf { it.count })
+            assertEquals(all, selection.counts.contains(ExportCount("marker", 1)))
+            for (feature in features) {
+                val props = feature.jsonObject.getValue("properties").jsonObject
+                assertEquals(notes, "notes" in props)
+                assertEquals(notes, "description" in props)
+            }
+        }
+    }
+
+    @Test fun summaryMatchesTheExportedKindForLongLines() {
+        val drawing = drawing(DrawingGeometry.LINE, 21)
+        val text = GeoJsonExporter.export(emptyList(), listOf(drawing))
+        val feature = Json.parseToJsonElement(text).jsonObject.getValue("features").jsonArray.single()
+        val kind = feature.jsonObject.getValue("properties").jsonObject.getValue("kind").jsonPrimitive.content
+        assertEquals("line", kind)
+        assertEquals(listOf(ExportCount(kind, 1)), geoJsonExportCounts(emptyList(), listOf(drawing)))
+    }
+
     @Test fun countsFollowTheIosSummaryOrderAndSkipEmptyTypes() {
         val counts = geoJsonExportCounts(
             waypoints = listOf(
@@ -43,8 +89,7 @@ class ExportPreviewTest {
                 ExportCount("unit", 1),
                 ExportCount("task", 2),
                 ExportCount("marker", 2),
-                ExportCount("line", 2),
-                ExportCount("free-draw", 1),
+                ExportCount("line", 3),
                 ExportCount("area", 1),
             ),
             counts,

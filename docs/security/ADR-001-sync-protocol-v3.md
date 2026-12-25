@@ -14,7 +14,7 @@ v2 weaknesses this ADR closes:
 
 | Problem | v2 behavior | v3 fix |
 |---|---|---|
-| Actor identifier reuse across rooms | UUID reused across rooms | ActorId is room-scoped, but the advertised per-device public key still permits cross-room device correlation |
+| Actor identifier reuse across rooms | UUID reused across rooms | New v3 memberships use independent keys. Previous memberships can still reuse a public key. |
 | Object correlation across rotated rooms | Local UUID visible to relay | Wire object ID = HMAC(metadataKey, localUUID) |
 | Impersonation via replay | In-memory TOFU cleared on leave | Durable per-room actor pins |
 | Replay after local deletion | Versions cleared on disconnect | Durable per-object stamp + tombstone state |
@@ -34,12 +34,15 @@ All values derived from a single join code. The join code for v3 rooms is prefix
 master      = PBKDF2-HMAC-SHA256(joinCode, "tacmap-sync-salt-v3", 210_000, 32)
 authToken   = HMAC-SHA256(master, "tacmap-auth-v3")              # 32 bytes
 roomIdRaw   = SHA-256("tacmap-room-id-v3\0" || authToken)        # 32 bytes
-roomId      = base64url-no-pad(roomIdRaw)                        # 43 chars, URL path
+roomId      = base64url-no-pad(roomIdRaw)                        # 43 chars, internal routing ID
 roomKey     = HMAC-SHA256(master, "tacmap-roomkey-v3")            # 32 bytes, AES-256-GCM
 metadataKey = HMAC-SHA256(master, "tacmap-metadata-v3")           # 32 bytes, wire obj IDs
 ```
 
-The relay receives `base64url-no-pad(authToken)` in the `Authorization: Bearer` header. On TOFU pin, the relay verifies:
+The relay receives `base64url-no-pad(authToken)` as a Bearer credential.
+On `/v3/connect` the Worker computes the room ID from this value, without a
+client-supplied room ID. The old v3 path must match the computed value.
+The Durable Object independently checks the binding on each admission.
 
 ```
 SHA-256("tacmap-room-id-v3\0" || decode(bearerToken)) == roomIdRaw
@@ -57,11 +60,38 @@ actorId = base64url-no-pad(
 
 Properties:
 - Self-certifying: anyone with roomIdRaw + pubkey can recompute the actorId.
-- Room-scoped: same device key in different rooms produces different actorIds.
-  The public key itself is advertised unchanged, so this does not provide
-  cross-room device unlinkability to a relay or observer of those envelopes.
+- Changing the room or signing key changes the actor ID. A repeated public key
+  remains visible even when actor IDs differ.
 - 43-character base64url string (256-bit hash).
-- The relay recomputes this value for every v3 actor announcement from the room path and raw public key. It durably pins `actorId -> pubkey` only after a valid signed `hello` proof. A socket cannot send v3 mutations or presence until that proof succeeds.
+- The relay recomputes this value for every v3 actor announcement from the resolved room ID and raw public key. It durably pins `actorId -> pubkey` only after a valid signed `hello` proof. A socket cannot send v3 mutations or presence until that proof succeeds.
+
+#### Local signing key selection on iOS and Android
+
+Each device generates a random Ed25519 seed for a v3 room it has never
+used. The join code and other members' keys play no part in seed generation.
+The installation's original key stays available to v2 and existing v3 rooms.
+
+The serial replay loader resolves legacy filenames first. Replay history,
+chat history or a saved room name count as prior use. If signed session
+history survives without a key record, migration requires a matching device
+pin. Missing replay with evidence of a prior write, unreadable keys and
+inconsistent records stop the join before the socket opens.
+
+On iOS a new installation also writes the encrypted device seed atomically
+to `sync_replay/device-seed-v1`. Existing installations copy the verified
+encrypted preference there. The app restores a missing copy from the other
+one and refuses conflicting copies. Android uses a checked preference commit.
+
+The client atomically saves a sealed `.signing-v1` record beside the opaque
+replay file. The authenticated label binds the room ID and original device
+public key. The payload is byte 0 for the device key or byte 1 plus a fresh
+32-byte seed. The protected storage ledger records that a choice was made.
+Leave and reconnect retain both files. Earlier apps can rewrite replay
+without discarding the room key. A rollback build must keep this reader to
+continue signing as the same member in new rooms.
+
+Room admission, wire frames, actor derivation, counters, encryption keys
+and relay storage are unchanged. Other devices can upgrade independently.
 
 ### 3. Wire object IDs
 
@@ -322,19 +352,22 @@ Each client persists per-room state, sealed at rest via SafeStore (label `"sync/
 - The local actor's hello epoch is durably reserved before each new WebSocket
   hello and is always strictly above the persisted value. It normally goes up
   by one, but may skip values (client contract `plans/04` section 14):
-  `next = max(persisted + 1, unix minutes, 2 * rejected)`, where the Unix-minute
-  floor applies only when nothing is persisted for this actor (fresh or lost
-  replay state) or the previous socket closed 4014, and the doubling only after
-  4014. With background presence opted in, the persisted value is `next + 64`
+  Only when generating a new per-room signing key, with no persisted epoch
+  and no 4014, choose a random starting value in `1...0x00ffffff`. This
+  range leaves room below the present Unix-minute recovery floor. The
+  initial choice is in memory only. Reloading the key, including after an
+  interrupted setup, uses normal recovery. For existing keys start at
+  `persisted + 1` (or 1 if missing). Apply a Unix-minute floor if the
+  counter is missing or the previous socket closed 4014. After 4014 also
+  take the maximum with twice the rejected epoch.
+  With background presence opted in, the persisted value is `next + 64`
   so the spare epochs above `next` are already covered on disk. After three
   4014 escalations in one join, or past `ffffffffffffffff`, the client stops
   and waits for Retry. Skipping values cannot make an old hello acceptable
   again: the relay and every peer accept only a strictly higher epoch, and the
-  client still persists before signing. The only new metadata is that the
-  first epoch after a fresh or lost state reveals the minute of a hello the
-  relay already observed live. Later epochs only count up from it, and the
-  relay's epoch floor (§16) keeps the latest one after idle expiry until the
-  90-day purge, so that bound on when the device joined is kept that long.
+  client still persists before signing. The relay observes connection times.
+  Time-based counters from older clients or recovery may still provide a clue
+  to the join minute after idle expiry (§16).
 - For a remote actor, a valid hello with a higher epoch atomically persists the
   new epoch and
   `presenceSeq[actorId] = { sd, counter: "0000000000000000" }`. A valid hello
@@ -495,9 +528,12 @@ classification.
 
 ### 11. Relay actor registration
 
-Storage key: `actor:<actorId>` -> `{ pubkey, firstSeen, lastSeen, helloEpoch, hello }`, where
-`hello` is the complete latest verified signed hello frame and `lastSeen` is the
-UTC hour of the latest accepted hello (used only by tombstone compaction, §16).
+The 3.2 relay writes `actor:<actorId>` as `{ pubkey, lastSeen, helloEpoch }`.
+`lastSeen` is the UTC hour of the latest accepted hello, used by tombstone
+compaction (§16). Only a live socket needs the full signed announcement for
+late joiners. Its attachment survives hibernation. An existing pin can still
+include `hello` and `firstSeen`. Account for the original bytes until a valid
+newer hello replaces it or idle expiry removes it. No bulk migration is needed.
 Actor pins count toward both `MAX_RECORDS` and `MAX_STORED_BYTES`, as do live
 objects and retained tombstones. Idle expiry swaps every actor pin for an
 epoch floor, `epoch:<actorId>` -> that pin's `helloEpoch` and nothing else,
@@ -506,9 +542,10 @@ which counts toward both quotas in the pin's place (§16).
 On receiving `hello`, the relay first strictly decodes `by/pub/sd/vs/sig`, recomputes actorId from roomId+pubkey, and verifies the hello signature. Only then:
 - If no stored actor, the incoming epoch is strictly greater than the actor's
   epoch floor (when it has one) and quota permits: in one transaction store
-  the pubkey, first-seen time, positive epoch and signed frame, delete the
-  floor and update record/byte accounting (the pin takes over the floor's
-  record).
+  the public key, latest hour, and positive epoch, delete the floor, and
+  update record and byte accounting.
+- A newer valid session for the same key replaces the pin and adjusts its
+  byte charge in that transaction. A rejected hello leaves the old row intact.
 - If stored and `pubkey != stored.pubkey`: reject with close code 4010 "actor key mismatch".
 - If the incoming epoch is not strictly greater than the stored one (the pin's,
   or after idle expiry the floor's): reject with close code 4014 "stale hello
@@ -522,16 +559,24 @@ The relay verifies only the public signed hello proof. It cannot verify encrypte
 Storage key: `meta:protocol` -> `2 | 3`
 
 - V2 Durable Object name: the raw room ID. V3 Durable Object name:
-  `"v3:" + roomId`. URL paths remain `/room/<roomId>` and `/v3/room/<roomId>`.
+  `"v3:" + roomId`. Both `/v3/connect` and `/v3/room/<roomId>` select this same v3 object.
   The namespace prefix prevents a v2 room from preclaiming the same visible v3
   room ID and token/protocol metadata.
-- Set on first connection inside that protocol-scoped object.
+- Set on first connection inside that protocol-scoped object. For private
+  admission the Worker uses internal `2-existing` or `3-existing` probes.
+  An uninitialised object returns 409 with `X-Requires-Creation: 1` before
+  creating state. Only that response permits one retry with the source IP.
+  Recheck the token and protocol, serialise initialisation, charge the
+  original per-IP creation limit, and write the metadata together. Other
+  joins and errors require no address. Compatibility mode sends the original
+  internal protocol and address on the first request. Public routes and
+  signed frames stay the same.
 - Subsequent connections must match. A v3 client connecting to a v2 room (or vice versa) receives 426 "Protocol mismatch".
 - A room's protocol version never changes.
 
 ### 13. Migration
 
-- v3 rooms use URL path `/v3/room/<roomId>`.
+- Updated clients use `/v3/connect` on configured supporting origins. Older clients and unlisted self-hosted relays keep `/v3/room/<roomId>`. Never switch to the identifying path on an upgrade error.
 - v2 rooms remain on `/room/<roomId>`.
 - Join codes are explicitly versioned: `3:ABCDEFGHJKMNPQRS` for v3 and
   `2:ABCDEFGHJKMNPQRS` for intentional legacy v2. The prefix is stripped before
@@ -733,12 +778,9 @@ is unfinished, `meta:expiring`. Stored and snapshotted records keep exactly the
 
 `meta:tombIndexAt` marks that the room's tombstones have `tomb:` rows. Rooms
 created by an SP1 relay store 0 there, so no stored time that survives idle
-expiry records when the room was created (pin `firstSeen` times go with the
-pins). Epoch floors hold no time either, but current clients start a device's
-epoch at the Unix minute of its first hello in the room and only count up from
-there (§8), so a floor still shows that device joined no later than that
-minute, and the oldest device's floor bounds when the room was first used. A
-room created before SP1 gets the hour its first SP1 maintenance pass
+expiry records when the room was created. Epoch floors can still contain
+time-based values from older clients or recovery (§8). A room created
+before SP1 gets the hour its first SP1 maintenance pass
 indexed it (about the deploy time, not its creation); that hour is the
 conservative last-seen floor for its legacy pins and authors, which have no
 recorded hello time, and it goes with the room at the idle purge.
@@ -809,16 +851,21 @@ counters, pins and floors included, exactly before admitting the socket.
 
 **Idle purge.** About `ROOM_PURGE_TTL_MS` (90 days) after the last persisted
 activity (after the last idle expiry if no activity was ever recorded), with
-no socket open, the relay deletes everything it holds for the room with one
-`deleteAll`: meta rows, bookkeeping, every remaining tombstone and epoch
-floor, and then the alarm. Nothing is left, so room storage is bounded by
-rooms used in the last 90 days, whatever `ROOM_LIMITER` lets through. Any activity in between that
-moves `meta:lastActivity` (as listed above) restarts both the 7-day and the
-90-day clock. Every alarm pass that leaves an idle room still holding
-anything re-arms the next idle deadline (expiry or purge), so no room is
-stranded without one; a room whose very first join fails right after its
-trust-on-first-use pin also gets an alarm at pin time and is wiped like a
-drive-by room.
+no socket open, the relay issues one `deleteAll` to clear live meta rows,
+bookkeeping, remaining tombstones, and epoch floors, then deletes the alarm.
+
+Any update to `meta:lastActivity` restarts both the seven-day and the
+90-day idle timers. Every alarm pass that leaves an idle room with records
+arms its next expiry or purge. The first join arms cleanup before writing the
+admission pin, so a failed first snapshot cannot leave the room indefinitely.
+
+**Recovery history.** Cloudflare’s [SQLite recovery API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+covers the previous 30 days, including key-value writes. A hosted synthetic
+test recovered the previous state after both individual deletion and
+`deleteAll` plus alarm deletion. This includes previous versions of pins.
+A restore replaces the live object and could undo accepted mutations,
+tombstones, sequence fences, and replay floors. Never use a database restore
+to roll back a relay build. No production recovery endpoint is provided.
 
 A device returning after the purge gets a fresh room: `seq` 0 and zero
 `highWater`, no tombstones. Its `snapshot-begin.seq` is below its

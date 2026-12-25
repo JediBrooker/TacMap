@@ -514,12 +514,17 @@ final class SharedVectorsTests: XCTestCase {
             XCTAssertEqual(output.statusMessage, searchCase["expectedStatus"] as? String, caseKey)
             XCTAssertEqual((searchCase["networkRequests"] as! NSNumber).intValue, 0, caseKey)
 
-            if let expected = searchCase["expectedCoordinate"] as? [String: Any] {
-                let coordinate = try XCTUnwrap(output.results.first?.coordinate, caseKey)
+            // one coordinate, or one per result in order when a query has two readings
+            let expectedCoordinates = searchCase["expectedCoordinates"] as? [[String: Any]]
+                ?? (searchCase["expectedCoordinate"] as? [String: Any]).map { [$0] } ?? []
+            if !expectedCoordinates.isEmpty {
+                XCTAssertEqual(output.results.count, expectedCoordinates.count, caseKey)
+            }
+            for (expected, result) in zip(expectedCoordinates, output.results) {
                 let tolerance = dbl(expected["toleranceDegrees"])
-                XCTAssertEqual(coordinate.latitude, dbl(expected["latitude"]),
+                XCTAssertEqual(result.coordinate.latitude, dbl(expected["latitude"]),
                                accuracy: tolerance, caseKey)
-                XCTAssertEqual(coordinate.longitude, dbl(expected["longitude"]),
+                XCTAssertEqual(result.coordinate.longitude, dbl(expected["longitude"]),
                                accuracy: tolerance, caseKey)
             }
         }
@@ -542,6 +547,7 @@ final class SharedVectorsTests: XCTestCase {
                 rawQuery: query,
                 offlineOutput: offline,
                 onlineLookups: true,
+                submittedQuery: query,
                 provider: {
                     providerCalls += 1
                     return []
@@ -586,6 +592,7 @@ final class SharedVectorsTests: XCTestCase {
             rawQuery: "Alpha",
             offlineOutput: offline,
             onlineLookups: true,
+            submittedQuery: "Alpha",
             provider: {
                 providerCalls += 1
                 return [place]
@@ -600,6 +607,7 @@ final class SharedVectorsTests: XCTestCase {
             rawQuery: "Alpha",
             offlineOutput: offline,
             onlineLookups: false,
+            submittedQuery: "Alpha",
             provider: {
                 providerCalls += 1
                 return [place]

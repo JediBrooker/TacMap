@@ -92,8 +92,12 @@ final class KMLExporterTests: XCTestCase {
         XCTAssertEqual(KMLExporter.kmlColor(hex: "#FF0000", alpha: 255), "ff0000ff")
     }
 
-    func testKMZHoldsDocumentFirstAndOneImagePerDistinctSymbol() throws {
-        let archive = KMZExporter.kmz(waypoints: waypoints, drawings: drawings, layers: layers)
+    func testKMZHoldsDocumentFirstAndOneImagePerDistinctSymbol() async throws {
+        let url = try await MissionObjectExport.exportToFile(
+            waypoints: waypoints, drawings: drawings, layers: layers, format: .kmz)
+        defer { ExportFileSecurity.remove(url) }
+        XCTAssertEqual(url.pathExtension, "kmz")
+        let archive = try Data(contentsOf: url)
         let entries = storedEntries(archive)
         XCTAssertEqual(entries.first?.name, "doc.kml")
         let kml = try XCTUnwrap(String(data: entries[0].contents, encoding: .utf8))
@@ -105,6 +109,17 @@ final class KMLExporterTests: XCTestCase {
             XCTAssertTrue(kml.contains("<href>\(icon)</href>"), icon)
         }
         XCTAssertEqual(kml.components(separatedBy: "<Placemark ").count - 1, 8)
+    }
+
+    func testCancelledKMZDoesNotProduceAnArchive() async throws {
+        let work = Task { @MainActor in
+            try await KMZExporter.kmz(waypoints: waypoints, drawings: drawings, layers: layers)
+        }
+        work.cancel()
+        do {
+            _ = try await work.value
+            XCTFail("Cancelled icon rendering should stop the export")
+        } catch is CancellationError {}
     }
 
     /// Reads a stored (uncompressed) ZIP's local entries in order.

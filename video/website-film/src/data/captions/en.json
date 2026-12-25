@@ -1,0 +1,22 @@
+{
+  "symbols": "NATO APP-6 Symbology",
+  "room": "Unit Sync · Team Rooms",
+  "team-live": "Unit Sync · Shared Locations",
+  "team-updates": "Unit Sync · Symbol Sharing",
+  "encryption": "End-to-End Encryption",
+  "readout": "Coordinate Formats",
+  "track": "Track Recording",
+  "heatmap": "Terrain Heat-map",
+  "sight": "Elevation Profile",
+  "rings": "Range Rings",
+  "drawings": "Drawings",
+  "paper": "PDF Calibration",
+  "geopdf": "GeoPDF Import",
+  "t-symbols": "NATO APP-6 Symbology",
+  "t-team": "Unit Sync · Shared Locations",
+  "t-encryption": "End-to-End Encryption",
+  "t-heatmap": "Terrain Heat-map",
+  "t-sight": "Elevation Profile",
+  "t-paper": "PDF Calibration",
+  "tagline": "Offline field maps. Pay once."
+}

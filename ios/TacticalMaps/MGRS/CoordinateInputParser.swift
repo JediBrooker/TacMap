@@ -486,7 +486,41 @@ enum CoordinateInputParser {
                                messages: [.init(key: "calibration_reads_as", args: ["text": .text(canonical)])])
     }
 
-    private static func parseUTM(_ u: String, _ ctx: CoordinateParseContext, datum: GeoDatum) throws -> ParsedReference? {
+    /// Search already resolves MGRS relative to the map. Reuse just the WGS84
+    /// degree and UTM grammars here, without calibration's grid completion.
+    ///
+    /// Nearly always one answer. The exception is a UTM readout with the letter S and
+    /// mE/mN: our own header prints S for the southern hemisphere, and everyone else's
+    /// notation (USGS sheets, textbooks) uses S for the latitude band at 32 to 40 north.
+    /// When the northing fits that band too (give or take the half degree calibration allows)
+    /// there is no telling which was meant, so search gets both, the standard reading first.
+    /// Guessing once sent Arizona to the Southern Ocean.
+    static func mapReadouts(_ raw: String) -> [CLLocationCoordinate2D] {
+        guard raw.utf16.count <= maxInputUTF16Units, let datum = GeoDatum.named("WGS84") else { return [] }
+        let u = normalise(raw).uppercased()
+        let context = CoordinateParseContext(datumID: "WGS84", isFirstPoint: true)
+        func coordinate(_ parsed: ParsedReference) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: parsed.resolved.lat, longitude: parsed.resolved.lon)
+        }
+        do {
+            guard let ours = try parseUTM(u, context, datum: datum, mapReadout: true) else {
+                return try parseDecimal(u).map { [coordinate($0)] } ?? []
+            }
+            // the same text read the way calibration reads it: band first, with its half degree
+            // of slack either side. On purpose. People a few km past the band edge still write S
+            // out of habit, and dropping the northern row there is the Southern Ocean bug again
+            if let standard = try? parseUTM(u, context, datum: datum),
+               standard.south != ours.south {
+                return [coordinate(standard), coordinate(ours)]
+            }
+            return [coordinate(ours)]
+        } catch {
+            return []
+        }
+    }
+
+    private static func parseUTM(_ u: String, _ ctx: CoordinateParseContext, datum: GeoDatum,
+                                 mapReadout: Bool = false) throws -> ParsedReference? {
         var words: String?
         var m = match(utmRE, u)
         if m == nil {
@@ -505,6 +539,11 @@ enum CoordinateInputParser {
         if let words { return try utmResult(zone: zone, south: words == "SOUTH", e: e, n: n, datum: datum) }
         guard let letter = m[1]?.first, let bi = bandLetters.firstIndex(of: letter) else {
             throw CoordinateParseError.unrecognised
+        }
+        // TacMap's mE/mN readout uses a hemisphere. Band S is in the
+        // northern hemisphere and can also be plausible for the same digits.
+        if mapReadout, u.contains("ME"), u.hasSuffix("MN"), letter == "N" || letter == "S" {
+            return try utmResult(zone: zone, south: letter == "S", e: e, n: n, datum: datum)
         }
         let southBand = letter < "N"
         let lat = inverse(datum, zone: zone, south: southBand, e: Double(e), n: Double(n))?.lat ?? .nan

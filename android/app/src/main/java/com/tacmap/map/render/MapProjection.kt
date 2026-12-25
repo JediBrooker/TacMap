@@ -17,8 +17,8 @@ class MapProjection(val camera: MapCamera, val density: Float) {
     }
 
     /** Screen px -> (lat, lon). Inverse of [toScreen]. */
-    fun fromScreen(x: Float, y: Float): Pair<Double, Double> =
-        camera.coordinate(x.toDouble() / density, y.toDouble() / density)
+    fun fromScreen(x: Float, y: Float, wrapLongitude: Boolean = false): Pair<Double, Double> =
+        camera.coordinate(x.toDouble() / density, y.toDouble() / density, wrapLongitude)
 
     val zoom: Double get() = camera.zoom
     val headingDegrees: Double get() = camera.headingDegrees

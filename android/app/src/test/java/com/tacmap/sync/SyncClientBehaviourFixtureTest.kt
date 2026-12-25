@@ -822,6 +822,7 @@ class SyncClientBehaviourFixtureTest {
             val result = HelloEpochPolicy.next(
                 persisted, v.long("nowMs"), v.getValue("after4014").jsonPrimitive.boolean, rejected,
                 v.getValue("bgOptIn").jsonPrimitive.boolean,
+                v.strOrNull("initialRoomEpoch")?.let { BigInteger(it, 16) },
             )
             val name = v.str("name")
             if (v.containsKey("expectError")) {

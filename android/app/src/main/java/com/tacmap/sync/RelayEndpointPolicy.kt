@@ -32,6 +32,10 @@ internal object RelayEndpointPolicy {
         }
     }
 
+    // Exact canonical origins whose operators have enabled /v3/connect.
+    // Keep separate from the chosen default for older self-hosted builds.
+    val fixedV3Origins = setOf("wss://tacmap-sync.christianbrooker.workers.dev")
+
     private val acceptedPaths = setOf("", "/", "/room", "/room/", "/v3/room", "/v3/room/")
     private val dnsLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
     private val decimalIpv4 = Regex("[0-9.]+")

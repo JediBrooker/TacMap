@@ -56,8 +56,9 @@ quadrangle (public domain) rendered live over the satellite. Run
 ### Live navigation HUD
 
 - **Live MGRS** in a tactical-green monospace at the top, spaced as
-  `56HLH 13225 37516`. Header flips between **Your Location** (GPS fix) and
-  **Map Centre** (when you pan away) automatically.
+  `56HLH 13225 37516`. The header, copy action and pin always use the
+  crosshair. **Centre on My Location** moves the map to a recent GPS fix.
+  Moving afterwards leaves the crosshair in place and updates the distance.
 - **WGS84 lat/lon** at the crosshair, plus **elevation** (metres above sea
   level) from Open-Meteo's Copernicus DEM (GLO-90, ≈90 m global resolution, so narrow peaks read low). Online
   lookups are off on a fresh install, can be enabled independently, and the
@@ -128,6 +129,9 @@ quadrangle (public domain) rendered live over the satellite. Run
 - **Layers & labels** — drawings and symbols share one layer model, so toggling
   a layer hides both at once. Per-feature labels are off by default and toggled
   from **☰ → Layers and Labels**.
+- **Lock graphics** prevents accidental on-map changes. You can still copy
+  coordinates, browse symbols and fly to a point. Unlock to drop pins, add or
+  edit graphics, or use the map's undo and redo buttons. Unit Sync stays live.
 - **Undo / redo** for every placement, edit and delete — the system
   `UndoManager` on iOS (shake-to-undo + ⌘Z) and a snapshot stack on Android,
   both surfaced as on-map buttons.
@@ -135,6 +139,10 @@ quadrangle (public domain) rendered live over the satellite. Run
   (stroke / stroke-width / fill / fill-opacity / marker-color / marker-symbol
   with [Maki icon] names). Round-trips through **geojson.io, GitHub gists,
   Mapbox, Felt, Leaflet, QGIS, ArcGIS, Google Earth**.
+  The GeoJSON preview starts with **Visible layers** and notes off. **All
+  layers** includes hidden and unassigned objects. **Include notes** adds the
+  note and description fields. The preview freezes the selection when you open
+  it. Reopen it to include later edits.
 - **Export KML or KMZ** for Google Earth, ATAK and GIS tools. Layers become
   folders (hidden layers export hidden), drawings keep their colours and
   widths, and each symbol carries its MGRS grid. **KMZ with Symbols** also
@@ -148,8 +156,8 @@ quadrangle (public domain) rendered live over the satellite. Run
 
 - **Measure distance, bearing and area** — tap successive map points to see
   total distance, the latest segment's bearing in degrees or NATO mils, and
-  enclosed area for three or more points. Undo vertices or close the tool;
-  measurements are temporary and do not create saved drawings.
+  enclosed area for three or more points. Measurements follow the short path
+  across the date line. Undo vertices or close the tool to clear the measurement.
 - **Elevation profile & line of sight** — the terrain button on the Measure bar
   or on a selected line plots the ground along it (lowest, highest, climb and
   descent), with a draggable height readout. For two points it checks line of
@@ -157,21 +165,41 @@ quadrangle (public domain) rendered live over the satellite. Run
   curvature and refraction, marks where the view is blocked and greys out dead
   ground. Heights come from Open-Meteo's Copernicus DEM, so it needs online
   lookups.
-- **Background route recording** stores each accepted fix in an encrypted track
-  log and exports the route separately as standard GPX. **Export All Mission
-  Objects** creates GeoJSON for waypoints, symbols, drawings, and layers.
+- **Background route recording** saves accepted fixes to an encrypted local
+  log. Stop recording and start another outing to keep both tracks. Open
+  **☰ → Saved Tracks** to see the date, duration, distance, point count, and
+  recording or recovery status. Choose a track to export it as GPX or confirm
+  its removal. If recovery fails, retry before discarding anything. Treat
+  exported GPX files as sensitive, since they contain locations and times.
+- **Export All Mission Objects** includes hidden layers and notes for waypoints,
+  symbols, and drawings, regardless of the separate GeoJSON preview settings.
 
 ### Weather, sun & moon
 
 - **Weather & UAV safety** — with online lookups enabled, current wind, gusts,
-  visibility and temperature for the map centre from Open-Meteo, with an
-  advisory small-drone flight rating.
+  visibility and temperature for the map centre come from one timestamped
+  Open-Meteo reading. The advisory checks weather limits and severe conditions.
+  Missing readings and readings older than 30 minutes cannot give a positive rating.
 - **Sun & moon times** in the same sheet, today or tomorrow, for the map
   centre: nautical and civil dawn (BMNT/BMCT), sunrise, sunset, civil and
   nautical dusk (EECT/EENT), moonrise, moonset and moon illumination. They are
   calculated entirely on the device, work offline, and use the device's time
   zone. Checked against PyEphem: within 30 seconds for the sun and a few
   minutes for the moon.
+
+### Before going offline
+
+- On a blank map, tap **Add offline map** to pick a local file or **Online map
+  settings** to review network options. Dismiss the suggestion with the close
+  button. The map menu still offers **Add a map**.
+- Pan to your destination and open **☰ → Offline readiness** to check the
+  crosshair against the selected offline map’s bounds, see the age and accuracy
+  of the last GPS fix, review free space and recording status, and check online
+  map, lookup, and Unit Sync settings. Tap a row to open its controls. This
+  check uses local information. Maps can have gaps, so inspect the route and
+  zoom levels you need with the network off.
+- Tap the coordinate to copy it or hold it to drop a pin. The coordinate
+  format and grid-magnetic angle buttons change the format and units separately.
 
 ### GeoPDF basemap
 
@@ -204,10 +232,11 @@ Layers sheet lets you unload it. iOS + Android.
 
 - **Waypoints and drawings** by name, notes, type, or layer, ranked locally and
   deterministically.
-- **Place name / address** is optional and uses Apple's place-search service on
-  iOS or the device's platform geocoder on Android. Online lookups are off on
-  a fresh install, can be enabled independently, and provider results
-  follow local results.
+- **Place name / address** — enable Online lookups and tap **Search online places**
+  to send a place query to Apple on iOS or the platform geocoder on Android.
+  Typing alone stays local. Online lookups are off on a fresh install.
+- **Copied coordinates** — paste the header's UTM or latitude/longitude text
+  directly into Search to find the point offline.
 - **Full MGRS** — type `56HLH 13225 37516`, jump straight there.
 - **Partial grid** — type just **4 / 6 / 8 / 10 figures** (e.g. `1885`) and
   we resolve against your current GZD + 100km square prefix, then drop

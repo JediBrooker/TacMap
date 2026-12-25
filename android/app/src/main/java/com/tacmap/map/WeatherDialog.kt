@@ -26,6 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import java.util.Date
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,7 +89,19 @@ fun WeatherDialog(
                     }
                     else -> {
                         val r = reading!!
-                        RiskBanner(UAVAssessment.risk(r))
+                        val risk by produceState(UAVAssessment.risk(r), r) {
+                            while (true) {
+                                value = UAVAssessment.risk(r)
+                                delay(30_000)
+                            }
+                        }
+                        RiskBanner(risk)
+                        r.observedAtSeconds?.let { timestamp ->
+                            Text(Messages.weatherModelTime(DisplayFormat.dateTime(Date(timestamp * 1000))), fontSize = 12.sp)
+                        }
+                        if (risk == UAVRisk.INSUFFICIENT) {
+                            TextButton(onClick = { attempt++ }) { Text(L10n.text("Retry")) }
+                        }
                         Metric(L10n.text("Wind"), r.windSpeedMs, "m/s")
                         Metric(L10n.text("Gusts"), r.windGustsMs, "m/s")
                         Metric(L10n.text("Visibility"), r.visibilityM?.let { it / 1000 }, "km")
@@ -108,6 +123,7 @@ fun WeatherDialog(
 @Composable
 private fun RiskBanner(risk: UAVRisk) {
     val color = when (risk) {
+        UAVRisk.INSUFFICIENT -> Color(0xFF555B63)
         UAVRisk.SAFE -> Color(0xFF2E7D32)
         UAVRisk.CAUTION -> Color(0xFFEF6C00)
         UAVRisk.DANGER -> Color(0xFFC62828)

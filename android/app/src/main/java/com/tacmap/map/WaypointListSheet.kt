@@ -72,6 +72,7 @@ fun WaypointListSheet(
     crosshairLat: Double,
     crosshairLng: Double,
     activeLayerId: String,
+    readOnly: Boolean,
     layers: List<DrawingLayer>,
     store: WaypointStore,
     defaultTaskScale: Double,
@@ -122,7 +123,7 @@ fun WaypointListSheet(
             )
 
             // List
-            if (waypoints.isEmpty()) {
+            if (waypoints.isEmpty() && !readOnly) {
                 Text(
                     L10n.text("No symbols yet. Pan the crosshair to a feature and add a marker, unit, or task below."),
                     fontSize = 12.sp,
@@ -168,6 +169,7 @@ fun WaypointListSheet(
                         items(section.waypoints, key = { it.id }) { wp ->
                             SwipeableWaypointRow(
                                 wp = wp,
+                                readOnly = readOnly,
                                 distanceLabel = if (order == SymbolListOrder.DISTANCE) {
                                     DisplayFormat.distance(
                                         SymbolListSorter.distanceMetres(
@@ -185,13 +187,14 @@ fun WaypointListSheet(
                     }
                 }
                 Text(
-                    Messages.symbolsSwipeHelp(),
+                    if (readOnly) Messages.graphicsUnlockToEdit() else Messages.symbolsSwipeHelp(),
                     fontSize = 11.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
             }
 
+            if (readOnly) return@Column
             Spacer(Modifier.size(12.dp))
 
             AddSymbolButton(
@@ -223,6 +226,7 @@ fun WaypointListSheet(
         }
     }
 
+    if (readOnly) return
     // Follow the live list so an edit sees remote changes, and closes if the
     // symbol is deleted elsewhere.
     waypoints.firstOrNull { it.id == editingId }?.let { editing ->
@@ -327,11 +331,16 @@ private fun sectionTitle(group: SymbolListGroup, layers: List<DrawingLayer>): St
 @Composable
 private fun SwipeableWaypointRow(
     wp: Waypoint,
+    readOnly: Boolean,
     distanceLabel: String?,
     onEdit: () -> Unit,
     onFlyTo: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    if (readOnly) {
+        WaypointRow(wp, distanceLabel, onTap = onFlyTo, onFlyTo = onFlyTo, onDelete = null)
+        return
+    }
     val currentFlyTo by rememberUpdatedState(onFlyTo)
     val currentDelete by rememberUpdatedState(onDelete)
     val swipeState = rememberSwipeToDismissBoxState(
@@ -397,7 +406,7 @@ private fun WaypointRow(
     distanceLabel: String?,
     onTap: () -> Unit,
     onFlyTo: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val flyToLabel = Messages.symbolsFlyTo()
     val deleteLabel = L10n.text("Delete")
@@ -406,9 +415,9 @@ private fun WaypointRow(
             .fillMaxWidth()
             // The swipe reveals the list background, so the row paints its own.
             .background(BottomSheetDefaults.ContainerColor)
-            .clickable(onClickLabel = L10n.text("Edit symbol")) { onTap() }
+            .clickable(onClickLabel = if (onDelete == null) flyToLabel else L10n.text("Edit symbol")) { onTap() }
             .semantics {
-                customActions = listOf(
+                customActions = if (onDelete == null) emptyList() else listOf(
                     CustomAccessibilityAction(flyToLabel) { onFlyTo(); true },
                     CustomAccessibilityAction(deleteLabel) { onDelete(); true },
                 )

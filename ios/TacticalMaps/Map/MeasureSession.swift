@@ -55,6 +55,23 @@ final class MeasureSession: ObservableObject {
         return Int(round(deg * 6400 / 360)) % 6400
     }
 
+    // Use the nearest copy of the world for each successive vertex. These
+    // unwrapped longitudes are for projection only, never stored or exported.
+    func renderPoints(near cameraLongitude: Double) -> [CLLocationCoordinate2D] {
+        guard isActive else { return [] }
+        var previous = cameraLongitude
+        return points.map { point in
+            let lon = previous + Self.longitudeDelta(point.longitude - previous)
+            previous = lon
+            return CLLocationCoordinate2D(latitude: point.latitude, longitude: lon)
+        }
+    }
+
+    private static func longitudeDelta(_ degrees: Double) -> Double {
+        let delta = degrees.truncatingRemainder(dividingBy: 360)
+        return delta > 180 ? delta - 360 : delta < -180 ? delta + 360 : delta
+    }
+
     /// Enclosed area in sq metres for 3+ points. Polygon is closed
     /// implicitly (last point connects back to first).
     var enclosedAreaSquareMeters: Double? {
@@ -66,9 +83,8 @@ final class MeasureSession: ObservableObject {
             let p2 = points[(i + 1) % points.count]
             let lat1 = p1.latitude  * .pi / 180
             let lat2 = p2.latitude  * .pi / 180
-            let lon1 = p1.longitude * .pi / 180
-            let lon2 = p2.longitude * .pi / 180
-            area += (lon2 - lon1) * (2 + sin(lat1) + sin(lat2))
+            let delta = Self.longitudeDelta(p2.longitude - p1.longitude) * .pi / 180
+            area += delta * (2 + sin(lat1) + sin(lat2))
         }
         return abs(area * R * R / 2)
     }

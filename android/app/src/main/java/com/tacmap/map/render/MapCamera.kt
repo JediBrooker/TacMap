@@ -30,17 +30,23 @@ data class MapCamera(
 
     /** Coordinate -> screen point (origin top-left). */
     fun screenPoint(latitude: Double, longitude: Double): Vec2 {
-        val w = WebMercator.worldPoint(latitude, longitude, zoom)
+        val w = WebMercator.worldPoint(latitude, longitude, zoom, allowWorldCopies = true)
         val c = WebMercator.worldPoint(centerLat, centerLon, zoom)
         val (dx, dy) = rotate(w.x - c.x, w.y - c.y, -headingDegrees)
         return Vec2(viewportCenterX + dx, viewportCenterY + dy)
     }
 
     /** Screen point -> coordinate (latitude, longitude). Inverse of [screenPoint]. */
-    fun coordinate(x: Double, y: Double): Pair<Double, Double> {
+    fun coordinate(x: Double, y: Double, wrapLongitude: Boolean = false): Pair<Double, Double> {
         val (dx, dy) = rotate(x - viewportCenterX, y - viewportCenterY, headingDegrees)
         val c = WebMercator.worldPoint(centerLat, centerLon, zoom)
-        return WebMercator.coordinate(Vec2(c.x + dx, c.y + dy), zoom)
+        var worldX = c.x + dx
+        if (wrapLongitude) {
+            // Measurement taps can be on the adjacent copy of a visible tile.
+            val width = WebMercator.mapSize(zoom)
+            if (worldX < 0 || worldX > width) worldX -= kotlin.math.floor(worldX / width) * width
+        }
+        return WebMercator.coordinate(Vec2(worldX, c.y + dy), zoom)
     }
 
     /** Metres per screen point at the current centre + zoom. */

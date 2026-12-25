@@ -1,6 +1,6 @@
 # TacMap — Privacy Policy
 
-*Last updated: 5 October 2026*
+*Last updated: 23 December 2026*
 
 *Applies to the iOS and Android editions of TacMap*
 
@@ -94,8 +94,10 @@ This setting is off for a fresh install, and an update preserves an existing
 user's stored choice. You can enable it at any time in Privacy & OPSEC settings;
 leave it off for an offline posture.
 
-MGRS, partial-grid, latitude/longitude, waypoint, drawing, type, note, and layer
-searches run on-device. Coordinate-shaped input — including malformed or
+Typing in Search stays on this device. To send a place query, tap **Search
+online places** for that query. Editing the text requires a new tap.
+MGRS, partial-grid, UTM, latitude/longitude, waypoint, drawing, type, note,
+and layer searches run on-device. Coordinate-shaped input — including malformed or
 out-of-range coordinate text — is not forwarded to either place provider.
 
 ### 3.3 Unit Sync — optional
@@ -112,49 +114,63 @@ sessions; the relay, other room members, and join-code holders outside that pair
 cannot decrypt it. Protocol envelope and control fields are not
 mission-payload ciphertext.
 
-The relay and its hosting/network providers can still observe or process:
+The following information remains visible to the relay or its hosting
+and network providers.
 
-- your IP address, the routing room identifier, and the authorization token sent
-  during the WebSocket handshake (the relay retains a hash of that token);
-- clear outer object/version/kind, request, acknowledgement, and deletion fields;
-- room co-membership, connection and session identifiers, public actor keys,
-  and signed actor/session announcements (the same device signing public key
-  can correlate that device across rooms even though actor IDs are room-scoped);
-- Chat sender/session/key ID, whether the scope is Entire room or Selected unit,
-  and, for Selected unit, the exact recipient actor/session/key ID;
-- connection times, message timing, frequency, and sizes; and
-- encrypted mission objects and tombstones held for synchronisation.
+- Your IP address, the routing room identifier, and the authorisation token
+  sent during the WebSocket handshake. The relay retains a hash of that token.
+- Clear outer object, version, kind, request, acknowledgement and deletion fields.
+- Room co-membership, connection and session identifiers, public actor keys
+  and signed actor and session announcements.
+- Chat sender, session and key IDs and whether a message targets the entire
+  room or a selected unit. For a selected unit the relay also sees the exact
+  recipient actor, session and key IDs.
+- Connection times, message timing, frequency and sizes.
+- Encrypted mission objects and tombstones held for synchronisation.
 
-Encrypted mission objects and actor records can remain at the relay until the
-room has been idle for seven days. From then on the relay keeps, for each
-device that started a session in the room, only a pseudonymous, room-specific
-device ID and the number of that device's latest session, so that an old
-session cannot be replayed into the room; for current app versions that number
-starts at the minute the device first joined the room, so it shows roughly
-when that was. Encrypted deletion records (tombstones) are also kept beyond
-seven idle days. In current rooms a tombstone is removed once it is 30 days old
-and the device that made it is not connected and has not started a session in
-the last 30 days; if the room was idle
-for seven days in the meantime, the relay no longer knows each device's last
-connection and counts instead from the last connection of any device before that
-idle period, which can be later. In legacy rooms (join codes starting `2:`) a
-tombstone is removed once it is 30 days old and nobody has used the room for 30
-days. After a room goes idle the relay also keeps the token hash and a few
-counters and timestamps (room sequence and version high-water, record totals,
-last-activity time, time of the last idle clean-up, the latest device
-connection hour before the idle period, the hour each kept deletion record
-was made, and for rooms created before this retention scheme the hour the
-relay started tracking their deletion records) with no mission content, so
-returning devices resume cleanly. Once a room has been idle for 90 days in a
-row the relay deletes everything it holds for it, including these values, the
-device IDs and session numbers, and any deletion records still kept; any use
-of the room before then restarts that period. A room in which nothing was ever
-stored and no device ever started a session is deleted entirely after seven
-idle days. A device that comes back to a
-room after it was deleted finds it empty and shows a rollback warning; start a
-new room with a new join code instead. Live location presence is forwarded to
-connected peers and held only as current in-memory session state. TacMap Chat
-key adverts and ciphertext are forwarded only to currently connected,
+Updated iOS and Android apps use a separate signing key for each v3 room
+you join for the first time on that device. They keep your existing key
+for rooms you already used so your edits and messages keep their author.
+Older apps and existing memberships can still be linked by a repeated
+public key. Your IP address and traffic patterns may also link visits.
+
+**What stays in the live room.** The relay keeps encrypted mission objects and
+member records while a room is active. A member record includes a public key,
+the latest session number, and the hour of the latest session announcement.
+Older records can also include the first connection time and a signed
+announcement. Relay version 3.2 replaces those records when the member starts
+a new authenticated session. Updated apps choose a random first session
+number for a newly generated room key. Older apps and recovery after a lost
+counter can still reveal an approximate join time.
+
+**When the live room is cleared.** The timers apply to the whole room.
+Leaving does not start a separate timer for your records.
+
+- After about seven idle days, the relay removes live objects and replaces
+  v3 member records with a room-specific device ID and the latest session
+  number to prevent replay. A room with no stored objects, deletion records,
+  or authenticated sessions is cleared at this point.
+- Encrypted deletion records can remain longer. They must be at least 30 days
+  old. In v3, the author must be disconnected and absent for 30 days. After
+  member records expire, the relay uses the last known activity of the group
+  of expired members, which can extend this period. In v2, the entire room
+  must be unused for 30 days.
+- The relay also keeps the token hash, counters, and activity and deletion
+  times needed for safe reconnection. After about 90 consecutive idle days,
+  it clears the remaining live room data. Activity restarts the idle timers.
+  If you return to an empty room and see a rollback warning, start a new
+  room with a new join code.
+
+**Cloudflare recovery.** Cloudflare provides
+[point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+for the hosted relay’s database. Earlier states can remain recoverable for
+up to 30 days after a record is removed, even after a whole room is cleared.
+This can include encrypted objects, deletion records, and connection metadata.
+The database does not contain the join code or the keys needed to decrypt
+mission content. Self-hosted providers may have different recovery policies.
+
+Live location presence is forwarded to connected peers and held only as
+current session state. TacMap Chat key adverts and ciphertext are forwarded only to currently connected,
 Chat-capable sessions and are not written to the relay's room storage. There is
 no offline Chat mailbox. A relay acknowledgement shown as **Routed** or **Sent
 to room** does not mean that a recipient decrypted, displayed, or read a

@@ -168,4 +168,68 @@ final class TrackTrailGeometryTests: XCTestCase {
         XCTAssertLessThan(runs[0][1].y, runs[0][0].y)
         XCTAssertGreaterThan(runs[0][2].y, runs[0][1].y)
     }
+
+    func testTwentyThousandLiveFixesOnlyProjectTheAppendedSuffix() {
+        let centre = coord(151.2, -33.86)
+        var camera = MapCamera(center: centre, zoom: 13, headingDegrees: 30, viewportSize: viewport.size)
+        let start = Date()
+        let fixes = (0..<20_000).map { i in
+            TrackPoint(coordinate: coord(151.18 + Double(i) * 0.000002, -33.86),
+                       elevation: nil, time: start.addingTimeInterval(Double(i)))
+        }
+        var trail = TrackTrailProjection()
+        var projected = 0
+        let began = CFAbsoluteTimeGetCurrent()
+        for fix in fixes {
+            trail.append([fix])
+            projected += trail.update(camera: camera, viewport: viewport)
+            _ = trail.path
+        }
+        let elapsed = CFAbsoluteTimeGetCurrent() - began
+        print("[trail] 20k incremental fixes, including thinning and path updates: \(elapsed * 1000) ms")
+        XCTAssertEqual(projected, 20_000, "Never reproject unchanged history on a fixed camera")
+        XCTAssertEqual(trail.update(camera: camera, viewport: viewport), 0)
+        let end = camera.screenPoint(for: fixes.last!.coordinate)
+        XCTAssertEqual(trail.path.currentPoint.x, end.x, accuracy: 0.01)
+        XCTAssertEqual(trail.path.currentPoint.y, end.y, accuracy: 0.01)
+
+        camera.headingDegrees = 90
+        XCTAssertEqual(trail.update(camera: camera, viewport: viewport), 20_000)
+        let rotated = camera.screenPoint(for: fixes.last!.coordinate)
+        XCTAssertEqual(trail.path.currentPoint.x, rotated.x, accuracy: 0.01)
+        XCTAssertEqual(trail.path.currentPoint.y, rotated.y, accuracy: 0.01)
+        trail.replace(with: Array(fixes.prefix(1)))
+        XCTAssertEqual(trail.update(camera: camera, viewport: viewport), 1)
+        XCTAssertTrue(trail.path.isEmpty, "Never draw a segment between outings")
+    }
+
+    func testIncrementalTrailMatchesOneShotAcrossViewportGapsAndThinnedTails() {
+        let camera = MapCamera(center: coord(151, -33), zoom: 14, headingDegrees: 51, viewportSize: viewport.size)
+        let route = [10.0, 20, 20.1, 20.3, 300, 416.5, 416.8, 5000, 5500, 160, 159.9, 110, 109.99]
+        var trail = TrackTrailProjection()
+        var coords: [CLLocationCoordinate2D] = []
+        for x in route {
+            let coordinate = camera.coordinate(for: CGPoint(x: x, y: 100))
+            coords.append(coordinate)
+            trail.append([TrackPoint(coordinate: coordinate, elevation: nil, time: Date())])
+            _ = trail.update(camera: camera, viewport: viewport)
+            var screen: [CGPoint] = []
+            TrackTrailGeometry.project(world: TrackTrailGeometry.worldPoints(coords), camera: camera, into: &screen)
+            let expected = TrackTrailGeometry.path(for: TrackTrailGeometry.thin(screen, viewport: viewport))
+            XCTAssertEqual(trail.path, expected)
+        }
+    }
+
+    func testNewFixDoesNotMutateThePathAlreadyHandedToTheMap() {
+        let camera = MapCamera(center: coord(0, 0), zoom: 15, headingDegrees: 0, viewportSize: viewport.size)
+        var trail = TrackTrailProjection()
+        trail.append([0.0, 0.001].map { TrackPoint(coordinate: coord($0, 0), elevation: nil, time: Date()) })
+        trail.update(camera: camera, viewport: viewport)
+        let displayed = trail.path
+        let oldEnd = displayed.currentPoint
+        trail.append([TrackPoint(coordinate: coord(0.002, 0), elevation: nil, time: Date())])
+        trail.update(camera: camera, viewport: viewport)
+        XCTAssertEqual(displayed.currentPoint, oldEnd)
+        XCTAssertNotEqual(displayed.currentPoint, trail.path.currentPoint)
+    }
 }

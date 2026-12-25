@@ -63,6 +63,7 @@ struct OfflineSearchOutput {
 enum OnlinePlaceLookupDecision: Equatable {
     case skipShortOrBlank
     case skipCoordinate
+    case awaitingSubmission
     case disabled
     case requestProvider
 }
@@ -93,11 +94,13 @@ enum OnlinePlaceLookup {
 
     static func decision(rawQuery: String,
                          offlineOutput: OfflineSearchOutput,
-                         onlineLookups: Bool) -> OnlinePlaceLookupDecision {
+                         onlineLookups: Bool,
+                         submittedQuery: String? = nil) -> OnlinePlaceLookupDecision {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else { return .skipShortOrBlank }
         guard !offlineOutput.recognizedCoordinateInput else { return .skipCoordinate }
         guard onlineLookups else { return .disabled }
+        guard submittedQuery == rawQuery else { return .awaitingSubmission }
         return .requestProvider
     }
 
@@ -105,12 +108,14 @@ enum OnlinePlaceLookup {
         rawQuery: String,
         offlineOutput: OfflineSearchOutput,
         onlineLookups: Bool,
+        submittedQuery: String? = nil,
         provider: () async throws -> [SearchResult]
     ) async throws -> OnlinePlaceLookupOutcome {
         switch decision(rawQuery: rawQuery,
                         offlineOutput: offlineOutput,
-                        onlineLookups: onlineLookups) {
-        case .skipShortOrBlank, .skipCoordinate:
+                        onlineLookups: onlineLookups,
+                        submittedQuery: submittedQuery) {
+        case .skipShortOrBlank, .skipCoordinate, .awaitingSubmission:
             return OnlinePlaceLookupOutcome(results: [], statusMessage: nil)
         case .disabled:
             return OnlinePlaceLookupOutcome(results: [], statusMessage: disabledStatusMessage)
@@ -225,6 +230,22 @@ enum OfflineSearchEngine {
                 )
                 return OfflineSearchOutput(
                     results: [result], statusMessage: nil, recognizedCoordinateInput: true)
+            case .twoReadings(let band, let hemisphere):
+                // standard notation first, see CoordinateInputParser.mapReadouts for why its two
+                let results = [("coordinate:utm-band", Messages.searchUtmBandNorth(), band),
+                               ("coordinate:utm-south", Messages.searchUtmHemisphereSouth(), hemisphere)]
+                    .map { id, title, coordinate in
+                        SearchResult(
+                            id: id,
+                            title: title,
+                            subtitle: String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude),
+                            coordinate: coordinate,
+                            kind: .latitudeLongitude,
+                            target: .coordinate
+                        )
+                    }
+                return OfflineSearchOutput(
+                    results: results, statusMessage: nil, recognizedCoordinateInput: true)
             case .outOfRange:
                 return OfflineSearchOutput(
                     results: [], statusMessage: coordinateRangeMessageMessage,
@@ -301,11 +322,16 @@ enum OfflineSearchEngine {
 
     private enum DecimalCoordinate {
         case valid(CLLocationCoordinate2D)
+        /// A UTM readout whose S is either the latitude band (north) or the southern hemisphere.
+        case twoReadings(band: CLLocationCoordinate2D, hemisphere: CLLocationCoordinate2D)
         case outOfRange
         case notCoordinate
     }
 
     private static func decimalCoordinate(_ raw: String) -> DecimalCoordinate {
+        let readouts = CoordinateInputParser.mapReadouts(raw)
+        if readouts.count == 2 { return .twoReadings(band: readouts[0], hemisphere: readouts[1]) }
+        if let coordinate = readouts.first { return .valid(coordinate) }
         let pattern = #"^\s*([-+]?\d+(?:\.\d+)?)\s*(?:,|\s)\s*([-+]?\d+(?:\.\d+)?)\s*$"#
         guard let expression = try? NSRegularExpression(pattern: pattern),
               let match = expression.firstMatch(
@@ -357,6 +383,11 @@ enum OfflineSearchEngine {
     private static func looksCoordinateShaped(_ raw: String) -> Bool {
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !query.isEmpty else { return false }
+        // Keep incomplete or malformed readouts local even when parsing failed.
+        if query.contains("°") && query.contains(where: \.isNumber) { return true }
+        if query.range(of: #"^(?:UTM|MGRS)\b.*\d"#, options: .regularExpression) != nil { return true }
+        if query.range(of: #"^\d{1,2}\s*(?:[A-Z]{1,2}|NORTH|SOUTH)\s*(?:[+\-]?\d|$)"#,
+                       options: .regularExpression) != nil { return true }
 
         // Once a query starts with a complete MGRS/UPS grid-zone + square
         // family, keep even malformed trailing tokens offline. For example,
@@ -419,6 +450,7 @@ struct SearchSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
+    @State private var submission: PlaceSubmission?
     @State private var places: [SearchResult] = []
     @State private var isSearching = false
     @State private var placeStatus: LocalizedMessage?
@@ -448,15 +480,18 @@ struct SearchSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
                     .padding(.bottom, 6)
-                resultsList
+                resultsList(offlineOutput)
             }
             .navigationTitle(L10n.text("Search"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button(L10n.text("Done")) { dismiss() } }
             }
-            .task(id: SearchTaskKey(query: query, onlinePlaces: opsec.onlineLookups)) {
-                await updatePlaces(for: query)
+            .onChange(of: query) { _ in clearPlaces() }
+            .onChange(of: opsec.onlineLookups) { _ in clearPlaces() }
+            .task(id: submission) {
+                guard let submission, query == submission.query else { return }
+                await updatePlaces(for: submission)
             }
         }
     }
@@ -470,8 +505,6 @@ struct SearchSheet: View {
             if !query.isEmpty {
                 Button {
                     query = ""
-                    places = []
-                    placeStatus = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -484,8 +517,19 @@ struct SearchSheet: View {
     }
 
     @ViewBuilder
-    private var resultsList: some View {
+    private func resultsList(_ offlineOutput: OfflineSearchOutput) -> some View {
+        let decision = OnlinePlaceLookup.decision(
+            rawQuery: query, offlineOutput: offlineOutput, onlineLookups: opsec.onlineLookups
+        )
         List {
+            if decision == .awaitingSubmission {
+                Button {
+                    submission = PlaceSubmission(query: query)
+                } label: {
+                    Label(Messages.searchOnlinePlaces(), systemImage: "globe")
+                }
+                .disabled(isSearching)
+            }
             if !offlineOutput.results.isEmpty {
                 Section(L10n.text("Mission & Coordinates")) {
                     ForEach(offlineOutput.results) { row($0) }
@@ -498,7 +542,8 @@ struct SearchSheet: View {
             } else if !places.isEmpty {
                 Section(L10n.text("Places")) { ForEach(places) { row($0) } }
             }
-            if let message = offlineOutput.statusMessage ?? placeStatus?.text,
+            if let message = offlineOutput.statusMessage ??
+                (decision == .disabled ? OnlinePlaceLookup.disabledStatus : placeStatus?.text),
                !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Section { Text(message).foregroundStyle(.secondary) }
             }
@@ -533,52 +578,35 @@ struct SearchSheet: View {
         }
     }
 
-    private func updatePlaces(for raw: String) async {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        await MainActor.run {
-            places = []
-            placeStatus = nil
-            isSearching = false
-        }
-        let offline = OfflineSearchEngine.search(
-            trimmed,
-            anchor: mapVM.cameraCentre,
-            records: OfflineSearchEngine.records(
-                waypoints: waypointStore.waypoints,
-                drawings: drawingStore.shapes,
-                layers: drawingStore.layers
-            )
-        )
-        let decision = OnlinePlaceLookup.decision(
-            rawQuery: trimmed,
-            offlineOutput: offline,
-            onlineLookups: opsec.onlineLookups
-        )
-        if decision == .requestProvider {
-            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
-            guard !Task.isCancelled else { return }
-            await MainActor.run { isSearching = true }
-        }
+    private func clearPlaces() {
+        submission = nil
+        places = []
+        placeStatus = nil
+        isSearching = false
+    }
+
+    @MainActor
+    private func updatePlaces(for request: PlaceSubmission) async {
+        guard !Task.isCancelled, query == request.query, submission == request else { return }
+        isSearching = true
+        places = []
+        placeStatus = nil
+        defer { if submission == request { isSearching = false } }
         let centre = mapVM.cameraCentre
         do {
             let outcome = try await OnlinePlaceLookup.perform(
-                rawQuery: trimmed,
-                offlineOutput: offline,
+                rawQuery: query,
+                offlineOutput: offlineOutput,
                 onlineLookups: opsec.onlineLookups,
-                provider: { try await searchPlaces(query: trimmed, centre: centre) }
+                submittedQuery: request.query,
+                provider: { try await searchPlaces(query: request.query.trimmingCharacters(in: .whitespacesAndNewlines), centre: centre) }
             )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                places = outcome.results
-                placeStatus = outcome.pendingStatusMessage
-                isSearching = false
-            }
-        } catch is CancellationError {
-            await MainActor.run { isSearching = false }
+            guard !Task.isCancelled, submission == request, query == request.query,
+                  opsec.onlineLookups else { return }
+            places = outcome.results
+            placeStatus = outcome.pendingStatusMessage
         } catch {
-            // Provider failures are mapped to an actionable status by the
-            // coordinator; cancellation is the only expected thrown error.
-            await MainActor.run { isSearching = false }
+            // The coordinator maps provider errors to status messages. Cancellation needs no UI.
         }
     }
 
@@ -608,7 +636,7 @@ struct SearchSheet: View {
     }
 
     private func select(_ result: SearchResult) {
-        mapVM.cameraRequests.send(MKCoordinateRegion(
+        mapVM.browse(to: MKCoordinateRegion(
             center: result.coordinate,
             latitudinalMeters: 2_500,
             longitudinalMeters: 2_500
@@ -652,8 +680,8 @@ struct SearchSheet: View {
             .joined(separator: ", ")
     }
 
-    private struct SearchTaskKey: Hashable {
+    private struct PlaceSubmission: Equatable {
+        let id = UUID()
         let query: String
-        let onlinePlaces: Bool
     }
 }

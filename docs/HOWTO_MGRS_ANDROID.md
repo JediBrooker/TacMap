@@ -24,7 +24,7 @@ On an imported GeoPDF the drawn grid should sit on the sheet's printed grid. If 
 
 ## Enter a coordinate
 
-The search field accepts a place name, a full MGRS reference, or a 4, 6, 8 or 10-figure local grid such as `LH 349 522`, as well as latitude and longitude. For a local grid TacMap uses the 100 km square you are currently in and centres the map on that square. Coordinate search works offline. Place-name search needs online lookups turned on and a connection.
+The search field accepts a place name, a full MGRS reference, or a 4, 6, 8 or 10-figure local grid such as `LH 349 522`, as well as latitude and longitude. For a local grid TacMap uses the 100 km square you are currently in and centres the map on that square. Coordinate search works offline, including UTM and latitude/longitude copied from the map header. For a place name, turn on Online lookups and tap **Search online places** with a connection.
 
 When you edit a symbol or waypoint, its location field takes the same inputs, and **Set MGRS Location** moves it to a typed reference.
 

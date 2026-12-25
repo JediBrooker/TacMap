@@ -1,56 +1,65 @@
 import Foundation
 
-/// Truthful boundary for the combined GeoJSON action. Recorded routes are not
-/// accepted here; they remain a separate GPX workflow.
+/// Recorded routes remain a separate GPX workflow.
 enum MissionObjectExport {
     static var actionTitle: String { L10n.text("Export All Mission Objects") }
     static var shareTitle: String { actionTitle }
     static let fileNamePrefix = "TacMap-MissionObjects"
 
+    enum Format: String {
+        case geoJSON = "geojson"
+        case kml
+        case kmz
+
+        var shareTitle: String {
+            switch self {
+            case .geoJSON: MissionObjectExport.shareTitle
+            case .kml: Messages.exportKmlTitle()
+            case .kmz: Messages.exportKmzTitle()
+            }
+        }
+    }
+
     static func geoJSON(waypoints: [Waypoint],
                         drawings: [DrawingShape],
                         layers: [DrawingLayer]) throws -> String {
-        let base = try GeoJSONExporter.export(
-            waypoints: waypoints,
-            drawings: drawings,
-            layers: layers
-        )
-        guard let data = base.data(using: .utf8),
-              var collection = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { throw CocoaError(.fileReadCorruptFile) }
-        collection["tacticalmaps:layers"] = layers.map { layer in
-            [
-                "id": layer.id.uuidString.lowercased(),
-                "name": layer.name,
-                "color": layer.defaultColorHex.uppercased(),
-                "visible": layer.visible,
-                "created_at": ISO8601DateFormatter().string(from: layer.createdAt),
-            ] as [String: Any]
-        }
-        let encoded = try JSONSerialization.data(
-            withJSONObject: collection,
-            options: [.prettyPrinted, .sortedKeys]
-        )
-        guard let result = String(data: encoded, encoding: .utf8) else {
-            throw CocoaError(.fileWriteInapplicableStringEncoding)
-        }
-        return result
+        try GeoJSONExporter.export(waypoints: waypoints, drawings: drawings, layers: layers,
+                                   includeLayerCatalogue: true)
     }
 
+    /// Accept value snapshots only. The caller's task owns cancellation through
+    /// encoding, file protection, and the handoff back to the share sheet.
+    @concurrent
     static func exportToFile(waypoints: [Waypoint],
                              drawings: [DrawingShape],
-                             layers: [DrawingLayer]) throws -> URL {
-        let json = try geoJSON(waypoints: waypoints, drawings: drawings, layers: layers)
-        let stamp = ISO8601DateFormatter().string(from: .now)
-            .replacingOccurrences(of: ":", with: "-")
-        let url = try ExportFileSecurity.freshURL(
-            fileName: "\(fileNamePrefix)-\(stamp).geojson"
-        )
-        guard let bytes = json.data(using: .utf8) else {
-            throw CocoaError(.fileWriteInapplicableStringEncoding)
+                             layers: [DrawingLayer],
+                             format: Format = .geoJSON) async throws -> URL {
+        try Task.checkCancellation()
+        let bytes: Data
+        switch format {
+        case .geoJSON:
+            bytes = try GeoJSONExporter.encode(waypoints: waypoints, drawings: drawings, layers: layers,
+                                               includeLayerCatalogue: true)
+        case .kml:
+            bytes = Data(KMLExporter.kml(waypoints: waypoints, drawings: drawings, layers: layers).utf8)
+        case .kmz:
+            bytes = try await KMZExporter.kmz(waypoints: waypoints, drawings: drawings, layers: layers)
         }
-        try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-        try ExportFileSecurity.protect(url)
-        return url
+        return try writeFile(bytes, format: format, prefix: fileNamePrefix)
+    }
+
+    static func writeFile(_ bytes: Data, format: Format, prefix: String) throws -> URL {
+        try Task.checkCancellation()
+        let stamp = Date.now.formatted(.iso8601).replacingOccurrences(of: ":", with: "-")
+        let url = try ExportFileSecurity.freshURL(fileName: "\(prefix)-\(stamp).\(format.rawValue)")
+        do {
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            try ExportFileSecurity.protect(url)
+            try Task.checkCancellation()
+            return url
+        } catch {
+            ExportFileSecurity.remove(url)
+            throw error
+        }
     }
 }

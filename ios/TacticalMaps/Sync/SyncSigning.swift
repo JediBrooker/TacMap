@@ -1,12 +1,10 @@
 import Foundation
 import CryptoKit
 
-/// Per-device signing identity for unit sync. Each device holds an Ed25519
-/// keypair (seed sealed at rest by SyncManager); presence updates carry the
-/// device's public key + a signature so a room member CANNOT impersonate
-/// another established peer's callsign/position, and a coerced relay's replay of
-/// an older signed update is caught by the monotonic counter that rides inside
-/// the signed content.
+/// Unit Sync signs with this device's key for the active membership. New
+/// v3 memberships have independent keys. v2 and established v3 rooms retain
+/// the original device key. Peers pin the public key and check signed
+/// counters to reject impersonation and stale updates.
 ///
 /// Standard Ed25519 via CryptoKit `Curve25519.Signing` - byte-for-byte
 /// interoperable with Android's Bouncycastle `SyncSigning` (both RFC 8032).
@@ -15,7 +13,7 @@ import CryptoKit
 /// clientId). It does not stop a room-key holder from inventing a brand-new fake
 /// clientId - room membership is still the trust boundary (THREAT_MODEL §7).
 enum SyncSigning {
-    /// 32-byte Ed25519 seed for a fresh device identity.
+    /// 32-byte Ed25519 seed for a fresh signing identity.
     static func generateSeed() -> Data {
         Curve25519.Signing.PrivateKey().rawRepresentation
     }

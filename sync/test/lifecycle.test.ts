@@ -934,7 +934,7 @@ describe("3.0.1 relay-ref-1: the hello epoch floor outlives idle expiry", () => 
     expect((await ackedOrNacked(back, put(21, { sd: SD_2, rid: rid("after") }))).t).toBe("op-ack")
     expect(await floors(stub)).toEqual({})
     expect(await runInDurableObject(stub, async (_instance, state) => state.storage.get(`actor:${A.actor_id}`)))
-      .toMatchObject({ helloEpoch: "0000000000000002", hello: hello2() })
+      .toEqual({ pubkey: A.pubkey_base64url, helloEpoch: "0000000000000002", lastSeen: expect.any(Number) })
     await expectExactAccounting(stub)
     // a second socket presenting that live session gets the 4014 it always got
     // (relay.test.ts, same and older epochs), the bound one is left alone
@@ -1802,7 +1802,9 @@ describe("SP1 item 6: admission and liveness", () => {
       ;(instance as any).failNextActorRegisterForTests = true
     })
     const peerFrames: any[] = []
-    peer.addEventListener("message", event => peerFrames.push(JSON.parse(event.data as string)))
+    peer.addEventListener("message", event => {
+      peerFrames.push(JSON.parse(event.data as string))
+    })
     const fenced = collectUntil(replacement, frame => frame.t === "test-fence-ready")
     const replacementClosed = waitForClose(replacement)
     replacement.send(JSON.stringify(hello2()))
@@ -1831,7 +1833,9 @@ describe("SP1 item 6: admission and liveness", () => {
     await tagNewest(stub, "replacement")
     await runInDurableObject(stub, instance => { (instance as any).helloHandshakeDelayMsForTests = 250 })
     const peerFrames: any[] = []
-    peer.addEventListener("message", event => peerFrames.push(JSON.parse(event.data as string)))
+    peer.addEventListener("message", event => {
+      peerFrames.push(JSON.parse(event.data as string))
+    })
     const oldClosed = waitForClose(old, 800)
     const fenced = collectUntil(replacement, frame => frame.t === "test-fence-ready")
     const ack = collectUntil(replacement, frame => frame.t === "hello-ack", 800)

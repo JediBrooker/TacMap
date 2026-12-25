@@ -1,5 +1,8 @@
 package com.tacmap.map.render
 
+import com.tacmap.models.TrackPoint
+import com.tacmap.models.TrackPointBuffer
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +16,89 @@ class TrackTrailGeometryTest {
 
     private val w = 400.0
     private val h = 800.0
+
+    private fun fix(index: Int) = TrackPoint(0.0, index * 0.00003, null, index * 1000L)
+
+    @Test fun twentyThousandSnapshotsFitALinearAllocationBudgetAndNeverGrowAfterPublication() {
+        // The Android compile classpath omits the JVM's optional allocation counter.
+        // Sample it on the host when supported. Snapshot correctness always runs.
+        val allocated = runCatching {
+            val bean = Class.forName("java.lang.management.ManagementFactory")
+                .getMethod("getThreadMXBean").invoke(null)
+            val measure = Class.forName("com.sun.management.ThreadMXBean")
+                .getMethod("getCurrentThreadAllocatedBytes")
+            val sample = { measure.invoke(bean) as Long }
+            sample.takeIf { it() >= 0 }
+        }.getOrNull()
+        val points = TrackPointBuffer()
+        val samples = mutableListOf<List<TrackPoint>>()
+        val published = MutableStateFlow<List<TrackPoint>>(emptyList())
+        val initial = allocated?.invoke()
+        repeat(20_000) { i ->
+            val snapshot = points.append(fix(i))
+            published.value = snapshot
+            assertEquals(i + 1, published.value.size)
+            if ((i + 1) % 500 == 0) {
+                samples += snapshot
+                if (initial != null) {
+                    val bytes = allocated.invoke() - initial
+                    assertTrue("Allocated ${bytes} bytes through fix ${i + 1}", bytes < 16L * 1024 * 1024)
+                }
+            }
+        }
+        samples.forEachIndexed { i, snapshot ->
+            assertEquals((i + 1) * 500, snapshot.size)
+            assertEquals(fix(0), snapshot.first())
+            assertEquals(fix(snapshot.lastIndex), snapshot.last())
+            assertEquals(snapshot.toList().hashCode(), snapshot.hashCode())
+            assertEquals(snapshot.toList(), snapshot)
+            assertTrue(runCatching { snapshot[snapshot.size] }.exceptionOrNull() is IndexOutOfBoundsException)
+        }
+    }
+
+    @Test fun twentyThousandLiveFixesEachProjectOnceAcrossAppendsAndCameraChanges() {
+        val points = TrackPointBuffer()
+        var conversions = 0
+        val cache = TrackTrailCache { point ->
+            conversions++
+            WebMercator.worldPoint(point.latitude, point.longitude, 0.0)
+        }
+        val camera = MapCamera(0.0, 0.3, 9.0, 0.0, w, h)
+        repeat(20_000) { i ->
+            val snapshot = points.append(fix(i))
+            val runs = cache.runs(snapshot, camera)
+            assertEquals("Only the new fix should enter Mercator", i + 1, conversions)
+            if (i > 0 && i % 50 == 0) {
+                val expected = camera.screenPoint(0.0, fix(i).longitude)
+                val tail = runs.last()
+                assertEquals(expected.x, tail[tail.size - 2], 1e-6)
+                assertEquals(expected.y, tail.last(), 1e-6)
+            }
+            if (i == 19_999) {
+                val rotated = camera.copy(headingDegrees = 37.5)
+                val tail = cache.runs(snapshot, rotated).last()
+                val expected = rotated.screenPoint(0.0, fix(i).longitude)
+                assertEquals(expected.x, tail[tail.size - 2], 1e-6)
+                assertEquals(expected.y, tail.last(), 1e-6)
+                assertEquals(20_000, conversions)
+            }
+        }
+    }
+
+    @Test fun newOrShorterTracksDiscardTheOldProjectionEvenIfTheFirstPointMatches() {
+        val camera = MapCamera(0.0, 0.0, 9.0, 0.0, w, h)
+        val cache = TrackTrailCache()
+        val first = TrackPointBuffer()
+        first.append(fix(0))
+        val short = first.append(fix(100))
+        cache.runs(first.append(fix(200)), camera)
+        val tail = cache.runs(short, camera).single()
+        assertEquals(camera.screenPoint(0.0, fix(100).longitude).x, tail[tail.size - 2], 1e-6)
+        val next = TrackPointBuffer()
+        next.append(fix(0))
+        val other = cache.runs(next.append(fix(300)), camera).single()
+        assertEquals(camera.screenPoint(0.0, fix(300).longitude).x, other[other.size - 2], 1e-6)
+    }
 
     /** Fake projection: lon is x, lat is y, one degree per dp. */
     private val flat: (Double, Double) -> Vec2 = { lat, lon -> Vec2(lon, lat) }

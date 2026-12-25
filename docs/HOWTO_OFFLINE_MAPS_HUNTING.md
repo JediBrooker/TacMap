@@ -42,7 +42,7 @@ Your position reads out live in MGRS, UTM or latitude and longitude, set under *
 
 ## Record your route
 
-Start track recording from the map menu and allow precise location. TacMap shows the recording status, and on Android an ongoing notification. Stop recording before you export. Tracks export as **GPX Track** from **Import / Export** and open in Garmin, Gaia GPS, QGIS and Google Earth. Waypoints and drawings export separately as GeoJSON, KML or KMZ with symbols.
+Start track recording from the map menu and allow precise location. TacMap shows the recording status, and on Android an ongoing notification. Tracks export as **GPX Track** from **Import / Export**, or from **Saved Tracks** for an earlier outing. An export made while recording holds the points recorded so far. The files open in Garmin, Gaia GPS, QGIS and Google Earth. Waypoints and drawings export separately as GeoJSON, KML or KMZ with symbols.
 
 ## Share with your party
 
