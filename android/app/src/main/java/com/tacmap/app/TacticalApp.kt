@@ -2,11 +2,21 @@ package com.tacmap.app
 
 import android.app.Application
 import com.tacmap.localization.L10n
+import com.tacmap.map.cleanupExportArtifacts
 import com.tacmap.models.TrackRecorder
 import com.tacmap.settings.OpsecSettings
 import com.tacmap.sync.UnitSyncRuntime
 import com.tacmap.util.DataKey
-import com.tacmap.map.cleanupExportArtifacts
+import java.util.concurrent.CopyOnWriteArraySet
+
+/** Two windows can be resumed at once. Pausing one must leave the other registered. */
+internal class ResumedMaps {
+    private val windows = CopyOnWriteArraySet<() -> Boolean>()
+
+    fun onResume(mapShowing: () -> Boolean) { windows.add(mapShowing) }
+    fun onPause(mapShowing: () -> Boolean) { windows.remove(mapShowing) }
+    fun anyShowing() = windows.any { it() }
+}
 
 /** App entry point. Installs crash capture as early as possible so
  *  field crashes don't go silent. */
@@ -25,13 +35,8 @@ class TacticalApp : Application() {
     lateinit var trackRecorder: TrackRecorder
         private set
 
-    /**
-     * Is the map whats on screen right now, so whatever the app has to say can be read off
-     * it. Not just "resumed": behind the App Lock PIN pad or the unlock screen the map isnt
-     * there. A recording that ends on its own while this says no gets a notification
-     * instead. The screen hands this over while its resumed and takes it back on pause.
-     */
-    @Volatile var mapOnScreen: () -> Boolean = { false }
+    internal val resumedMaps = ResumedMaps()
+    fun mapOnScreen() = resumedMaps.anyShowing()
 
     /** Owns the one v3 Unit Sync client across a screen-off key lock. */
     lateinit var unitSyncRuntime: UnitSyncRuntime

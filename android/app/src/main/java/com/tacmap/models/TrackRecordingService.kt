@@ -289,8 +289,6 @@ class TrackRecordingService : Service() {
          */
         fun onInterrupted(context: Context, kind: TrackRecordingInterruption) {
             Handler(Looper.getMainLooper()).post {
-                val app = context.applicationContext as? TacticalApp ?: return@post
-                if (app.mapOnScreen()) return@post
                 postAlert(context) {
                     when (kind) {
                         TrackRecordingInterruption.StartFailed ->
@@ -315,10 +313,12 @@ class TrackRecordingService : Service() {
          * and nothing about where: a failure's own text can carry a file path.
          */
         private fun postAlert(context: Context, content: () -> Pair<String, String>) {
-            // Nothing in here gets to throw, its called on the way off screen or from a
-            // failure. Notifications off or the permission never given (13+) means nothing
-            // shows, and thats fine, the message in the app is still there when they come back
+            // This also runs on the way off screen. If Android blocks notifications,
+            // the message in the app is still there when the user returns.
             runCatching {
+                // The key lock calls this directly. Another window may still show the map.
+                val app = context.applicationContext as? TacticalApp ?: return@runCatching
+                if (app.mapOnScreen()) return@runCatching
                 val (title, text) = content()
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.createNotificationChannel(alertChannel())

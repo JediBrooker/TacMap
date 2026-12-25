@@ -181,19 +181,27 @@ class RecordingServiceStartFailureTest {
         assertEquals("recording alert showing", showing, alert() != null)
     }
 
-    @Test fun startTheLockInterruptsLeavesANotificationUntilTheAppIsBack() {
+    private fun interruptStartWithHome(whileWriterBlocked: () -> Unit) {
         instrumentation.grantRecordingPermissions(notifications = true)
         // the writer is busy, so the log cant be ready by the time the app has gone
         val busy = CountDownLatch(1)
         // long enough for a slow emulator to get as far as Home, the finally lets it go
         worker.execute { busy.await(120, TimeUnit.SECONDS) }
-        val recorder: TrackRecorder
         try {
-            recorder = recorderInRunningApp()
+            val recorder = recorderInRunningApp()
             tapStart(recorder)
             // Home is enough, the key locks whenever the app leaves the screen
             UiDevice.getInstance(instrumentation).pressHome()
             awaitPhase(recorder, TrackRecordingPhase.Interrupted)
+            assertEquals(Messages.recordingStartCutShortMessage(), recorder.uiState.value.pendingMessage)
+            whileWriterBlocked()
+        } finally {
+            busy.countDown()
+        }
+    }
+
+    @Test fun startTheLockInterruptsLeavesANotificationUntilTheAppIsBack() {
+        interruptStartWithHome {
             awaitAlert(showing = true)
             assertEquals(
                 Messages.recordingStartInterruptedTitle(),
@@ -201,8 +209,6 @@ class RecordingServiceStartFailureTest {
             )
             // the lock's own wording, the general "could not start" one has the same title
             assertEquals(Messages.recordingStartInterruptedText(), alertText())
-        } finally {
-            busy.countDown()
         }
         assertAppSurvivedAndServiceIsGone()
         assertEquals(
@@ -213,6 +219,23 @@ class RecordingServiceStartFailureTest {
         // back on screen with the interrupted start still to show, the app says it itself
         reopenApp()
         awaitAlert(showing = false)
+    }
+
+    @Test fun aStartCutShortInOneWindowDoesNotAlertOverAnotherVisibleMap() {
+        // Keep a second map registered while the real activity goes through onPause.
+        val otherMap = { true }
+        app.resumedMaps.onResume(otherMap)
+        try {
+            interruptStartWithHome {
+                assertAppSurvivedAndServiceIsGone()
+                assertTrue("the other window lost its map", app.mapOnScreen())
+                assertTrue("the other map can show the interruption", alert() == null)
+            }
+        } finally {
+            app.resumedMaps.onPause(otherMap)
+            reopenApp()
+        }
+        awaitMapOnScreen()
     }
 
     @Test fun recordingThatStopsOffScreenLeavesANotificationUntilTheAppIsBack() {

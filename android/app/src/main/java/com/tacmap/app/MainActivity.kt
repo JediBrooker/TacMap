@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     private val missionKeyReady = mutableStateOf(false)
     // our own flag, lifecycle.currentState still says STARTED inside onResume
     private var resumed = false
+    // Keep the same callback for this window from resume to pause. Both gates can change in between.
+    private val mapShowing = { resumed && !locked.value && missionKeyReady.value }
     private val missionKeyError = mutableStateOf<LocalizedMessage?>(null)
     private lateinit var credentialLauncher: ActivityResultLauncher<Intent>
     private lateinit var authBoundChangeLauncher: ActivityResultLauncher<Intent>
@@ -410,7 +412,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     override fun onPause() {
         super.onPause()
         resumed = false
-        (application as TacticalApp).mapOnScreen = { false }
+        (application as TacticalApp).resumedMaps.onPause(mapShowing)
         if (shareSheetLock.onPause()) lockForBackground()
     }
 
@@ -474,7 +476,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     override fun onResume() {
         super.onResume()
         resumed = true
-        (application as TacticalApp).mapOnScreen = ::mapShowing
+        (application as TacticalApp).resumedMaps.onResume(mapShowing)
         shareSheetLock.onResume()
         // one more day the app got opened, for the review prompt's "3 distinct days" rule
         (application as TacticalApp).reviewPrompt.noteLaunch()
@@ -500,9 +502,6 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         // last, the device-bound key was only reopened a few lines up
         takeDownRecordingAlertIfMapShowing()
     }
-
-    /** Resumed, past App Lock and with the mission key open: the map is what the user sees. */
-    private fun mapShowing() = resumed && !locked.value && missionKeyReady.value
 
     /**
      * A recording that ended on its own while nobody was looking left a notification behind.
