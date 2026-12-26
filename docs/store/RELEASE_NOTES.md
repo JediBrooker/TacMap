@@ -9,7 +9,7 @@ version ships. Counts are Unicode characters (App Store limit 4,000, Google Play
 both take the `en-US` text. Releases before 3.0.1 are in
 [`../STORE_LISTING.md`](../STORE_LISTING.md).
 
-## 3.3.0 (build 88)
+## 3.3.0 (build 89)
 
 Text on `fix/grid-legibility` (`docs/store/localizations/*.json`). Grid legibility, the 100 m grid with its own switch, markers for off-screen 1 km lines, elevation in metres or feet and a shorter header. Both platforms, same changes on each. The descriptions are unchanged from 3.2.0. The German has not had a native read.
 

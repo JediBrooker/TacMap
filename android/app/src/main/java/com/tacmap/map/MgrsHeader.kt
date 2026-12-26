@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.CoordinateDisplayType
 import com.tacmap.settings.ElevationUnit
@@ -175,7 +176,9 @@ fun MgrsHeader(
         )
         if (!notGeoreferenced) Row(
             // big type fills the empty strip, so there's less of it to share
-            modifier = Modifier.overlapAbove(if (LocalDensity.current.fontScale > 1.3f) 6.dp else 14.dp).fillMaxWidth(),
+            // on top, else the status line under it eats 8 dp of the pills for TalkBack
+            modifier = Modifier.zIndex(1f)
+                .overlapAbove(if (LocalDensity.current.fontScale > 1.3f) 6.dp else 14.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
