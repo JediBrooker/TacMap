@@ -284,6 +284,13 @@ version ships. The full store notes for the release being prepared live in
 `docs/store/localizations/*.json`, and shipped ones, English and German, in
 [`docs/store/RELEASE_NOTES.md`](docs/store/RELEASE_NOTES.md).
 
+### 3.3.0 (build 88), December 2026
+- The MGRS grid has bolder lines and larger numbers, with eastings and northings on both sides and at the top and bottom of the map.
+- A 100 m grid appears when you zoom in, on by default, with its own switch in Layers. The 1 km grid does not depend on it.
+- When the nearest 1 km lines are off the screen, small markers on the crosshair lines give their number, direction and distance.
+- Tapping the elevation in the header switches between metres and feet, and the choice is kept.
+- The header is shorter, and the distance from you to the crosshair sits on its bottom line.
+
 ### 3.2.0 (build 87), December 2026
 - Saved Tracks keeps every recording with its date, duration, distance and point count, exports each as GPX, and lists a recording that was cut short as Recovered. The route is drawn on the map as a live trail.
 - Offline readiness in the map menu checks the crosshair against the offline map's bounds, the last GPS fix, free storage, recording status and online settings. A blank map offers Add offline map.

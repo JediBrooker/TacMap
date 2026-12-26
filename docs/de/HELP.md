@@ -2,6 +2,16 @@
 
 [English](/support) · [Datenschutz](/de/privacy) · [TacMap](/de)
 
+## Neu in 3.3.0
+
+**Besser lesbares Gitter.** Das MGRS-Gitter hat kräftigere Linien und größere Zahlen. Rechts- und Hochwerte stehen an beiden Seiten sowie am oberen und unteren Kartenrand.
+
+**100-m-Gitter.** Beim Hineinzoomen erscheinen 100-m-Linien zwischen den 1-km-Linien. Zum Ausschalten öffne **Ebenen und Beschriftungen** und schalte **100-m-Gitter** aus. Das 1-km-Gitter bleibt.
+
+**Nächste 1-km-Linien.** Liegen die nächsten 1-km-Linien außerhalb des Bildschirms, zeigen kleine Markierungen an den Linien des Fadenkreuzes ihre Zahlen, die Richtung und die Entfernung.
+
+**Höhe in Fuß.** Tippe oben auf der Karte auf die Höhe, um zwischen Metern und Fuß zu wechseln. TacMap merkt sich deine Auswahl.
+
 ## Neu in 3.2.0
 
 **Gespeicherte Tracks.** Jede Aufzeichnung bleibt erhalten. Öffne das Kartenmenü und **Gespeicherte Tracks**: Dort steht jeder Track mit Datum, Dauer, Entfernung und Punktzahl, und du kannst ihn als GPX exportieren oder löschen. Eine abgebrochene Aufzeichnung erscheint als **Wiederhergestellt**. Deine Route wird während der Aufzeichnung auf der Karte gezeichnet.

@@ -9,6 +9,56 @@ version ships. Counts are Unicode characters (App Store limit 4,000, Google Play
 both take the `en-US` text. Releases before 3.0.1 are in
 [`../STORE_LISTING.md`](../STORE_LISTING.md).
 
+## 3.3.0 (build 88)
+
+Text on `fix/grid-legibility` (`docs/store/localizations/*.json`). Grid legibility, the 100 m grid with its own switch, markers for off-screen 1 km lines, elevation in metres or feet and a shorter header. Both platforms, same changes on each. The descriptions are unchanged from 3.2.0. The German has not had a native read.
+
+### 3.3.0: App Store, English (651 / 4,000)
+
+```
+TacMap 3.3.0
+
+• The MGRS grid is easier to read: bolder lines and larger numbers, with eastings and northings on both sides and at the top and bottom of the map.
+• New 100 m grid when you zoom in. It is on by default. To turn it off, open Layers and switch off 100 m Grid; the 1 km grid stays.
+• When the nearest 1 km lines are off the screen, small markers at the crosshair lines show their numbers, the direction and how far away they are.
+• Tap the elevation in the header to switch between metres and feet. TacMap remembers your choice.
+• The header takes up less of the map, and the distance from you to the crosshair now sits on its bottom line.
+```
+
+### 3.3.0: Google Play, English (370 / 500)
+
+```
+TacMap 3.3.0
+• Easier to read MGRS grid: bolder lines, larger numbers, and eastings and northings on every edge of the map.
+• New 100 m grid when you zoom in. Turn it off in Layers; the 1 km grid stays.
+• Small markers show the nearest 1 km lines when they are off the screen.
+• Tap the elevation to switch between metres and feet.
+• The header takes up less of the map.
+```
+
+### 3.3.0: App Store, German (726 / 4,000)
+
+```
+TacMap 3.3.0
+
+• Das MGRS-Gitter ist besser lesbar: kräftigere Linien und größere Zahlen, mit Rechts- und Hochwerten an beiden Seiten sowie am oberen und unteren Kartenrand.
+• Neues 100-m-Gitter beim Hineinzoomen. Es ist standardmäßig eingeschaltet. Zum Ausschalten öffne die Ebenen und schalte „100-m-Gitter“ aus; das 1-km-Gitter bleibt.
+• Liegen die nächsten 1-km-Linien außerhalb des Bildschirms, zeigen kleine Markierungen an den Linien des Fadenkreuzes ihre Zahlen, die Richtung und die Entfernung.
+• Tippe oben auf die Höhe, um zwischen Metern und Fuß zu wechseln. TacMap merkt sich deine Auswahl.
+• Die Kopfzeile verdeckt weniger von der Karte. Die Entfernung von dir zum Fadenkreuz steht jetzt in ihrer untersten Zeile.
+```
+
+### 3.3.0: Google Play, German (422 / 500)
+
+```
+TacMap 3.3.0
+• Besser lesbares MGRS-Gitter: kräftigere Linien, größere Zahlen, Rechts- und Hochwerte an allen Kartenrändern.
+• Neues 100-m-Gitter beim Hineinzoomen. Ausschalten unter Ebenen; das 1-km-Gitter bleibt.
+• Kleine Markierungen zeigen die nächsten 1-km-Linien, wenn sie außerhalb des Bildschirms liegen.
+• Tippe auf die Höhe, um zwischen Metern und Fuß zu wechseln.
+• Die Kopfzeile verdeckt weniger von der Karte.
+```
+
 ## 3.2.0 (build 87)
 
 Text on `release/3-2-0` (`docs/store/localizations/*.json`). Saved Tracks keeps every recording and recovers an interrupted one, the route is drawn live, Offline readiness is new, search keeps typing on the device, and a newly joined Unit Sync room gets its own signing key. Both platforms; the recording alert is Android only, so only the Play notes carry it. The German was written with the app's own terms and has not had a native read.

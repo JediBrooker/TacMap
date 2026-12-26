@@ -2,6 +2,16 @@
 
 [Deutsch](/de/support) · [Privacy](/privacy) · [TacMap](/)
 
+## What's new in 3.3.0
+
+**Easier to read grid.** The MGRS grid has bolder lines and larger numbers. Eastings and northings are shown on both sides and at the top and bottom of the map.
+
+**100 m grid.** Zoom in and 100 m lines appear between the 1 km lines. To turn them off, open **Layers and Labels** and switch off **100 m Grid**. The 1 km grid stays.
+
+**Nearest 1 km lines.** When the nearest 1 km lines are off the screen, small markers on the crosshair lines show their numbers, the direction and how far away they are.
+
+**Elevation in feet.** Tap the elevation in the map header to switch between metres and feet. TacMap remembers your choice.
+
 ## What's new in 3.2.0
 
 **Saved Tracks.** Every recording is kept. Open the map menu and **Saved Tracks** to see each one with its date, duration, distance and point count, export it as GPX or delete it. A recording that was cut short is listed as **Recovered**. Your route is drawn on the map as you record.
