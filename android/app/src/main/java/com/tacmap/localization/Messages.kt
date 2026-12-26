@@ -348,12 +348,22 @@ object Messages {
         L10n.message("id.drawings_stroke_width", "Stroke width")
     fun drawingsStrokeWidthValue(width: String): String =
         L10n.message("id.drawings_stroke_width_value", "%1\$s pt", width)
+    fun elevationShowFeet(): String =
+        L10n.message("id.elevation_show_feet", "Show elevation in feet")
+    fun elevationShowMetres(): String =
+        L10n.message("id.elevation_show_metres", "Show elevation in metres")
+    fun exportAllLayers(): String =
+        L10n.message("id.export_all_layers", "All layers")
     fun exportGeojsonFormat(): String =
         L10n.message("id.export_geojson_format", "Format: GeoJSON FeatureCollection (RFC 7946) with simplestyle-spec styling. Opens in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS, Google Earth (via the GeoJSON-to-KML converter).")
     fun exportGpxEmpty(): String =
         L10n.message("id.export_gpx_empty", "No track recorded yet. Start recording from the menu, move, then export.")
     fun exportGpxFormat(): String =
         L10n.message("id.export_gpx_format", "Format: GPX 1.1 - opens in Garmin, Strava, Gaia GPS, QGIS, Google Earth, and most GPS tools.")
+    fun exportHiddenCount(count: String): String =
+        L10n.message("id.export_hidden_count", "Hidden or unassigned objects (%1\$s)", count)
+    fun exportIncludeNotes(): String =
+        L10n.message("id.export_include_notes", "Include notes")
     fun exportKmlTitle(): String =
         L10n.message("id.export_kml_title", "Export KML")
     fun exportKmzRow(): String =
@@ -368,12 +378,98 @@ object Messages {
         L10n.message("id.export_share_geojson", "Share GeoJSON file")
     fun exportShareGpx(): String =
         L10n.message("id.export_share_gpx", "Share GPX file")
+    fun exportVisibleLayers(): String =
+        L10n.message("id.export_visible_layers", "Visible layers")
     fun featureExport(): String =
         L10n.message("id.feature_export", "Exporting your data")
     fun featureImportVector(): String =
         L10n.message("id.feature_import_vector", "Importing GeoJSON and KML files")
     fun featureTrackRecording(): String =
         L10n.message("id.feature_track_recording", "Track recording")
+    fun fieldActive(): String =
+        L10n.message("id.field_active", "Recording")
+    fun fieldAddMap(): String =
+        L10n.message("id.field_add_map", "Add offline map")
+    fun fieldArchiveWarning(): String =
+        L10n.message("id.field_archive_warning", "Some saved tracks could not be opened. Their files have been kept.")
+    fun fieldBackground(): String =
+        L10n.message("id.field_background", "Background location sharing")
+    fun fieldBasemaps(): String =
+        L10n.message("id.field_basemaps", "Online maps")
+    fun fieldBearing(angle: String): String =
+        L10n.message("id.field_bearing", "Grid-magnetic angle, %1\$s. Tap to change units.", angle)
+    fun fieldCheckTrack(): String =
+        L10n.message("id.field_check_track", "Check the saved recording")
+    fun fieldClosePrompt(): String =
+        L10n.message("id.field_close_prompt", "Dismiss map suggestion")
+    fun fieldDistance(): String =
+        L10n.message("id.field_distance", "Distance")
+    fun fieldDuration(): String =
+        L10n.message("id.field_duration", "Duration")
+    fun fieldFix(): String =
+        L10n.message("id.field_fix", "Last GPS fix")
+    fun fieldFixDetail(seconds: String, metres: String): String =
+        L10n.message("id.field_fix_detail", "%1\$s s ago · ±%2\$s m", seconds, metres)
+    fun fieldFixStale(seconds: String, metres: String): String =
+        L10n.message("id.field_fix_stale", "Last fix is stale · %1\$s s ago · ±%2\$s m", seconds, metres)
+    fun fieldFixStaleHours(hours: String, metres: String): String =
+        L10n.message("id.field_fix_stale_hours", "Last fix is stale · %1\$s h ago · ±%2\$s m", hours, metres)
+    fun fieldFixStaleMinutes(minutes: String, metres: String): String =
+        L10n.message("id.field_fix_stale_minutes", "Last fix is stale · %1\$s min ago · ±%2\$s m", minutes, metres)
+    fun fieldLookups(): String =
+        L10n.message("id.field_lookups", "Online lookups")
+    fun fieldMap(): String =
+        L10n.message("id.field_map", "Map coverage")
+    fun fieldMapInside(): String =
+        L10n.message("id.field_map_inside", "Crosshair inside map bounds")
+    fun fieldMapLoading(): String =
+        L10n.message("id.field_map_loading", "Opening map…")
+    fun fieldMapNone(): String =
+        L10n.message("id.field_map_none", "No offline map selected")
+    fun fieldMapNote(): String =
+        L10n.message("id.field_map_note", "Pan to your destination before checking. A map can have gaps inside its bounds.")
+    fun fieldMapOutside(): String =
+        L10n.message("id.field_map_outside", "Crosshair outside map bounds")
+    fun fieldMapSettings(): String =
+        L10n.message("id.field_map_settings", "Online map settings")
+    fun fieldMapUnknown(): String =
+        L10n.message("id.field_map_unknown", "Coverage unknown")
+    fun fieldNetwork(): String =
+        L10n.message("id.field_network", "Online services")
+    fun fieldNoFix(): String =
+        L10n.message("id.field_no_fix", "No usable location fix")
+    fun fieldNoPending(): String =
+        L10n.message("id.field_no_pending", "No recording needs attention")
+    fun fieldNoTracks(): String =
+        L10n.message("id.field_no_tracks", "No saved tracks yet.")
+    fun fieldOff(): String =
+        L10n.message("id.field_off", "Off")
+    fun fieldOn(): String =
+        L10n.message("id.field_on", "On")
+    fun fieldReadiness(): String =
+        L10n.message("id.field_readiness", "Offline readiness")
+    fun fieldRecovered(): String =
+        L10n.message("id.field_recovered", "Recovered")
+    fun fieldSaved(): String =
+        L10n.message("id.field_saved", "Saved")
+    fun fieldSaving(): String =
+        L10n.message("id.field_saving", "Saving track…")
+    fun fieldSpace(): String =
+        L10n.message("id.field_space", "Free storage")
+    fun fieldSyncActive(): String =
+        L10n.message("id.field_sync_active", "Connected")
+    fun fieldSyncIdle(): String =
+        L10n.message("id.field_sync_idle", "No room joined")
+    fun fieldSyncSharing(): String =
+        L10n.message("id.field_sync_sharing", "Unit Sync location sharing")
+    fun fieldSyncWaiting(): String =
+        L10n.message("id.field_sync_waiting", "Reconnecting or waiting")
+    fun fieldTracks(): String =
+        L10n.message("id.field_tracks", "Saved Tracks")
+    fun fieldUnknown(): String =
+        L10n.message("id.field_unknown", "Unavailable")
+    fun graphicsUnlockToEdit(): String =
+        L10n.message("id.graphics_unlock_to_edit", "Unlock graphics to make changes.")
     fun importCollisionSummary(summary: String, count: String): String =
         L10n.message("id.import_collision_summary", "%1\$s Conflicting object IDs reassigned: %2\$s.", summary, count)
     fun importCollisionSummaryMessage(summary: String, count: String): LocalizedMessage =
@@ -408,6 +504,8 @@ object Messages {
         L10n.message("id.layers_delete_pdf_map", "Delete PDF Map…")
     fun layersDeleteSavedImportedMap(): String =
         L10n.message("id.layers_delete_saved_imported_map", "Delete Saved Imported Map…")
+    fun layersHundredMetreGrid(): String =
+        L10n.message("id.layers_hundred_metre_grid", "100 m Grid")
     fun layersRemoveSavedMapEntry(): String =
         L10n.message("id.layers_remove_saved_map_entry", "Remove Saved Map Entry")
     fun layersSavedMapUnavailable(): String =
@@ -558,6 +656,8 @@ object Messages {
         L10n.message("id.map_state_unavailable", "File missing or changed – delete it and import again")
     fun mapUseEmbeddedConfirm(): String =
         L10n.message("id.map_use_embedded_confirm", "Remove your calibration and use the georeferencing stored in the PDF?")
+    fun mapWaitingForFix(): String =
+        L10n.message("id.map_waiting_for_fix", "Waiting for GPS…")
     fun menuAddMap(): String =
         L10n.message("id.menu_add_map", "Add a map")
     fun nightModeBrightness(): String =
@@ -570,10 +670,6 @@ object Messages {
         L10n.message("id.night_mode_turn_off", "Turn off night mode")
     fun nightModeTurnOn(): String =
         L10n.message("id.night_mode_turn_on", "Turn on night mode")
-    fun onlineBasemapsDisabled(): String =
-        L10n.message("id.online_basemaps_disabled", "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.")
-    fun onlineBasemapsDisabledMessage(): LocalizedMessage =
-        LocalizedMessage("id.online_basemaps_disabled", "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.", listOf())
     fun paywallFullVersionIncludes(): String =
         L10n.message("id.paywall_full_version_includes", "Symbology, drawings, measure, elevation and line of sight, weather, track recording, GPX/KML/GeoJSON import and export, TacMap Chat, Unit Sync and the Esri basemaps.")
     fun paywallLockedFeatureDetail(feature: String): String =
@@ -758,6 +854,10 @@ object Messages {
         L10n.message("id.recording_activation_failed", "Could not activate background track recording: %1\$s", detail)
     fun recordingActivationFailedMessage(detail: String): LocalizedMessage =
         LocalizedMessage("id.recording_activation_failed", "Could not activate background track recording: %1\$s", listOf(detail))
+    fun recordingAlertsChannel(): String =
+        L10n.message("id.recording_alerts_channel", "Track recording alerts")
+    fun recordingAlertsChannelDescription(): String =
+        L10n.message("id.recording_alerts_channel_description", "Shown when a track recording could not start or stopped on its own.")
     fun recordingDiscardActive(value: String): String =
         L10n.message("id.recording_discard_active", "Recording will stop and the encrypted track log, including all %1\$s saved point(s), will be permanently deleted.", value)
     fun recordingDiscardActiveMessage(value: String): LocalizedMessage =
@@ -782,6 +882,16 @@ object Messages {
         L10n.message("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.")
     fun recordingPreciseRequiredRetryMessage(): LocalizedMessage =
         LocalizedMessage("id.recording_precise_required_retry", "Approximate location cannot provide the precise GPS track TacMap records. Allow Precise location, then retry.", listOf())
+    fun recordingStartCutShort(): String =
+        L10n.message("id.recording_start_cut_short", "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.")
+    fun recordingStartCutShortMessage(): LocalizedMessage =
+        LocalizedMessage("id.recording_start_cut_short", "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.", listOf())
+    fun recordingStartFailedAlertText(): String =
+        L10n.message("id.recording_start_failed_alert_text", "The recording could not start. Open TacMap and try again.")
+    fun recordingStartInterruptedText(): String =
+        L10n.message("id.recording_start_interrupted_text", "TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC.")
+    fun recordingStartInterruptedTitle(): String =
+        L10n.message("id.recording_start_interrupted_title", "Track recording did not start")
     fun recordingStatusAwaitingLocation(): String =
         L10n.message("id.recording_status_awaiting_location", "AWAITING LOCATION")
     fun recordingStatusIdle(): String =
@@ -796,6 +906,10 @@ object Messages {
         L10n.message("id.recording_status_starting", "STARTING")
     fun recordingStatusStartingMessage(): LocalizedMessage =
         LocalizedMessage("id.recording_status_starting", "STARTING", listOf())
+    fun recordingStoppedAlertText(): String =
+        L10n.message("id.recording_stopped_alert_text", "TacMap stopped recording on its own. Open TacMap to check the track and start again.")
+    fun recordingStoppedAlertTitle(): String =
+        L10n.message("id.recording_stopped_alert_title", "Track recording stopped")
     fun relayRecoveryFailed(): String =
         L10n.message("id.relay_recovery_failed", "The saved Unit Sync relay was unsafe or obsolete. TacMap is using its secure default for this run, but could not repair the saved setting.")
     fun relayRecoveryFailedMessage(): LocalizedMessage =
@@ -838,6 +952,12 @@ object Messages {
         L10n.message("id.saved_imported_map_missing", "The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again.")
     fun savedImportedMapMissingMessage(): LocalizedMessage =
         LocalizedMessage("id.saved_imported_map_missing", "The saved imported map is missing or unreadable. Remove its saved entry, then import the source file again.", listOf())
+    fun searchOnlinePlaces(): String =
+        L10n.message("id.search_online_places", "Search online places")
+    fun searchUtmBandNorth(): String =
+        L10n.message("id.search_utm_band_north", "UTM · S as latitude band (north)")
+    fun searchUtmHemisphereSouth(): String =
+        L10n.message("id.search_utm_hemisphere_south", "UTM · S as southern hemisphere")
     fun androidKeyProtectionHelp(): String =
         L10n.message("id.settings_android_key_protection_help", "Off: waypoints, drawings and tracks are encrypted with a key the device Keystore releases to this app automatically. Copied app files contain ciphertext, but code running as this app on a compromised device may ask the Keystore to decrypt.\n\nOn: Android Keystore requires a recent device credential or strong biometric before key use. Hardware backing varies by device and TacMap does not verify it, so a fully compromised system remains outside this protection. After the app is killed, nothing can read or write mission data until you unlock, including background track recording. Removing your device lockscreen can invalidate the key and make mission data unrecoverable.")
     fun settingsBlockCaptureHelp(): String =
@@ -1108,6 +1228,22 @@ object Messages {
         L10n.message("id.tour_welcome_body", "This quick tour shows where everything is. The crosshair in the middle marks your working point: drag the map to move it and pinch to zoom.")
     fun tourWelcomeTitle(): String =
         L10n.message("id.tour_welcome_title", "Welcome to TacMap")
+    fun trackDiscardWarning(): String =
+        L10n.message("id.track_discard_warning", "This permanently deletes the saved track, including any points that could not be recovered.")
+    fun trackPartialRecovered(): String =
+        L10n.message("id.track_partial_recovered", "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.")
+    fun trackPartialRecoveredMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_partial_recovered", "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.", listOf())
+    fun trackSummaryPending(): String =
+        L10n.message("id.track_summary_pending", "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.")
+    fun trackSummaryPendingMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_summary_pending", "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.", listOf())
+    fun trackUnreadable(): String =
+        L10n.message("id.track_unreadable", "The saved track could not be read. Try again, or discard it to record again.")
+    fun trackUnreadableMessage(): LocalizedMessage =
+        LocalizedMessage("id.track_unreadable", "The saved track could not be read. Try again, or discard it to record again.", listOf())
+    fun trackUnreadableRow(): String =
+        L10n.message("id.track_unreadable_row", "Unreadable track")
     fun trialExpiredDetails(value: String): String =
         L10n.message("id.trial_expired_details", "Your %1\$s-day free trial is over. Opening maps and seeing your position stay free for good; unlock once to keep the tools.", value)
     fun trialExpiredDetailsMessage(value: String): LocalizedMessage =
@@ -1998,6 +2134,12 @@ object Messages {
         L10n.message("id.weather_fetch_failed", "Couldn't fetch conditions. If online lookups are off (Settings, Privacy & OPSEC), enable them; otherwise check your connection.")
     fun weatherFetchFailedMessage(): LocalizedMessage =
         LocalizedMessage("id.weather_fetch_failed", "Couldn't fetch conditions. If online lookups are off (Settings, Privacy & OPSEC), enable them; otherwise check your connection.", listOf())
+    fun weatherInsufficient(): String =
+        L10n.message("id.weather_insufficient", "Insufficient weather data")
+    fun weatherModelTime(dateTime: String): String =
+        L10n.message("id.weather_model_time", "Conditions for %1\$s", dateTime)
+    fun weatherWithinLimits(): String =
+        L10n.message("id.weather_within_limits", "Within weather limits")
     fun dayCount(count: Int): String = L10n.quantity("day", count)
     fun dayCountMessage(count: Int): LocalizedMessage = LocalizedMessage.quantity("day", count)
     fun pointCount(count: Int): String = L10n.quantity("point", count)

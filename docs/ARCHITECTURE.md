@@ -111,12 +111,13 @@ recreation; no platform-wide storage permission is required.
 
 ## 6. Search contract
 
-Search runs in two ordered stages:
+Typing runs a local search across names, notes, types and layers. The local
+engine also handles full and partial MGRS, decimal coordinates, and the
+degree and UTM formats copied from the map header.
 
-1. a pure local engine handles full/partial MGRS, decimal coordinates, and
-   deterministic mission search across name, notes, type, and layer; then
-2. when the user has enabled online lookups, Apple place search (iOS) or the
-   platform Geocoder (Android) appends place results.
+When online lookups are enabled, tapping **Search online places** submits
+the current place query to Apple place search (iOS) or the platform Geocoder
+(Android). Editing the query clears that submission and any provider results.
 
 Coordinate-shaped input, including invalid/out-of-range text, is consumed by
 the local stage and cannot fall through to a network provider. Selecting a

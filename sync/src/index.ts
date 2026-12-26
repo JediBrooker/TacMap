@@ -10,6 +10,9 @@ export interface Env {
   SYNC_ROOM: DurableObjectNamespace
   CONN_LIMITER?: RateLimit
   ROOM_LIMITER?: RateLimit
+  // Temporary bridge for an upgrade from 3.1 or an address-handling rollback.
+  // Both modes always write compact actor records.
+  RELAY_JOIN_MODE?: string
 }
 
 const ROOM_V2_RE = /^\/room\/([A-Za-z0-9_-]{32,128})$/
@@ -70,12 +73,11 @@ interface SyncRecordV3 {
 
 interface ActorRecord {
   pubkey: string
-  firstSeen: number
+  firstSeen?: number // only on legacy pins
   // hour of the latest accepted hello. only used to tell whether an author
   // could still come back and resend its own tombstones
   lastSeen?: number
   helloEpoch?: string
-  hello?: HelloFrame
 }
 
 interface HelloFrame {
@@ -184,7 +186,22 @@ interface SnapshotState {
   highWater: string
 }
 
-function metric(name: string, fields?: Record<string, string | number>): void {
+// Only bounded event categories can reach a tail. Never log a request,
+// URL, frame, exact size, bucket, identifier, error object or credentials.
+type Metric =
+  | "actor_rejected" | "chat_key_rejected" | "chat_rejected" | "conn_rate_limited"
+  | "counter_advance_rejected" | "frame_rejected" | "join_rejected" | "quota_exceeded"
+  | "room_backlog_shed" | "room_expired" | "room_full" | "room_purged" | "room_rate_limited"
+  | "socket_evicted" | "storage_error" | "tombstones_compacted"
+type MetricCategory =
+  | { reason: "room_reset" | "accepted_sockets" | "hello_deadline" | "oversized" | "invalid_utf8"
+      | "bad_json" | "idle" | "malformed_hello" | "invalid_proof" | "invalid_leave_proof"
+      | "already_announced" | "invalid_signature" }
+  | { operation: "accounting_migration" | "snapshot" | "message" | "expiry_check" | "activity"
+      | "alarm" | "purge" | "expiry" | "tomb_index" | "compaction" | "v2_mutation" | "v3_mutation" }
+  | { type: "records" | "bytes" }
+
+function metric(name: Metric, fields?: MetricCategory): void {
   console.log(JSON.stringify({ metric: name, ...fields }))
 }
 
@@ -614,6 +631,25 @@ function parseChat(msg: unknown): ChatFrame | null {
   }
 }
 
+// Reuse the existing v3 admission binding at both trust boundaries.
+// Older paths accepted the raw token too. The fixed route requires Bearer.
+function admissionToken(headers: Headers, requireBearer = false): string | null {
+  const auth = headers.get("Authorization") ?? ""
+  const token = auth.replace(/^Bearer\s+/i, "")
+  if (requireBearer && auth === token) return null
+  return token.length >= 20 && token.length <= 200 ? token : null
+}
+
+async function v3RoomForToken(token: string): Promise<string | null> {
+  const raw = base64urlDecode(token, 32)
+  if (!raw) return null
+  const prefix = new TextEncoder().encode("tacmap-room-id-v3\0")
+  const input = new Uint8Array(prefix.length + raw.length)
+  input.set(prefix)
+  input.set(raw, prefix.length)
+  return uint8ToBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", input)))
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
@@ -623,31 +659,58 @@ export default {
           "cache-control": "no-store",
           "content-type": "text/plain; charset=utf-8",
           "x-tacmap-relay-release": RELAY_RELEASE_ID,
+          "x-tacmap-v3-connect": "1",
+          "x-tacmap-join-mode": env.RELAY_JOIN_MODE === "compat" ? "compat" : "private",
         },
       })
     }
+    const fixed = url.pathname === "/v3/connect"
     const v2 = url.pathname.match(ROOM_V2_RE)
     const v3 = url.pathname.match(ROOM_V3_RE)
-    const match = v2 || v3
-    if (!match) return new Response("Not found", { status: 404 })
+    if (!fixed && !v2 && !v3) return new Response("Not found", { status: 404 })
+    if (fixed && url.search) return new Response("Unexpected query", { status: 400 })
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket upgrade", { status: 426 })
     const origin = req.headers.get("Origin")
     if (origin !== null && !ALLOWED_ORIGINS.has(origin)) return new Response("Forbidden origin", { status: 403 })
+    const rateKey = req.headers.get("CF-Connecting-IP") ?? "unknown"
     if (env.CONN_LIMITER) {
-      const { success } = await env.CONN_LIMITER.limit({ key: req.headers.get("CF-Connecting-IP") ?? "unknown" })
+      const { success } = await env.CONN_LIMITER.limit({ key: rateKey })
       if (!success) {
         metric("conn_rate_limited")
         return new Response("Too many requests", { status: 429 })
       }
     }
-    // Protocol namespaces are deliberately disjoint. A v2 room created first
-    // with the same visible room ID can never pin or preclaim the v3 object.
-    const objectName = v3 ? `v3:${match[1]}` : match[1]
+
+    const token = admissionToken(req.headers, fixed)
+    if (!token) return new Response("Unauthorized", { status: 401 })
+    const roomId = v2 ? v2[1] : await v3RoomForToken(token)
+    if (!roomId || (v3 && !base64urlDecode(v3[1], 32))) return new Response("Unauthorized", { status: 401 })
+    if (v3 && !constantTimeEqual(roomId, v3[1])) return new Response("Forbidden", { status: 403 })
+
+    // Both v3 paths use the original Durable Object, isolated from v2.
+    // Construct a fresh request so client headers can never select the room.
+    const objectName = v2 ? roomId : `v3:${roomId}`
     const stub = env.SYNC_ROOM.get(env.SYNC_ROOM.idFromName(objectName))
-    const forwarded = new Request(req.url, req)
-    forwarded.headers.set("X-Protocol", v3 ? "3" : "2")
-    forwarded.headers.set("X-Room-Id", match[1])
-    return stub.fetch(forwarded)
+    const headers = new Headers({
+      Upgrade: "websocket",
+      Authorization: `Bearer ${token}`,
+      "X-Protocol": v2 ? "2" : "3",
+      "X-Room-Id": roomId,
+    })
+    const internal = "https://sync.internal/socket"
+    if (env.ROOM_LIMITER) {
+      if (env.RELAY_JOIN_MODE !== "compat") {
+        // An older room rejects an unknown protocol before pinning or charging
+        // a shared "unknown" IP bucket. Roll out the compatible room side first.
+        headers.set("X-Protocol", v2 ? "2-existing" : "3-existing")
+        const response = await stub.fetch(new Request(internal, { headers }))
+        if (response.status !== 409 || response.headers.get("X-Requires-Creation") !== "1") return response
+        headers.set("X-Protocol", v2 ? "2" : "3")
+      }
+      // Retry only an uninitialised room, once, with the original rate key.
+      headers.set("CF-Connecting-IP", rateKey)
+    }
+    return stub.fetch(new Request(internal, { headers }))
   },
 }
 
@@ -681,60 +744,74 @@ export class SyncRoom {
 
   constructor(private state: DurableObjectState, private env: Env) {}
 
+  // Read the pair together so a concurrent creation or purge cannot make
+  // a complete room appear partially initialised.
+  private async admission(protocol: 2 | 3, tokenHash: string): Promise<"new" | "existing" | Response> {
+    const meta = await this.state.storage.get(["meta:auth", "meta:protocol"])
+    if (meta.size === 0) return "new"
+    const auth = meta.get("meta:auth")
+    if (typeof auth !== "string" || !meta.has("meta:protocol")) {
+      return new Response("Room metadata incomplete", { status: 503 })
+    }
+    if (meta.get("meta:protocol") !== protocol) return new Response("Protocol mismatch", { status: 426 })
+    if (!constantTimeEqual(auth, tokenHash)) return new Response("Forbidden", { status: 403 })
+    return "existing"
+  }
+
+  private async createRoom(protocol: 2 | 3, tokenHash: string, req: Request): Promise<Response | null> {
+    // Serialise only first creation. A second applicant may already have
+    // pinned the room while the Worker was retrying. Do not charge it twice.
+    return this.state.blockConcurrencyWhile(async () => {
+      try {
+        const admission = await this.admission(protocol, tokenHash)
+        if (admission !== "new") return admission === "existing" ? null : admission
+        if (this.env.ROOM_LIMITER) {
+          const { success } = await this.env.ROOM_LIMITER.limit({ key: req.headers.get("CF-Connecting-IP") ?? "unknown" })
+          if (!success) {
+            metric("room_rate_limited")
+            return new Response("Too many rooms", { status: 429 })
+          }
+        }
+        // Arm cleanup first so a failed initial snapshot cannot orphan a pin.
+        await this.ensureAlarm(Date.now() + MAINTENANCE_INTERVAL_MS)
+        // One atomic write. No tombstones need backfilling in a new room,
+        // so the index marker need not reveal a creation time.
+        await this.state.storage.put({ "meta:auth": tokenHash, "meta:protocol": protocol, "meta:tombIndexAt": 0 })
+        return null
+      } catch {
+        // Throwing across the concurrency gate would reset the whole room.
+        return new Response("Room initialization failed", { status: 503 })
+      }
+    })
+  }
+
   async fetch(req: Request): Promise<Response> {
-    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")
-    if (token.length < 20 || token.length > 200) return new Response("Unauthorized", { status: 401 })
-    const protocolRaw = req.headers.get("X-Protocol") ?? "2"
+    const token = admissionToken(req.headers)
+    if (!token) return new Response("Unauthorized", { status: 401 })
+    const mode = req.headers.get("X-Protocol") ?? "2"
+    const existingOnly = mode === "2-existing" || mode === "3-existing"
+    const protocolRaw = existingOnly ? mode[0] : mode
     if (protocolRaw !== "2" && protocolRaw !== "3") return new Response("Protocol mismatch", { status: 426 })
     const protocol = Number(protocolRaw) as 2 | 3
     const roomId = req.headers.get("X-Room-Id") ?? ""
 
     if (protocol === 3) {
-      const rawToken = base64urlDecode(token, 32)
-      const rawRoom = base64urlDecode(roomId, 32)
-      if (!rawToken || !rawRoom) return new Response("Unauthorized", { status: 401 })
-      const prefix = new TextEncoder().encode("tacmap-room-id-v3\0")
-      const input = new Uint8Array(prefix.length + rawToken.length)
-      input.set(prefix)
-      input.set(rawToken, prefix.length)
-      const computed = uint8ToBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", input)))
+      const computed = await v3RoomForToken(token)
+      if (!computed || !base64urlDecode(roomId, 32)) return new Response("Unauthorized", { status: 401 })
       if (!constantTimeEqual(computed, roomId)) return new Response("Forbidden", { status: 403 })
     }
 
     const tokenHash = await hashToken(token)
-    const storedProtocol = await this.state.storage.get<number>("meta:protocol")
-    const pinned = await this.state.storage.get<string>("meta:auth")
-    if ((storedProtocol === undefined) !== (pinned === undefined)) return new Response("Room metadata incomplete", { status: 503 })
-    if (storedProtocol !== undefined && storedProtocol !== protocol) return new Response("Protocol mismatch", { status: 426 })
-    if (pinned !== undefined && !constantTimeEqual(pinned, tokenHash)) return new Response("Forbidden", { status: 403 })
-
-    if (pinned === undefined) {
-      if (this.env.ROOM_LIMITER) {
-        const { success } = await this.env.ROOM_LIMITER.limit({ key: req.headers.get("CF-Connecting-IP") ?? "unknown" })
-        if (!success) {
-          metric("room_rate_limited")
-          return new Response("Too many rooms", { status: 429 })
-        }
-      }
-      try {
-        await this.state.storage.transaction(async txn => {
-          const auth = await txn.get<string>("meta:auth")
-          const existingProtocol = await txn.get<number>("meta:protocol")
-          if (auth !== undefined && !constantTimeEqual(auth, tokenHash)) throw new Error("auth race")
-          if (existingProtocol !== undefined && existingProtocol !== protocol) throw new Error("protocol race")
-          await txn.put("meta:auth", tokenHash)
-          await txn.put("meta:protocol", protocol)
-          // a brand new room has no tombstones to backfill into tomb: rows.
-          // 0 and not the current hour, so the relay doesn't keep a creation
-          // time around. only legacy rooms get a real index hour (alarm())
-          if (existingProtocol === undefined) await txn.put("meta:tombIndexAt", 0)
+    const admission = await this.admission(protocol, tokenHash)
+    if (admission instanceof Response) return admission
+    if (admission === "new") {
+      if (existingOnly) {
+        return new Response(null, {
+          status: 409, headers: { "X-Requires-Creation": "1", "Cache-Control": "no-store" },
         })
-      } catch {
-        return new Response("Room initialization failed", { status: 503 })
       }
-      // if this first join dies further down nothing else arms an alarm, and
-      // the pin would sit there with nobody ever cleaning it up
-      await this.ensureAlarm(Date.now() + MAINTENANCE_INTERVAL_MS)
+      const failure = await this.createRoom(protocol, tokenHash, req)
+      if (failure) return failure
     }
 
     // A throw inside blockConcurrencyWhile resets the whole object and drops
@@ -835,7 +912,7 @@ export class SyncRoom {
       // UTF-16 character counts understate non-ASCII traffic. The relay limit
       // is a wire-byte limit, so measure the encoded frame before parsing it.
       if (message.length > MAX_FRAME_BYTES) {
-        metric("frame_rejected", { reason: "oversized", bytes: message.length })
+        metric("frame_rejected", { reason: "oversized" })
         this.closeSocket(ws, 4009, "frame too large")
         return
       }
@@ -856,7 +933,7 @@ export class SyncRoom {
       }
     }
     if (frameBytes > MAX_FRAME_BYTES) {
-      metric("frame_rejected", { reason: "oversized", bytes: frameBytes })
+      metric("frame_rejected", { reason: "oversized" })
       this.closeSocket(ws, 4009, "frame too large")
       return
     }
@@ -939,7 +1016,7 @@ export class SyncRoom {
         }
       }
       if (heaviest === incoming) return false
-      metric("room_backlog_shed", { messages: heaviest.pendingMessages, bytes: heaviest.pendingBytes })
+      metric("room_backlog_shed")
       this.closeSocket(heaviest.ws, 4008, "rate limit")
     }
     return true
@@ -1303,7 +1380,7 @@ export class SyncRoom {
           // rolled back or replayed on. v3 room ids are bound to the token so
           // this can't be squatted
           await this.wipeRoom()
-          metric("room_expired", { removed: doomed.length, kept: 0, purged: 1 })
+          metric("room_expired")
           return "purged"
         }
         for (const [key, epoch] of floors) {
@@ -1335,7 +1412,7 @@ export class SyncRoom {
           await txn.put({ "meta:totalRecords": keptRecords, "meta:bytes": keptBytes, "meta:expiredAt": now })
           await txn.delete("meta:expiring")
         })
-        metric("room_expired", { removed: doomed.length, kept: keptRecords })
+        metric("room_expired")
         return "expired"
       } catch {
         metric("storage_error", { operation: "expiry" })
@@ -1444,7 +1521,7 @@ export class SyncRoom {
             let seen = authorSeen.get(record.by)
             if (seen === undefined) {
               const pin = protocol === 3 ? await txn.get<ActorRecord>("actor:" + record.by) : undefined
-              seen = pin ? (pin.lastSeen ?? Math.max(pin.firstSeen, indexedAt)) : unpinnedSeen
+              seen = pin ? (pin.lastSeen ?? Math.max(pin.firstSeen ?? 0, indexedAt)) : unpinnedSeen
               authorSeen.set(record.by, seen)
             }
             if (seen > cutoff) {
@@ -1468,7 +1545,7 @@ export class SyncRoom {
           })
         })
       }
-      if (due.length > 0) metric("tombstones_compacted", { examined: due.length })
+      if (due.length > 0) metric("tombstones_compacted")
       return nextDue
     } catch {
       metric("storage_error", { operation: "compaction" })
@@ -1792,12 +1869,13 @@ export class SyncRoom {
       const pinned = storedEpoch(existing?.helloEpoch)
       const floored = storedEpoch(floor)
       if (incomingEpoch.value <= (pinned > floored ? pinned : floored)) { result = "replay"; return }
+      // Replace a legacy pin only after checking its key and replay floor.
+      // The signed announcement belongs to the live socket, including while
+      // hibernating. Never copy it or an exact join timestamp to the database.
       const actor: ActorRecord = {
         pubkey: frame.pub,
-        firstSeen: existing?.firstSeen ?? Date.now(),
         lastSeen: coarseHour(Date.now()),
         helloEpoch: incomingEpoch.hex,
-        hello: frame,
       }
       const total = (await txn.get<number>("meta:totalRecords")) ?? 0
       const bytes = (await txn.get<number>("meta:bytes")) ?? 0

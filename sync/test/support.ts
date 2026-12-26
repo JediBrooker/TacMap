@@ -201,6 +201,10 @@ export async function openChatPair(name: string): Promise<{
   const a = await openV3Socket(stub); await drainSnapshot(a)
   const b = await openV3Socket(stub); await drainSnapshot(b)
 
+  return { stub, a, b, ...await exchangeChatKeys(a, b) }
+}
+
+export async function exchangeChatKeys(a: WebSocket, b: WebSocket): Promise<{ keyA: any; keyB: any }> {
   const helloA = await signedHello(A, base64urlBytes(SD))
   const ackA = collectUntil(a, frame => frame.t === "hello-ack")
   const seenA = collectUntil(b, frame => frame.t === "hello")
@@ -220,7 +224,7 @@ export async function openChatPair(name: string): Promise<{
   const keyAckB = collectUntil(b, frame => frame.t === "chat-key-ack")
   const seenKeyB = collectUntil(a, frame => frame.t === "chat-key")
   b.send(JSON.stringify(keyB)); await keyAckB; await seenKeyB
-  return { stub, a, b, keyA, keyB }
+  return { keyA, keyB }
 }
 
 export function roomUrl(roomId = VALID_ROOM_ID): string { return `http://test/room/${roomId}` }

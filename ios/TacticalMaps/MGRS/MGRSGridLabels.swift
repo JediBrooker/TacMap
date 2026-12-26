@@ -83,6 +83,8 @@ extension MGRSGridRenderer {
         let anchor: CGPoint
         /// easting labels run along their line, rotated -90
         let isVertical: Bool
+        /// line labels only: the south / east end rather than the north / west one
+        var isFarEnd = false
     }
 
     /// Label region of a cell in local dp: its lon span pulled in 16 dp at
@@ -119,36 +121,39 @@ extension MGRSGridRenderer {
             }
         }
 
-        var lines: [PlacedLabel] = []
-        var lineSort: [LineKey: Double] = [:]
+        var lines: [(label: PlacedLabel, key: LineKey, pos: Double)] = []
         if let L = grid.lod.lineLabelLevel {
-            var best: [LineKey: LineEnd] = [:]
+            var best: [LineKey: LineEnds] = [:]
             for piece in grid.pieces where piece.key.value % L.metres == 0 {
                 let rect = labelRect(piece.cell, proj)
                 guard !rect.isEmpty, rect.intersects(viewLocal),
                       proj.localBounds(of: piece.bounds).intersects(rect) else { continue }
                 visibleEnds(piece, rect: rect, insetRect: insetRect, proj: proj, into: &best)
             }
-            for (key, end) in best where end.length >= minLabelledLengthDp {
+            for (key, ends) in best where ends.length >= minLabelledLengthDp {
                 guard let text = lineLabelText(value: key.value, lineLabelLevel: L) else { continue }
-                lines.append(PlacedLabel(kind: .line(key), text: text, level: end.level,
-                                         anchor: end.anchor, isVertical: key.axis == .easting))
-                // eastings west to east, northings north to south
-                lineSort[key] = key.axis == .easting ? end.local.x : end.local.y
+                for (end, isFar) in [(ends.near, false), (ends.far, true)] {
+                    let label = PlacedLabel(kind: .line(key), text: text, level: ends.level, anchor: end.anchor,
+                                            isVertical: key.axis == .easting, isFarEnd: isFar)
+                    // eastings west to east, northings north to south
+                    lines.append((label, key, key.axis == .easting ? end.local.x : end.local.y))
+                }
             }
         }
 
-        // declutter: squares first, then lines coarse to fine, eastings then northings
+        // declutter: squares first, then lines coarse to fine, eastings then northings.
+        // far ends go last so they never knock out a near one, and 100 m numbers
+        // after everything so they never knock out a km one
         lines.sort { a, b in
-            if a.level != b.level { return a.level < b.level }
-            guard case let .line(ka) = a.kind, case let .line(kb) = b.kind else { return false }
-            if ka.axis != kb.axis { return ka.axis == .easting }
-            let pa = lineSort[ka] ?? 0, pb = lineSort[kb] ?? 0
-            if pa != pb { return pa < pb }
-            return (ka.zone, ka.value) < (kb.zone, kb.value)
+            if (a.label.level == .m100) != (b.label.level == .m100) { return b.label.level == .m100 }
+            if a.label.isFarEnd != b.label.isFarEnd { return b.label.isFarEnd }
+            if a.label.level != b.label.level { return a.label.level < b.label.level }
+            if a.key.axis != b.key.axis { return a.key.axis == .easting }
+            if a.pos != b.pos { return a.pos < b.pos }
+            return (a.key.zone, a.key.value) < (b.key.zone, b.key.value)
         }
         var placed: [(PlacedLabel, CGSize)] = []
-        for label in squares.sorted(by: { $0.order < $1.order }).map({ $0.label }) + lines {
+        for label in squares.sorted(by: { $0.order < $1.order }).map({ $0.label }) + lines.map({ $0.label }) {
             var size = measure(label.text, label.level)
             if label.isVertical { size = CGSize(width: size.height, height: size.width) }
             let clash = placed.contains { entry in
@@ -165,18 +170,26 @@ extension MGRSGridRenderer {
 
     private struct LineEnd {
         var anchor: CGPoint
-        /// local dp of the anchor; y for eastings (north end = smallest), x for
-        /// northings (west end = smallest)
+        /// local dp of the anchor
         var local: (x: Double, y: Double)
-        var level: Level
+        /// how far along the line: y for eastings (north = smallest), x for
+        /// northings (west = smallest)
+        var metric: Double
+    }
+
+    private struct LineEnds {
+        /// north end of an easting, west end of a northing
+        var near: LineEnd
+        /// the other one, south / east
+        var far: LineEnd
+        let level: Level
         var length: Double
     }
 
     /// Walk a piece's visible bits (cell label rect in local, then the inset
-    /// viewport in screen) and keep the north end for eastings / west end for
-    /// northings, per line key.
+    /// viewport in screen) and keep both outermost ends per line key.
     private static func visibleEnds(_ piece: Piece, rect: LocalRect, insetRect: CGRect,
-                                    proj: ScreenProjection, into best: inout [LineKey: LineEnd]) {
+                                    proj: ScreenProjection, into best: inout [LineKey: LineEnds]) {
         let pts = piece.points
         guard pts.count >= 2 else { return }
         let easting = piece.key.axis == .easting
@@ -195,18 +208,15 @@ extension MGRSGridRenderer {
             let length = hypot(Double(q1.x - q0.x), Double(q1.y - q0.y)) * (u1 - u0)
             for u in [u0, u1] {
                 let l = (x: p0.x + (p1.x - p0.x) * u, y: p0.y + (p1.y - p0.y) * u)
-                let metric = easting ? l.y : l.x
-                let s = CGPoint(x: Double(q0.x) + Double(q1.x - q0.x) * u,
-                                y: Double(q0.y) + Double(q1.y - q0.y) * u)
-                if var e = entry {
-                    if metric < (easting ? e.local.y : e.local.x) {
-                        e.anchor = s
-                        e.local = l
-                    }
-                    entry = e
-                } else {
-                    entry = LineEnd(anchor: s, local: l, level: piece.level, length: 0)
+                let end = LineEnd(anchor: CGPoint(x: Double(q0.x) + Double(q1.x - q0.x) * u,
+                                                  y: Double(q0.y) + Double(q1.y - q0.y) * u),
+                                  local: l, metric: easting ? l.y : l.x)
+                guard let e = entry else {
+                    entry = LineEnds(near: end, far: end, level: piece.level, length: 0)
+                    continue
                 }
+                if end.metric < e.near.metric { entry?.near = end }
+                if end.metric > e.far.metric { entry?.far = end }
             }
             entry?.length += length
         }
@@ -214,7 +224,7 @@ extension MGRSGridRenderer {
     }
 
     /// Liang-Barsky against an axis-aligned rect, returns the kept parameter range.
-    private static func clipSegment(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double,
+    static func clipSegment(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double,
                                     _ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double)
         -> (Double, Double)? {
         let dx = bx - ax, dy = by - ay

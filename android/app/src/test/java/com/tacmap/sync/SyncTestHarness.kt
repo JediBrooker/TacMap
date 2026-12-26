@@ -241,12 +241,13 @@ internal class FakeWakeLock : SyncWakeLock {
 }
 
 internal class SyncHarness(
-    val dir: File = Files.createTempDirectory("sync-harness").toFile(),
+    val dir: File = Files.createTempDirectory("sync-harness").toFile().also { resetStoreLedger() },
     /** Validation, sealed writes and PBKDF2 on their own virtual dispatchers, stepped by hand. */
     separateWorkers: Boolean = false,
     /** The 21.4 switch; production ships it off until doc change D1. */
     backgroundReconnect: Boolean = false,
     persistenceWorker: kotlinx.coroutines.CoroutineDispatcher? = null,
+    fixedV3Origins: Set<String> = RelayEndpointPolicy.fixedV3Origins,
 ) {
     val dispatcher = VirtualTimeDispatcher()
     val validationDispatcher = if (separateWorkers) VirtualTimeDispatcher() else dispatcher
@@ -289,7 +290,7 @@ internal class SyncHarness(
         allowsSimulatorTeleport = { false },
         backgroundReconnectEnabled = backgroundReconnect,
     )
-    val manager = SyncManager(waypointStore, drawingStore, scope, env)
+    val manager = SyncManager(waypointStore, drawingStore, scope, env, fixedV3Origins)
 
     fun runCurrent() {
         scheduler.runCurrent()
@@ -406,7 +407,12 @@ internal class SyncHarness(
 
         private val sealedLabels = ConcurrentHashMap.newKeySet<String>()
 
+        // A new synthetic installation has its own key ledger. Reopening an
+        // existing directory for a restart retains the current one.
+        fun resetStoreLedger() = sealedLabels.clear()
+
         fun installStoreKey() {
+            resetStoreLedger()
             SafeStore.keyProvider = SafeStore.KeyProvider { storeKey.copyOf() }
             SafeStore.migrationPolicy = object : SafeStore.MigrationPolicy {
                 override fun isSealedOnly(label: String) = label in sealedLabels

@@ -6,6 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrackRecordingStateTest {
+    @Test fun everyNotificationHasItsOwnId() {
+        // notify() with an id thats in use just rewrites that notification, a running
+        // foreground service's included
+        val ids = listOf(
+            TrackRecordingService.NOTIF_ID,
+            TrackRecordingService.ALERT_NOTIF_ID,
+            com.tacmap.sync.BackgroundUnitSyncLocationService.NOTIFICATION_ID,
+            com.tacmap.sync.BackgroundUnitSyncLocationService.PAUSED_NOTIFICATION_ID,
+        )
+        assertEquals("two notifications share an id: $ids", ids.size, ids.toSet().size)
+    }
+
     @Test fun permissionPolicyDistinguishesPreciseApproximateAndDenied() {
         assertEquals(LocationAccess.Precise, LocationAccessPolicy.resolve(true, true))
         assertEquals(LocationAccess.ApproximateOnly, LocationAccessPolicy.resolve(false, true))
@@ -99,24 +111,35 @@ class TrackRecordingStateTest {
             TrackRecordingServiceStartDecision.IgnoreDuplicate,
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = 7L,
-                activeGenerationAuthorized = true,
-                preparedGeneration = null,
+                requestedGeneration = 7L,
+                deliveredGeneration = 7L,
             ),
         )
         assertEquals(
             TrackRecordingServiceStartDecision.Activate(8L),
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = null,
-                activeGenerationAuthorized = false,
-                preparedGeneration = 8L,
+                requestedGeneration = 8L,
+                deliveredGeneration = 8L,
             ),
         )
         assertEquals(
             TrackRecordingServiceStartDecision.Reject,
             TrackRecordingServiceStartPolicy.decide(
                 activeGeneration = null,
-                activeGenerationAuthorized = false,
-                preparedGeneration = null,
+                requestedGeneration = null,
+                deliveredGeneration = 7L,
+            ),
+        )
+    }
+
+    @Test fun delayedIntentCannotPromoteALaterRequest() {
+        assertEquals(
+            TrackRecordingServiceStartDecision.Reject,
+            TrackRecordingServiceStartPolicy.decide(
+                activeGeneration = null,
+                requestedGeneration = 8L,
+                deliveredGeneration = 7L,
             ),
         )
     }

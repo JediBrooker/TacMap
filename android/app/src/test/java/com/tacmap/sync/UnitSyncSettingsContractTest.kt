@@ -196,6 +196,14 @@ class UnitSyncSettingsContractTest {
         assertTrue(lockForBackground >= 0)
         assertTrue(pausing > lockForBackground)
         assertTrue(keyLock > pausing)
+        // The pause rides inside the recorder's lock sequence, thats what lets a recording
+        // start that got ready during the drain still be taken over. Nothing in the Activity
+        // gets to settle or lock the recorder around it
+        val recorderSequence = activity.indexOf("trackRecorder.settleAroundLock(", startIndex = lockForBackground)
+        assertTrue(recorderSequence > lockForBackground)
+        assertTrue(pausing > recorderSequence)
+        assertFalse(activity.contains(".onMissionKeyLock("))
+        assertFalse(activity.contains(".settlePendingStart("))
 
         // onActivityPausing waits for the worker on every path, after the manager has paused
         val onPausing = runtime.indexOf("fun onActivityPausing()")

@@ -22,7 +22,7 @@ from pyproj import Transformer
 EARTH_R = 6378137.0
 TILE_DP = 256.0
 MERC_LAT_LIMIT = 85.0511287798066
-LEVELS = [("100km", 100000), ("10km", 10000), ("1km", 1000)]  # coarse -> fine
+LEVELS = [("100km", 100000), ("10km", 10000), ("1km", 1000), ("100m", 100)]  # coarse -> fine
 LINE_MIN_DP = 32.0
 LABEL_MIN_DP = 40.0
 LABEL_INSET_DP = 16.0
@@ -33,6 +33,10 @@ MAX_SAGITTA_PX = 0.25
 VERTEX_TOL_M = 0.005
 CLIP_EPS_DEG = 1e-9
 GRID_LAT_MIN, GRID_LAT_MAX = -80.0, 84.0
+POINTER_INSET_DP = 34.0
+POINTER_MIN_CENTRE_DP = 44.0
+POINTER_OBSTACLE_PAD_DP = 6.0
+POINTER_STEP_DP = 2.0
 
 BANDS = "CDEFGHJKLMNPQRSTUVWX"
 # GZD cells whose longitude span isn't the plain 6 degree strip. None = cell doesn't exist
@@ -46,9 +50,9 @@ ROW_LETTERS = "ABCDEFGHJKLMNPQRSTUV"
 
 # rough label boxes (dp, w x h on screen) only used to flag pairs that might
 # collide depending on the platform font. deliberately a bit generous
-BOX_EASTING = (20.0, 24.0)   # rotated -90 so taller than wide
-BOX_NORTHING = (24.0, 20.0)
-BOX_SQUARE = (36.0, 24.0)
+BOX_EASTING = (24.0, 26.0)   # rotated -90 so taller than wide
+BOX_NORTHING = (26.0, 24.0)
+BOX_SQUARE = (42.0, 26.0)
 BOX_PAD = 2.0
 
 
@@ -166,6 +170,9 @@ def square_letters(zone, e0, n0):
 
 
 def line_text(value):
+    # a line that's only on the 100 m grid gets a third digit, 1 km and up keep two
+    if int(value) % 1000:
+        return "%03d" % ((int(value) % 100000) // 100)
     return "%02d" % ((int(value) % 100000) // 1000)
 
 
@@ -445,7 +452,7 @@ def visible_labels(cam):
     labels = []
 
     finest = None
-    for name in ("1km", "10km"):
+    for name in ("100m", "1km", "10km"):
         if name in labelled:
             finest = name
             break
@@ -478,10 +485,12 @@ def visible_labels(cam):
             sx, sy = cam.screen(la, lo)
             fx, fy = cam.screen(far[0], far[1])
             vis_len = math.hypot(float(fx - sx), float(fy - sy))
-            labels.append(dict(kind="line", zone=zone, hemisphere=hemi, axis=axis, value=v, level=ent["owner"],
-                               text=line_text(v), anchor=[float(sx), float(sy)], anchorLatLon=[la, lo],
-                               visibleLengthDp=vis_len,
-                               anchorTolDp=line_anchor_tol(cam, acell, axis, v, at, float(sx), float(sy), shrink)))
+            # near = north / west end, far = south / east end, one number on each
+            for end, (ela, elo, ecell, eat), ex, ey in (("near", (la, lo, acell, at), sx, sy), ("far", far, fx, fy)):
+                labels.append(dict(kind="line", zone=zone, hemisphere=hemi, axis=axis, value=v, level=ent["owner"],
+                                   end=end, text=line_text(v), anchor=[float(ex), float(ey)], anchorLatLon=[ela, elo],
+                                   visibleLengthDp=vis_len,
+                                   anchorTolDp=line_anchor_tol(cam, ecell, axis, v, eat, float(ex), float(ey), shrink)))
 
     if "100km" in labelled:
         x0, y0, x1, y1 = ins, ins, cam.w - ins, cam.h - ins
@@ -585,6 +594,8 @@ def lod_cases():
         ("Sydney z12, 1 km just under the line threshold", 12.0, -33.87),
         ("Sydney z12.05, 1 km drawn", 12.05, -33.87),
         ("Svalbard z11", 11.0, 78.0),
+        ("SF z15.3, 100 m just under the line threshold", 15.3, 37.8),
+        ("SF z15.5, 100 m drawn, not labelled", 15.5, 37.8),
         ("48N z16, everything", 16.0, 48.0),
         ("48N z22 (max), everything", 22.0, 48.0),
     ]
@@ -622,11 +633,16 @@ def label_text_cases():
         (31, "N", "northing", 1000, "1km", "first km north of the equator"),
         (32, "N", "easting", 166000, "1km", "32V far west of CM"),
         (33, "N", "northing", 8660000, "1km", "Svalbard 33X"),
+        (10, "N", "easting", 549300, "100m", "100 m line, three digits"),
+        (10, "N", "easting", 500300, "100m", "100 m line, leading zeros stay"),
+        (10, "N", "easting", 549000, "100m", "1 km line keeps two digits while 100 m is labelled"),
+        (10, "N", "easting", 549300, "1km", "100 m line drawn but not labelled"),
+        (56, "S", "northing", 9999900, "100m", "last 100 m before the equator (southern)"),
     ]
     out = []
     for zone, hemi, axis, v, finest, why in rows:
         m = level_metres(finest)
-        labelled = finest in ("1km", "10km") and v % m == 0
+        labelled = finest in ("100m", "1km", "10km") and v % m == 0
         out.append({"zone": zone, "hemisphere": hemi, "axis": axis, "value": v,
                     "finestLabelledLevel": finest, "text": line_text(v) if labelled else None, "note": why})
     return out
@@ -812,7 +828,7 @@ def label_case(name, lat, lon, zoom, w, h, note):
     for l in labels:
         d = {"kind": l["kind"], "zone": l["zone"], "hemisphere": l["hemisphere"]}
         if l["kind"] == "line":
-            d.update(axis=l["axis"], value=l["value"], level=l["level"])
+            d.update(axis=l["axis"], value=l["value"], level=l["level"], end=l["end"])
         else:
             d.update(band=l["band"], easting=l["easting"], northing=l["northing"], placement=l["rule"])
         d.update(text=l["text"], anchor=[rnd(l["anchor"][0], 3), rnd(l["anchor"][1], 3)],
@@ -821,7 +837,7 @@ def label_case(name, lat, lon, zoom, w, h, note):
         out.append(d)
     kind_order = {"square": 0, "line": 1}
     out.sort(key=lambda d: (kind_order[d["kind"]], d.get("axis", ""), d["zone"], d["hemisphere"],
-                            d.get("value", 0), d.get("band", ""), d.get("easting", 0), d.get("northing", 0)))
+                            d.get("value", 0), d.get("end") == "far", d.get("band", ""), d.get("easting", 0), d.get("northing", 0)))
     return {"name": name, "note": note,
             "camera": {"lat": lat, "lon": lon, "zoom": zoom, "widthDp": w, "heightDp": h, "headingDegrees": 0.0},
             "drawn": drawn, "labelled": labelled,
@@ -841,7 +857,106 @@ def label_cases():
                    "square labels cut by the 102W/96W zone edges and the 40N band edge"),
         label_case("Norway corner z9", 56.0, 3.0, 9.0, 411.0, 914.0,
                    "31U / 31V / 32V; 10 km labelled"),
+        label_case("SF z16.5, 100 m labelled", 37.7749, -122.4312, 16.5, 393.0, 852.0,
+                   "three digit 100 m numbers beside the two digit 1 km ones"),
     ]
+
+
+# ---- pointers to the next 1 km line when it's off screen ----
+
+def rotated_screen(cam, lat, lon, heading):
+    sx, sy = cam.screen(lat, lon)
+    dx, dy = np.asarray(sx) - cam.w / 2, np.asarray(sy) - cam.h / 2
+    r = math.radians(-heading)
+    return cam.w / 2 + dx * math.cos(r) - dy * math.sin(r), cam.h / 2 + dx * math.sin(r) + dy * math.cos(r)
+
+
+def pointer_case(name, lat, lon, zoom, heading, w, h, note):
+    cam = Camera(lat, lon, zoom, w, h)
+    out = []
+    box = (lat - 1e-9, lon - 1e-9, lat + 1e-9, lon + 1e-9)
+    cell = [c for c in cells_in(box) if c.latS <= lat < c.latN and c.lonW <= lon < c.lonE][0]
+    if "1km" in lod(zoom, lat)[1]:
+        e0, n0 = (float(v) for v in to_utm(cell.zone, cell.hemi, lat, lon))
+        assert all(0.02 < v % 1 < 0.98 for v in (e0, n0)), (name, e0, n0)
+        half = math.hypot(w, h) / 2 * metres_per_dp(lat, zoom) * 1.2
+        shrink = LABEL_INSET_DP * 360.0 / cam.size
+        for axis, at in (("easting", e0), ("northing", n0)):
+            below = int(at // 1000) * 1000
+            for value, dist in ((below, int(at) - below), (below + 1000, below + 1000 - int(at))):
+                other = np.linspace(-half, half, 4001) + (n0 if axis == "easting" else e0)
+                la, lo = line_ll(cell, axis, value, other)
+                sx, sy = rotated_screen(cam, la, lo, heading)
+                ins = LABEL_INSET_DP
+                seen = ((sx >= ins) & (sx <= w - ins) & (sy >= ins) & (sy <= h - ins) &
+                        (lo >= cell.lonW + shrink) & (lo <= cell.lonE - shrink))
+                assert seen.sum() == 0 or seen.sum() > 40, (name, axis, value, "too close to call")
+                if seen.any():
+                    continue
+                tla, tlo = line_ll(cell, axis, value, [n0 if axis == "easting" else e0])
+                if not (cell.lonW <= tlo[0] <= cell.lonE):
+                    continue
+                tx, ty = rotated_screen(cam, tla, tlo, heading)
+                # 0 = up the screen, clockwise
+                angle = math.degrees(math.atan2(float(tx[0]) - w / 2, h / 2 - float(ty[0]))) % 360
+                out.append({"axis": axis, "value": value, "text": line_text(value),
+                            "distanceMetres": dist, "angleDegrees": rnd(angle, 3)})
+    return {"name": name, "note": note,
+            "camera": {"lat": lat, "lon": lon, "zoom": zoom, "widthDp": w, "heightDp": h, "headingDegrees": heading},
+            "pointers": out}
+
+
+def pointer_cases():
+    return [
+        pointer_case("SF z18, every 1 km line off screen", 37.7683, -122.4405, 18.0, 0.0, 393.0, 852.0, "all four"),
+        pointer_case("SF z17, heading 30", 37.7683, -122.4405, 17.0, 30.0, 393.0, 852.0, "pointers turn with the map"),
+        pointer_case("SF z15.2, some lines in view", 37.7683, -122.4405, 15.2, 0.0, 393.0, 852.0,
+                     "only the sides with nothing to read get one"),
+        pointer_case("SF z13", 37.7683, -122.4405, 13.0, 0.0, 393.0, 852.0, "lines everywhere, no pointers"),
+        pointer_case("SF z11, 1 km not drawn", 37.7683, -122.4405, 11.0, 0.0, 393.0, 852.0, "no pointers"),
+        pointer_case("Sydney z19 landscape, heading 200", -33.8612, 151.211305, 19.0, 200.0, 852.0, 393.0, "southern"),
+        pointer_case("just west of 12E", 48.1012, 11.9995, 17.5, 0.0, 393.0, 852.0,
+                     "the next easting would be past the zone edge, so nothing points east"),
+        pointer_case("just south of the equator", -0.0021, 36.9032, 17.5, 0.0, 393.0, 852.0,
+                     "the equator reads 00 from the south too"),
+        pointer_case("32V", 60.3921, 5.3221, 18.0, 0.0, 393.0, 852.0, "zone 32 stretched west over Bergen"),
+    ]
+
+
+def place_pointer(w, h, insets, box, angle, obstacles):
+    top, left, bottom, right = (max(POINTER_INSET_DP, i) for i in insets)
+    ux, uy = math.sin(math.radians(angle)), -math.cos(math.radians(angle))
+    cx, cy, hw, hh = w / 2, h / 2, box[0] / 2, box[1] / 2
+    reach = []
+    if ux > 1e-9: reach.append((w - right - hw - cx) / ux)
+    if ux < -1e-9: reach.append((left + hw - cx) / ux)
+    if uy > 1e-9: reach.append((h - bottom - hh - cy) / uy)
+    if uy < -1e-9: reach.append((top + hh - cy) / uy)
+    t = min(reach)
+    p = POINTER_OBSTACLE_PAD_DP
+    while t >= POINTER_MIN_CENTRE_DP:
+        x, y = cx + ux * t, cy + uy * t
+        if not any(x + hw + p > ox and x - hw - p < ox + ow and y + hh + p > oy and y - hh - p < oy + oh
+                   for ox, oy, ow, oh in obstacles):
+            return [rnd(x, 4), rnd(y, 4)]
+        t -= POINTER_STEP_DP
+    return None
+
+
+def pointer_placement_cases():
+    phone, box = (393.0, 852.0), [48.0, 34.0]
+    header, rail, bar = [12.0, 63.0, 369.0, 110.0], [12.0, 183.0, 56.0, 190.0], [95.0, 780.0, 203.0, 40.0]
+    rows = [
+        ("up, nothing in the way", phone, [0, 0, 0, 0], 0.0, []),
+        ("left", phone, [0, 0, 0, 0], 270.0, [header, rail, bar]),
+        ("up, stops under the header", phone, [59, 0, 34, 0], 0.0, [header, rail, bar]),
+        ("down, stops above the buttons", phone, [59, 0, 34, 0], 180.0, [header, rail, bar]),
+        ("up and left, slides off the buttons", phone, [59, 0, 34, 0], 310.0, [header, rail, bar]),
+        ("landscape, clears the camera cutout", (852.0, 393.0), [0, 59, 21, 59], 270.0, []),
+        ("no room left", phone, [0, 0, 0, 0], 180.0, [[0.0, 440.0, 393.0, 412.0]]),
+    ]
+    return [{"name": n, "widthDp": s[0], "heightDp": s[1], "insetsDp": i, "boxDp": box, "angleDegrees": a,
+             "obstaclesDp": o, "centre": place_pointer(s[0], s[1], i, box, a, o)} for n, s, i, a, o in rows]
 
 
 def policy():
@@ -868,9 +983,17 @@ def policy():
         "rowLetters": ROW_LETTERS,
         "evenZoneRowShift": 5,
         "style": {
-            "lineWidthDp": {"100km": 2.0, "10km": 1.3, "1km": 0.8},
-            "labelTextSize": {"100km": 14.0, "10km": 12.0, "1km": 11.0},
-            "labelTextSizeUnit": "pt on iOS, sp on Android (unchanged from today)",
+            "lineWidthDp": {"100km": 3.0, "10km": 2.2, "1km": 1.5, "100m": 0.7},
+            "labelTextSize": {"100km": 17.0, "10km": 15.0, "1km": 14.0, "100m": 12.0},
+            "labelTextSizeUnit": "pt on iOS, sp on Android",
+            "lineCasingDp": 1.0,
+            "labelHaloDp": 2.0,
+        },
+        "pointers": {
+            "insetDp": POINTER_INSET_DP,
+            "minCentreDp": POINTER_MIN_CENTRE_DP,
+            "obstaclePadDp": POINTER_OBSTACLE_PAD_DP,
+            "stepDp": POINTER_STEP_DP,
         },
         "fixtureOnly": {
             "note": "rough label boxes used to set mayDrop on labels that could collide depending on font metrics; not a rendering rule",
@@ -938,6 +1061,8 @@ def main():
         "geometry": geometry_cases(),
         "clip": clip_cases(),
         "visibleLabels": label_cases(),
+        "pointers": pointer_cases(),
+        "pointerPlacement": pointer_placement_cases(),
     }
     with open(out_path, "w") as f:
         f.write(dump(doc))

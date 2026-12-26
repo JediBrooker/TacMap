@@ -5,6 +5,7 @@ import java.math.BigInteger
 /**
  * Hello epoch selection (plans/04 section 14, S3-11).
  *
+ * A just-generated room key starts at a random positive epoch. Otherwise
  * next = max(persisted + 1 (or 1),
  *            unix minutes            if nothing persisted or last close was 4014,
  *            2 * rejected            if last close was 4014)
@@ -38,7 +39,9 @@ internal object HelloEpochPolicy {
         nowMs: Long,
         after4014: Boolean,
         rejected: BigInteger?,
+        initialRoomEpoch: BigInteger? = null,
     ): BigInteger? {
+        if (persisted == null && !after4014 && initialRoomEpoch != null) return initialRoomEpoch
         val candidates = ArrayList<BigInteger>(2)
         if (persisted == null || after4014) {
             candidates += BigInteger.valueOf(Math.floorDiv(nowMs, TIME_FLOOR_UNIT_MS).coerceAtLeast(0L))
@@ -53,9 +56,10 @@ internal object HelloEpochPolicy {
         after4014: Boolean,
         rejected: BigInteger?,
         bgOptIn: Boolean,
+        initialRoomEpoch: BigInteger? = null,
     ): Result = reserve(
         persisted = persisted,
-        floor = floor(persisted, nowMs, after4014, rejected),
+        floor = floor(persisted, nowMs, after4014, rejected, initialRoomEpoch),
         spare = if (bgOptIn) BACKGROUND_SPARE_BLOCK else 0,
     )
 

@@ -489,14 +489,18 @@ class SyncReplayState(
 
     /** A fresh join must observe earlier writes from a departed instance of this room. */
     suspend fun loadOffMain(actorId: String, pubkey: String, io: CoroutineContext): Boolean =
+        loadOffMain(io) { it.load(actorId, pubkey).takeIf { ok -> ok } } == true
+
+    /** Selection of the durable signing key and replay load share one serial operation. */
+    internal suspend fun <T : Any> loadOffMain(io: CoroutineContext, read: (SyncReplayState) -> T?): T? =
         persistenceOrder.withLock {
             // A load is a new room authority. Deferred clean points from an
             // older departed instance may not overwrite its later counters.
             loadedInstanceByStore[instanceStoreKey] = instanceEpoch
             val candidate = SyncReplayState(roomId, filesDir, persistOverride)
-            val ok = withContext(io) { candidate.load(actorId, pubkey) }
-            if (ok) candidate.copyRuntimeTo(this)
-            ok
+            val result = withContext(io) { read(candidate) }
+            if (result != null) candidate.copyRuntimeTo(this)
+            result
         }
 
     private fun beatsCurrent(wireObjectId: String, incoming: VersionStamp): Boolean {
@@ -697,6 +701,7 @@ class SyncReplayState(
         }
     }
 
+    internal val hasSessionHistory: Boolean get() = helloEpochs.isNotEmpty()
     fun getHelloEpoch(actorId: String): String? = helloEpochs[actorId]
 
     fun canAcceptPresence(
@@ -956,7 +961,7 @@ class SyncReplayState(
 
     private val label = "sync/room/$roomId"
 
-    private fun stateFile(): File? {
+    internal fun stateFile(): File? {
         val dir = filesDir ?: return null
         val syncDir = File(dir, "sync_replay")
         val namingKey = SafeStore.keyProvider.key()
@@ -1036,13 +1041,16 @@ class SyncReplayState(
      * written by the old hello reservation: exactly this local actor has an
      * epoch but no actor pin. No remote or ambiguous orphan is migrated.
      */
-    fun load(localActorId: String, localPubkey: String): Boolean {
+    fun load(localActorId: String, localPubkey: String): Boolean =
+        load(localActorId, localPubkey, null)
+
+    internal fun load(localActorId: String, localPubkey: String, resolvedFile: File?): Boolean {
         val identity = validatedLocalIdentity(localActorId, localPubkey) ?: return false
-        return load(identity)
+        return load(identity, resolvedFile)
     }
 
-    private fun load(localIdentity: LocalIdentity?): Boolean {
-        val file = try { stateFile() } catch (_: Throwable) { return false } ?: return true
+    private fun load(localIdentity: LocalIdentity?, resolvedFile: File? = null): Boolean {
+        val file = try { resolvedFile ?: stateFile() } catch (_: Throwable) { return false } ?: return true
         return try {
             when (val result = SafeStore.readOrQuarantine(file, label) {
                 decodeForLoad(JSONObject(it), localIdentity)

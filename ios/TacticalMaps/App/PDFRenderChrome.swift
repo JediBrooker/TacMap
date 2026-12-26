@@ -154,6 +154,8 @@ struct PDFRenderChrome: ViewModifier {
     @ObservedObject var calibration: CalibrationSession
     /// Layers shows its own bake alert while its up
     var layersSheetShowing: Bool
+    /// how far below the safe area top the notices start, ie just under the header
+    var noticeTop: CGFloat = 118
 
     @State private var failureShownFor: String?
     @State private var failureAlert: PDFRenderFailure?
@@ -274,7 +276,7 @@ struct PDFRenderChrome: ViewModifier {
                     .allowsHitTesting(false)
             }
         }
-        .padding(.top, 118)
+        .padding(.top, noticeTop)
     }
 
     private func capsule(_ text: String) -> some View {

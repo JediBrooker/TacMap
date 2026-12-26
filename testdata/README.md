@@ -188,8 +188,9 @@ hand-edit.
 
 Rules (the `policy` block holds the numbers):
 
-- **Levels** are 100 km, 10 km and 1 km. There is no 100 m level and no GZD
-  line level.
+- **Levels** are 100 km, 10 km, 1 km and 100 m. There is no GZD line level. The
+  100 m level has its own user setting (on by default). Off, it is left out of
+  `drawn` and `labelled` and nothing else changes.
 - **Level of detail** is set in dp/pt:
   `spacingDp = metres * 256 * 2^zoom / (2π * 6378137 * cos(lat))`. `zoom` is
   the continuous camera zoom (256 dp tiles, Web Mercator, not rounded) and
@@ -216,8 +217,10 @@ Rules (the `policy` block holds the numbers):
     east edge belongs to the neighbouring cell. So the equator is drawn only
     as the northern N=0 line, and zone 31's central meridian (3E) exists only
     in 31U.
-- **Line label text.** `L` is the finest labelled level among 10 km and 1 km.
-  Every drawn line whose value is a multiple of L's spacing is labelled
+- **Line label text.** `L` is the finest labelled level among 10 km, 1 km and
+  100 m. A line that is only a multiple of 100 m is labelled `%03d` of
+  `(value mod 100000) / 100`, for example E 549300 gives `493`.
+  Every other drawn line whose value is a multiple of L's spacing is labelled
   `%02d` of `(value mod 100000) / 1000`, for example N 4183000 gives `83`,
   N 4170000 gives `70` and E 400000 gives `00`. The rule is the same in both
   hemispheres; southern northings include the 10,000,000 false northing. When
@@ -229,9 +232,11 @@ Rules (the `policy` block holds the numbers):
   visible viewport, not the coverage square. The label region is the
   viewport inset by 16 dp, intersected with the line's zone span pulled in by
   16 dp at each zone edge (band edges are not pulled in).
-- **Line label placement.** An easting label is centred on the north end of
-  its line's visible part inside the label region, rotated -90 degrees as
-  today. A northing label is centred on the west end.
+- **Line label placement.** Every labelled line gets its number at both ends
+  of its visible part inside the label region, so both screen edges can be read.
+  - `end: near` is the north end of an easting and the west end of a northing.
+  - `end: far` is the south end of an easting and the east end of a northing.
+  - Easting labels are rotated -90 degrees at both ends.
 - **Square label placement.** `P` is the square intersected with its cell's
   label region.
   - Skip the label if P's screen bounding box is under 40 dp in either
@@ -242,8 +247,27 @@ Rules (the `policy` block holds the numbers):
     closer.
 - **Declutter.** Place square labels first, then line labels ordered by owner
   level from coarse to fine: eastings from west to east, then northings from
-  north to south. Drop any label whose text box (plus 2 dp) overlaps a label
-  already placed.
+  north to south. All near ends go before any far end, so a far label never
+  pushes a near one out, and 100 m numbers go after everything else. Drop any label whose text box (plus 2 dp) overlaps a
+  label already placed.
+- **Style.** Lines are solid dark ink over a translucent white casing
+  (`lineCasingDp` each side). Numbers have a white outline (`labelHaloDp` each
+  side). Both are there so the grid reads on dark imagery too.
+- **Pointers.** When 1 km lines are drawn, take the 1 km lines either side of
+  the crosshair (camera centre) in the zone it sits in, two eastings and two
+  northings.
+  - A line with less than 1 dp showing in its label region gets a pointer: its
+    number, its distance and an arrow. A line that does show has its own number
+    already, so it gets none.
+  - The distance is from the crosshair's easting or northing cut to whole
+    metres, so it agrees with the coordinate on screen.
+  - The arrow points at the line's crossing with the crosshair's own northing or
+    easting. If that crossing is outside the zone there is no pointer.
+- **Pointer placement.** Slide the pointer's box from the crosshair along the
+  arrow until it meets the viewport inset by `insetDp`, or by the safe area
+  where that is bigger. Then step back `stepDp` at a time until the box plus
+  `obstaclePadDp` clears every control on screen. Closer than `minCentreDp` to
+  the crosshair it is dropped.
 - **Cache.** Rebuild when any of these happens:
   - the drawn or labelled set changes,
   - `|zoom - buildZoom| >= 0.5`,
@@ -282,11 +306,16 @@ What each section asks of a platform test:
 
   Extra pieces outside `bounds` are fine.
 - `visibleLabels` (north-up camera):
-  - Every produced label must match an expected one on kind, key and text,
+  - Every produced label must match an expected one on kind, key, end and text,
     with its anchor within `anchorTolDp` and inside `insetRectDp`.
   - Every expected label with `mayDrop: false` must be produced.
   - `mayDrop` marks labels that might collide depending on font metrics, or
     that are borderline on a size or placement rule.
+- `pointers`: the exact set of `(axis, value)` with `text` and
+  `distanceMetres`, and `angleDegrees` (0 is up the screen, clockwise) within
+  0.1 degrees.
+- `pointerPlacement`: the box centre within 0.01 dp, `null` for dropped.
+  `insetsDp` is top, left, bottom, right and `obstaclesDp` is x, y, w, h.
 
 ## Calibration and import lifecycle contract (WP4 / WP5)
 

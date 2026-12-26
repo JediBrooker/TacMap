@@ -55,11 +55,11 @@ final class MGRSGridOverlayView: UIView {
         let visible = proj.localBounds(of: bounds.insetBy(dx: -4, dy: -4))
 
         ctx.saveGState()
-        ctx.setStrokeColor(MGRSGridRenderer.inkColor.cgColor)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         // fine first so the heavier lines sit on top. One path per level, so
-        // there's no double-inked overlap at piece joins
+        // there's no doubled up casing at piece joins
+        var strokes: [(path: CGPath, width: CGFloat)] = []
         for level in MGRSGridRenderer.Level.allCases.reversed() {
             let path = CGMutablePath()
             for piece in grid.pieces where piece.level == level {
@@ -68,8 +68,19 @@ final class MGRSGridOverlayView: UIView {
                 for p in piece.points.dropFirst() { path.addLine(to: proj.screen(p)) }
             }
             guard !path.isEmpty else { continue }
-            ctx.setLineWidth(MGRSGridRenderer.appliedLineWidth(for: level, screenScale: contentScaleFactor))
-            ctx.addPath(path)
+            strokes.append((path, MGRSGridRenderer.appliedLineWidth(for: level, screenScale: contentScaleFactor)))
+        }
+        // all the casings go down before any ink, otherwise they'd cut the lines they cross
+        ctx.setStrokeColor(MGRSGridRenderer.casingColor.cgColor)
+        for s in strokes {
+            ctx.setLineWidth(s.width + 2 * MGRSGridRenderer.lineCasingDp)
+            ctx.addPath(s.path)
+            ctx.strokePath()
+        }
+        ctx.setStrokeColor(MGRSGridRenderer.inkColor.cgColor)
+        for s in strokes {
+            ctx.setLineWidth(s.width)
+            ctx.addPath(s.path)
             ctx.strokePath()
         }
         ctx.restoreGState()
@@ -88,25 +99,20 @@ final class MGRSGridOverlayView: UIView {
         return s
     }
 
-    /// Dark-grey bold text with a white halo. Easting labels rotated -90 so
+    /// Near-black bold text with a solid white outline. Easting labels rotated -90 so
     /// they run along the line.
     private func drawLabel(_ label: MGRSGridRenderer.PlacedLabel, in ctx: CGContext) {
         let font = MGRSGridRenderer.labelFont(for: label.level)
         let text = label.text as NSString
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: MGRSGridRenderer.labelTextColor]
-        let halo: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(white: 1, alpha: 0.9)]
         let size = textSize(label.text, level: label.level)
 
         ctx.saveGState()
         ctx.translateBy(x: label.anchor.x, y: label.anchor.y)
         if label.isVertical { ctx.rotate(by: -.pi / 2) }
         let origin = CGPoint(x: -size.width / 2, y: -size.height / 2)
-        let o: CGFloat = 1
-        for dx in [-o, o] {
-            for dy in [-o, o] {
-                text.draw(at: CGPoint(x: origin.x + dx, y: origin.y + dy), withAttributes: halo)
-            }
-        }
+        ctx.setLineJoin(.round)
+        text.draw(at: origin, withAttributes: MGRSGridRenderer.haloAttributes(font))
         text.draw(at: origin, withAttributes: base)
         ctx.restoreGState()
     }

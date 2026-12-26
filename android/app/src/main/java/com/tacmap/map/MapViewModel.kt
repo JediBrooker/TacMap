@@ -6,6 +6,7 @@ import com.tacmap.localization.LocalizedMessage
 import android.app.Application
 import android.location.Location
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tacmap.calibration.ActiveMapSelectionStore
@@ -60,9 +61,9 @@ import com.tacmap.calibration.RestoreStatus
 import com.tacmap.mgrs.MgrsFormatter
 import com.tacmap.models.LocationService
 import com.tacmap.models.HeadingService
-import com.tacmap.models.TrackRecordingService
 import com.tacmap.map.render.MapCamera
 import com.tacmap.settings.MapOrientationMode
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -77,7 +78,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -175,7 +175,11 @@ sealed interface CrashSuspect {
  * Cleared by centreOnUser. Coords are bare (lat, lng, zoom) so we
  * don't depend on any particular map SDK.
  */
-class MapViewModel(app: Application) : AndroidViewModel(app) {
+class MapViewModel internal constructor(
+    app: Application,
+    private val packDispatcher: CoroutineDispatcher,
+) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, Dispatchers.IO)
 
     val locationService = LocationService(app)
     val headingService = HeadingService(app) { locationService.lastLocation.value }
@@ -185,6 +189,11 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     val trackRecorder = (app as com.tacmap.app.TacticalApp).trackRecorder
 
+    /** User closed the "add an offline map" prompt. Lives here because MapScreen gets torn
+     *  down on every pause (key lock), which took screen-held state with it and brought
+     *  the prompt back after each app switch, permission dialog or file picker. */
+    val offlinePromptDismissed = MutableStateFlow(false)
+
     // Camera centre published by MapScreen on every camera-idle event.
     private val _cameraLat = MutableStateFlow(0.0)
     val cameraLat: StateFlow<Double> = _cameraLat.asStateFlow()
@@ -193,8 +202,10 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     private val _cameraViewportState = MutableStateFlow<MapViewportState?>(null)
     val cameraViewportState: StateFlow<MapViewportState?> = _cameraViewportState.asStateFlow()
 
-    private val _isBrowsing = MutableStateFlow(false)
-    val isBrowsing: StateFlow<Boolean> = _isBrowsing.asStateFlow()
+    // Keep the live map separate from Unit Sync's own cached-fix policy.
+    private val _mapLocation = MutableStateFlow<Location?>(null)
+    val mapLocation: StateFlow<Location?> = _mapLocation.asStateFlow()
+    private var fixExpiry: kotlinx.coroutines.Job? = null
 
     private val _mapBearingDegrees = MutableStateFlow(0.0)
     val mapBearingDegrees: StateFlow<Double> = _mapBearingDegrees.asStateFlow()
@@ -440,7 +451,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
      *  unbounded sources like OSM. */
     private fun frameCameraFor(source: MapSource) {
         val coverage = source.coverage ?: return
-        val userLoc = lastUserLocation
+        val userLoc = currentMapFix()
         if (userLoc != null && coverage.contains(userLoc.latitude, userLoc.longitude) &&
             !(source is PdfMapSource && source.isPreview)
         ) {
@@ -479,8 +490,8 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     val selectedWaypointId: StateFlow<String?> = _selectedWaypointId.asStateFlow()
     fun selectWaypoint(id: String?) { _selectedWaypointId.value = id }
 
-    private var lastUserLocation: Location? = null
-    private var hasInitialFix = false
+    /** A user move also consumes the one automatic first-fix camera move. */
+    private var initialCentringResolved = false
     /** Last laid-out map viewport (dp), for fitting an imported map's extent. */
     private var lastViewportSize: Pair<Double, Double>? = null
 
@@ -509,7 +520,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             FeatureAccess.isFullVersion.drop(1).collect { onEntitlementChanged() }
         }
         viewModelScope.launch {
-            locationService.lastLocation.collect { loc -> loc?.let(::onUserLocation) }
+            locationService.lastLocation.collect { onUserLocation(it) }
         }
         observeElevation()
     }
@@ -690,7 +701,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         if (frameActive) {
             // OD-F13: the first launch after the upgrade shows the migrated map itself, whole,
             // not wherever the first GPS fix happens to be (same as iOS)
-            source?.coverage?.let { fitCoverage(it); hasInitialFix = true }
+            source?.coverage?.let { fitCoverage(it) }
         }
     }
 
@@ -766,7 +777,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var opened: OfflineTileMapSourceAndroid? = null
             try {
-                withContext(Dispatchers.IO) {
+                withContext(packDispatcher) {
                     // stat'd first, bytes that change under the open never match this key again
                     val size = file.length()
                     val modified = file.lastModified()
@@ -842,7 +853,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             publish(pack, frame = how.reframe && !how.frameActive)
             // OD-F13: the first launch after the upgrade shows the migrated map itself, whole,
             // not wherever the first GPS fix happens to be (same as iOS)
-            if (how.frameActive) pack.coverage?.let { fitCoverage(it); hasInitialFix = true }
+            if (how.frameActive) pack.coverage?.let { fitCoverage(it) }
             true
         }
         PackOpen.Reopen -> {
@@ -1726,9 +1737,8 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             }
             preview = false
         }
-        _isBrowsing.value = true
-        // no first-fix recentre yanking the map off the sheet mid calibration
-        hasInitialFix = true
+        // A first fix must not pull the camera off the sheet during calibration.
+        initialCentringResolved = true
         val manual = pdf.manual
         val embeddedDatum = pdf.embedded?.datum?.id?.takeIf { com.tacmap.calibration.GeoDatums.byId(it) != null }
         return calibration.start(
@@ -1825,7 +1835,6 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             combine(_cameraLat, _cameraLng, opsec.onlineLookups) { lat, lng, enabled ->
                 Triple(lat, lng, enabled)
             }
-                .filter { (lat, lng, _) -> lat != 0.0 || lng != 0.0 }
                 .distinctUntilChanged { old, new ->
                     old.third == new.third &&
                         abs(old.first - new.first) < 0.0001 &&
@@ -1836,9 +1845,8 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
                     // do it if user opted in, and coarsen to ~110m so exact
                     // map centre isn't disclosed. OFF is handled before the
                     // debounce so it immediately cancels any in-flight request.
-                    if (!enabled) {
-                        _centreElevation.value = null
-                    } else {
+                    _centreElevation.value = null
+                    if (enabled && (lat != 0.0 || lng != 0.0)) {
                         delay(400)
                         _centreElevation.value = elevationService.reading(coarsen(lat), coarsen(lng))
                     }
@@ -1857,7 +1865,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         _cameraLat.value = viewport.latitude
         _cameraLng.value = viewport.longitude
         _cameraViewportState.value = viewport
-        if (byUser) _isBrowsing.value = true
+        if (byUser) initialCentringResolved = true
     }
 
     fun onMapBearingChanged(degrees: Double) {
@@ -1906,10 +1914,13 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         return action
     }
 
-    /** Stop recording, tear down the foreground service. */
+    /**
+     * Stop recording. The recorder takes the foreground service down itself: it knows
+     * whether the service has had its start command yet, and stopping it before that
+     * gets the app killed.
+     */
     fun stopTrackRecording() {
         trackRecorder.stop()
-        TrackRecordingService.stop(getApplication<android.app.Application>())
     }
 
     /** Permanently remove a saved track after the UI has obtained destructive
@@ -1920,10 +1931,27 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         return trackRecorder.discard()
     }
 
-    private fun onUserLocation(loc: Location) {
-        lastUserLocation = loc
-        if (!hasInitialFix) {
-            hasInitialFix = true
+    private fun fixLifetimeMillis(loc: Location): Long {
+        val age = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
+        return if (age in 0L until 30_000L) 30_000L - age else 0
+    }
+
+    private fun currentMapFix() = _mapLocation.value?.takeIf { fixLifetimeMillis(it) > 0 }
+
+    private fun onUserLocation(loc: Location?) {
+        fixExpiry?.cancel()
+        val remaining = loc?.let(::fixLifetimeMillis) ?: 0
+        if (loc == null || remaining <= 0 || loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0) {
+            _mapLocation.value = null
+            return
+        }
+        _mapLocation.value = loc
+        fixExpiry = viewModelScope.launch {
+            delay(remaining)
+            _mapLocation.value = null
+        }
+        if (!initialCentringResolved) {
+            initialCentringResolved = true
             // Centre on user on first fix, unless a bounded map (PDF) is
             // active and user is off it - keep the import framing so the
             // PDF stays visible.
@@ -1935,8 +1963,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun centreOnUser() {
-        val loc = lastUserLocation ?: return
-        _isBrowsing.value = false
+        val loc = currentMapFix() ?: return
         rememberProgrammaticCamera(loc.latitude, loc.longitude, 15.0)
         _pendingCameraTarget.value = Triple(loc.latitude, loc.longitude, 15f)
         // Preserve the phone's live orientation while recentering in Heading Up.
@@ -1955,9 +1982,9 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Fly camera to arbitrary coord. Used by waypoint list's "fly to"
-     *  rows. Enters browse mode so header shows map centre not user. */
+     *  rows. A later GPS fix must respect that choice. */
     fun flyTo(lat: Double, lng: Double, zoom: Float = 15f) {
-        _isBrowsing.value = true
+        initialCentringResolved = true
         rememberProgrammaticCamera(lat, lng, zoom.toDouble())
         _pendingCameraTarget.value = Triple(lat, lng, zoom)
     }
@@ -1993,12 +2020,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val headerCoordinate: Pair<Double, Double>
-        get() = if (_isBrowsing.value) {
-            _cameraLat.value to _cameraLng.value
-        } else {
-            lastUserLocation?.let { it.latitude to it.longitude }
-                ?: (_cameraLat.value to _cameraLng.value)
-        }
+        get() = _cameraLat.value to _cameraLng.value
 
     override fun onCleared() {
         cleared = true

@@ -46,6 +46,8 @@ async function reply(ws: WebSocket, frame: Record<string, unknown>): Promise<any
 // every id that went out after the hash pin, pinned to the source hash it
 // shipped with. when you bump the id add the new pair here, never edit one
 const SHIPPED_RELEASES: Record<string, string> = {
+  "tacmap-sync-3.2.0-minimal-members": "b8bf41ff5dc632994cb4f0ea37f1d42005015d77e2eb9c48eb886bf176988149",
+  "tacmap-sync-3.1.0-private-upgrade": "b0ada58262cb50b2df98b1ce1b3102095526300980837d9ce64f8c2bba106c5c",
   "tacmap-sync-3.0.1-epoch-floor": "24ba66f78e5dd2aef34d86b31c56300968d9ff6b5477b99c7757c8227a004eeb",
 }
 // ids that shipped before the hash pin, so nothing to pin them to. fifo1
@@ -127,6 +129,13 @@ describe("relay limits contract", () => {
     expect(page.length).toBeLessThanOrEqual(RELAY_LIMITS.SNAPSHOT_FRAME_BYTES)
     const frame = JSON.stringify({ t: "put", ...record, rid: "r".repeat(64) })
     expect(frame.length).toBeLessThanOrEqual(RELAY_LIMITS.MAX_FRAME_BYTES)
+  })
+
+  it("keeps Worker request logging and Logpush disabled on deployments that accept legacy URLs", () => {
+    const config = JSON.parse(stripJsonc(wranglerConfig))
+    expect(config.observability).toEqual({ enabled: false })
+    expect(config.logpush).toBe(false)
+    expect(config.tail_consumers ?? []).toEqual([])
   })
 
   it("matches the per-IP limiter defaults in wrangler.jsonc", () => {

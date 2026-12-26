@@ -36,11 +36,42 @@ final class SyncManagerSessionTests: XCTestCase {
         let request = harness.socket.request
         XCTAssertEqual(request.url?.path, "/v3/room/\(harness.keys.roomId)")
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Protocol"), "3")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Room-Id"), harness.keys.roomId)
         XCTAssertEqual(manager.status, .connecting)
         harness.connect()
         XCTAssertEqual(manager.status, .connected)
         XCTAssertEqual(harness.socket.sent(type: "hello").count, 1)
         XCTAssertNil(manager.lastError)
+    }
+
+    func testSelfHostedRelayRequiresAnExactOriginOptIn() throws {
+        let other = try SyncManagerHarness(relay: SyncManager.relayBase + ":8443")
+        defer { other.tearDown() }
+        other.join()
+        XCTAssertEqual(other.socket.request.url?.path, "/v3/room/\(other.keys.roomId)")
+        XCTAssertEqual(other.socket.request.value(forHTTPHeaderField: "X-Room-Id"), other.keys.roomId)
+    }
+
+    func testHostedV3DoesNotDiscloseRoomOnJoinOrRetry() throws {
+        let hosted = try SyncManagerHarness(relay: " WSS://TACMAP-SYNC.CHRISTIANBROOKER.WORKERS.DEV:443/v3/room/ ")
+        defer { hosted.tearDown() }
+        hosted.randomValue = 1.0
+        hosted.join()
+        func checkUpgrade() {
+            let request = hosted.socket.request
+            XCTAssertEqual(request.url?.absoluteString, SyncManager.relayBase + "/v3/connect")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Room-Id"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Protocol"))
+            XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(hosted.keys.authToken)")
+        }
+        checkUpgrade()
+        hosted.socket.remoteClose(code: 1006)
+        hosted.pump()
+        hosted.pump(1_000)
+        XCTAssertEqual(hosted.socketCount, 2)
+        checkUpgrade()
+        hosted.connect()
+        XCTAssertEqual(hosted.manager.status, .connected)
     }
 
     // MARK: op-nack (S6-03, S3-15, S3-02, S6-01)
@@ -338,6 +369,9 @@ final class SyncManagerSessionTests: XCTestCase {
     }
 
     func testStaleHelloEpochEscalatesFromTheTimeFloor() throws {
+        // An existing membership with no saved epoch needs the recovery floor.
+        harness.join()
+        manager.leave()
         harness.join()
         harness.beginSnapshot()
         harness.page([])
@@ -345,15 +379,31 @@ final class SyncManagerSessionTests: XCTestCase {
         let firstVs = try XCTUnwrap(harness.lastHello?["vs"] as? String)
         let first = try XCTUnwrap(UInt64(firstVs.prefix(16), radix: 16))
         XCTAssertEqual(first, UInt64(harness.scheduler.wallMs / 60_000),
-                       "a fresh replay state starts at the unix-minute floor, not 1")
+                       "a returning identity without an epoch uses the recovery floor")
         harness.socket.remoteClose(code: 4014)
         harness.advanceUntilNewSocket()
-        XCTAssertEqual(harness.socketCount, 2)
+        XCTAssertEqual(harness.socketCount, 3)
         harness.beginSnapshot(seq: 2)
         harness.page([])
         harness.endSnapshot(seq: 2)
         let secondVs = try XCTUnwrap(harness.lastHello?["vs"] as? String)
         XCTAssertEqual(UInt64(secondVs.prefix(16), radix: 16), first * 2)
+    }
+
+    func testNewRoomEpochOmitsJoinMinuteAndStillRecoversAfter4014() throws {
+        harness.join()
+        harness.beginSnapshot()
+        harness.page([])
+        harness.endSnapshot()
+        let first = try XCTUnwrap(UInt64(try XCTUnwrap(harness.lastHello?["vs"] as? String).prefix(16), radix: 16))
+        XCTAssertTrue((1...0x00ff_ffff).contains(first))
+        harness.socket.remoteClose(code: 4014)
+        harness.advanceUntilNewSocket()
+        harness.beginSnapshot(seq: 2)
+        harness.page([])
+        harness.endSnapshot(seq: 2)
+        let second = try XCTUnwrap(harness.lastHello?["vs"] as? String)
+        XCTAssertEqual(UInt64(second.prefix(16), radix: 16), max(first * 2, UInt64(harness.scheduler.wallMs / 60_000)))
     }
 
     // MARK: watchdogs and heartbeat (S2-03, S3-05)
@@ -622,6 +672,16 @@ final class SyncLegacyV2SessionTests: XCTestCase {
     override func tearDown() async throws {
         harness?.tearDown()
         harness = nil
+    }
+
+    func testHostedV2KeepsItsOriginalRouteAndToken() throws {
+        let old = try SyncManagerHarness(joinCode: "2:" + Self.code, relay: SyncManager.relayBase)
+        defer { old.tearDown() }
+        old.join()
+        let request = old.socket.request
+        XCTAssertEqual(request.url?.absoluteString, SyncManager.relayBase + "/room/" + Self.v2Keys!.roomId)
+        XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.v2Keys!.authToken)")
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Room-Id"))
     }
 
     private func connectV2() {

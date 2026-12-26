@@ -93,12 +93,20 @@ ciphertext.
 
 - The **routing room ID** (a 256-bit value derived from your join code; not
   directly reversible, but it doubles as an offline *verifier* for guessed
-  codes - see *Your join code is the whole ballgame*, below).
+  codes - see *Your join code is the whole ballgame*, below). The updated
+  apps use a constant `/v3/connect` path on the hosted relay. The Worker
+  computes the same routing ID from the existing bearer token. Older v3
+  clients, v2 rooms and unlisted self-hosted origins still include a room ID
+  in their URL. Keep request and header logging disabled on every route.
 - The room **authorization token** during each connection handshake and the hash
   retained for later room admission checks. This token is distinct from the
   mission-payload encryption key but is also derived from the join code.
 - The **IP addresses** of connected devices, and therefore approximate
-  geographic origin.
+  geographic origin. Cloudflare and the front-end Worker still see the
+  source address on each connection. In the 3.2 private mode the Worker
+  forwards it to the room only if the room requests first admission and
+  the per-IP creation limit is configured. The compatibility mode and
+  earlier releases can forward it on every join.
 - **Traffic metadata:** when devices connect, how often they send, message sizes
   and timing.
 - That a set of devices **belong to the same room** (co-membership).
@@ -106,8 +114,9 @@ ciphertext.
   acknowledgements, and delete/control message types around encrypted payloads.
 - Public actor keys, actor/session identifiers, signatures, and the signed
   session announcements used by clients to display relay-reported membership.
-  The same persistent device signing public key is advertised across rooms;
-  room-scoped actor IDs do not prevent cross-room device correlation.
+  Updated clients choose a separate Ed25519 key for each new v3 membership
+  on that device. Older clients and previous memberships can still advertise
+  the same public key across rooms. IP addresses and timing remain visible.
 - TacMap Chat's clear sender/session/key ID and whether a frame is **Entire
   room** or **Selected unit**. For a selected-unit frame it also sees the exact
   recipient actor/session/key ID. It sees ephemeral X25519 public keys and
@@ -134,30 +143,42 @@ and daily while anyone is connected; no message traffic writes it more than
 once an hour, but a device that keeps reconnecting writes it on each
 disconnect), the latest sealed record of each
 synced object, tombstones (the sealed, signed delete proof with its signer's
-public key and session ID), and one pin per device actor (public key, first-seen
-time, the hour of its latest session announcement, and that signed
-announcement). Once idle expiry drops a pin, the relay keeps that device's
-epoch floor instead: its pseudonymous room-scoped actor ID and the number
-(epoch) of its latest accepted session, nothing else. It also keeps relay-only
-bookkeeping rows: the hour each delete landed, the time of the last idle
+public key and session ID), and one pin per device actor. In 3.2 a pin holds
+the public key, latest session number, and hour of the latest accepted
+announcement. A signed announcement remains on the live socket through
+hibernation so that new arrivals can verify the sender. Older pins can retain
+the full announcement and exact first-seen time until the next valid, newer
+session or idle expiry. In a continuously active room this can be indefinite.
+
+Idle expiry replaces each pin with its replay floor, consisting of a
+pseudonymous room-scoped actor ID and the latest session number. The relay
+also keeps the hour each delete landed, the time of the last idle
 expiry, the sequence number of the last expiry or compaction, the newest
 session-announcement hour among the device pins dropped at expiry (one value,
 no device identity), an index marker (0 in rooms created since SP1; in older
 rooms the hour the relay first indexed their deletes, which is about the SP1
 deploy time, not the room's creation), and a marker while an expiry pass is
-unfinished. No stored time that outlives idle
-expiry records when the room was created (device pins, with their first-seen
-times, go at expiry). An epoch floor holds no time either, but current apps
-start a device's session number at the Unix minute of its first session in the
-room and only count up from there, so a floor shows that the device joined no
-later than that minute (roughly when, for a device with few sessions since).
-Presence, chat, and chat keys are never written to storage.
+unfinished. Updated apps start a newly created room key's counter at a
+random value independent of the clock. Existing counters keep advancing.
+Older clients, a restored key without a counter, or recovery from a stale
+session can still produce counters based on Unix minutes. These can suggest
+when a device joined. Presence, chat, and chat keys are never written to
+the room database.
+
+**Cloudflare recovery.** The following timers describe active storage.
+Cloudflare supports [point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)
+of the SQLite database, including key-value records, over the preceding
+30 days. An earlier state can remain recoverable after a full purge.
+A test with isolated synthetic data restored a deleted record and a cleared
+room. Recovery also rolled back later sequence numbers. A restore could
+undo deletions and replay protection. The relay exposes no recovery
+operation. Code rollbacks must leave the database in place.
 
 - About 7 days after the last recorded activity, with no connection open, the
   relay deletes every live object and swaps every actor pin for its epoch
   floor. A room that never stored an object or a delete and in which no
   device ever announced a session (a legacy v2 room nobody wrote to, or a
-  drive-by connection) is deleted entirely. Otherwise, rooms used only for
+  drive-by connection) is cleared from live storage. Otherwise, rooms used only for
   position sharing or chat included, the relay keeps the token
   hash, protocol, sequence and high-water values, counters, last-activity time,
   the bookkeeping above, the floors and tombstones, so a device that returns
@@ -168,16 +189,17 @@ Presence, chat, and chat keys are never written to storage.
   its floor back into a pin.
 - About 90 days after the last recorded activity (or after the last idle
   expiry, if no activity was ever recorded), with no connection open, the
-  relay deletes everything it still holds for the room: token hash, counters,
-  timestamps, bookkeeping, epoch floors and every remaining tombstone. Nothing
-  is left. Any recorded activity in between restarts both clocks. A device that comes back after that finds a fresh, empty room: its
+  relay clears the live room, including the token hash, counters, timestamps,
+  bookkeeping, replay floors, and all remaining tombstones. Any recorded
+  activity in between restarts both clocks. A device that comes back after
+  that finds an empty room. Its
   sequence fence is lower than the one it saw before, so the app shows the
   rollback warning, and a device whose version counters had run more than
   10,000 ahead gets counter-window rejections. Treat it as a new room and move
   to a new join code. In legacy v2 rooms whoever connects first afterwards pins
   the fresh room, as at idle expiry before SP1; v3 room IDs are bound to the
   join code. See §7,
-  *Expired rooms are remembered for up to 90 days*.
+  *Idle rooms retain metadata*.
 - In v3 rooms a tombstone is deleted once it is 30 days old **and** its author
   device is not connected now and has not started a session (signed hello)
   in the last 30 days. Once idle expiry has dropped the device
@@ -264,7 +286,7 @@ that an existing user already stored.
 | `a.tile.opentopomap.org`, `b.tile.opentopomap.org`, `c.tile.opentopomap.org` | OpenTopoMap community topo tiles (the one keyless style) | Selecting the OSM-Topo style with online basemaps enabled | Your IP + requested tile coordinates = your AO | **Off** until online basemaps are enabled | Leave the gate off; use offline packs |
 | `api.open-meteo.com/v1/forecast` | Weather lookup | Opening the weather dialog after enabling online lookups | Your IP + the map-centre coordinate, coarsened to roughly 110 m | **Off** until online lookups are enabled | Leave online lookups off |
 | `api.open-meteo.com/v1/elevation` | Elevation, terrain heatmap + elevation profile | Elevation/terrain features, or opening a line's elevation profile, after enabling online lookups | Your IP + the map-centre coordinate coarsened to roughly 110 m for elevation, a 24 × 24 coordinate grid coarsened to roughly 11 m covering the visible area for terrain, or up to 200 points coarsened to roughly 11 m along the profiled line (which reveals the route or sight line) | **Off** until online lookups are enabled | Leave online lookups off |
-| Place-name search — iOS `MKLocalSearch` (Apple), Android platform `Geocoder` | Turning a typed place name into a coordinate | Typing 2+ non-coordinate characters in Search after online lookups are enabled | Your IP + the search string; iOS also supplies the camera region and Android can supply a location bias. These can reveal your AO (for example, searching a FOB/village name) | **Off** until online lookups are enabled; coordinate-shaped text stays local | Leave online lookups off; navigate by MGRS/grid instead |
+| Place-name search — iOS `MKLocalSearch` (Apple), Android platform `Geocoder` | Turning a typed place name into a coordinate | Tapping **Search online places** for non-coordinate text (2+ characters) with online lookups enabled | Your IP + the search string; iOS also supplies the camera region and Android can supply a location bias. These can reveal your AO (for example, searching a FOB/village name) | **Off** until online lookups are enabled; coordinate-shaped text stays local | Leave online lookups off; navigate by MGRS/grid instead |
 | Sync relay (default: `tacmap-sync.<...>.workers.dev`) | Encrypted unit sync and live TacMap Chat transport | Joining a sync room | Encrypted mission/chat payloads; routing ID; admission token during the handshake; clear envelope, actor/session/key IDs, chat scope and selected recipient, request/acknowledgement and control fields; your IP and traffic timing/size (see §4) | Off until you join a room | Self-host the relay; see §8 |
 | Apple App Store / Google Play | Ownership reconciliation, product details, purchase, restore, redemption | App launch and throttled foreground refresh; product/price loading while a paywall is visible; user purchase/restore/redeem actions | Standard store account, app/product, transaction/token, device, IP, timing, and diagnostic metadata; no map, location, or Unit Sync payload | Lifecycle reconciliation can occur even when OPSEC gates are off | Airplane mode or external network policy is the only complete suppression; see ADR-003 |
 
@@ -374,8 +396,8 @@ During that pan the app fetched tiles the whole time — every request went to
 basemap-tile contact to any Apple map host** (`*.ls.apple.com`, `gspe*`,
 `cdn.apple-mapkit`). So on iOS the AO no longer leaks to Apple *through the
 basemap*. (One thing still can: place-name **search** uses `MKLocalSearch`,
-which sends the query you type and camera region to Apple's servers - but only if you enable
-online lookups and use the search box. See §5.) What the online-basemaps gate now buys
+which sends the submitted query and camera region to Apple’s servers when you enable
+online lookups and tap **Search online places**. See §5.) What the online-basemaps gate now buys
 you is the ordinary thing it says: with it off, the app makes no basemap tile
 request of any kind, and an imported offline pack or GeoPDF genuinely hides your
 AO — there is no Apple fetch underneath it any more.
@@ -407,8 +429,8 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
 - **A coerced relay can suppress or roll back, not just observe.** AEAD stops the
   relay forging a blob, replaying it under a different id, or moving it between
   rooms (§4), and **every mutation is now signed** on top: presence carries a
-  per-device signature over a session-bound monotonic counter, and object writes/deletes carry
-  a per-device signature bound to the object id + version (a delete is a *sealed,
+  signature over a session-bound monotonic counter, and object writes/deletes carry
+  a signature bound to the object id + version (a delete is a *sealed,
   signed proof*, so a relay with no room key can't forge one at all). So a relay
   can't forge a deletion or replay an older object version to a client that
   already tracks that object. A persisted accepted-hello epoch only rejects
@@ -528,10 +550,17 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   target opens, Home, recents or screen off), and closing the sheet back into
   TacMap locks nothing. While that sheet is up the mission stores stay attached,
   the key stays cached and Unit Sync keeps processing. Before clearing the cache,
-  Android waits up to two seconds for Unit Sync sealed writes already queued on
+  Android gives a recording you just started up to 0.3 seconds to finish
+  preparing its encrypted log. TacMap requests the location service as soon
+  as you tap Start with the required permissions while the app is visible.
+  The service can show STARTING during preparation. It only starts listening
+  for GPS once the log is ready. If the key locks before preparation finishes,
+  the start is interrupted. Wait for REC before putting the phone away.
+  Android then waits up to two seconds for Unit Sync sealed writes already queued on
   its persistence worker, which normally includes the presence clean point; if
   another sync write holds the store at that moment, the clean point fails
-  closed instead and the next reload applies the safe presence floor. Once cleared, the
+  closed instead and the next reload applies the safe presence floor. A recording
+  start whose log becomes ready during that wait is kept as well. Once cleared, the
   general key is not unwrapped again in either mode until the foreground unlock
   (device-mode resume, the App Lock PIN, a platform credential or a confirmed
   protection change). A write still in flight behind the lock fails closed
@@ -558,19 +587,47 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   the auth-bound key as well as App Lock), but do not defend retained memory
   against code executing inside a compromised process.
 
+  On Android, the ongoing recording notification disappears when its service
+  stops. If a start fails or a recording stops unexpectedly, TacMap checks
+  whether any resumed window can show the interruption on an unlocked map.
+  If none can, it posts a separate alert. When locking the mission key cuts
+  a start short, TacMap clears the key cache before checking for a visible map.
+  The alert says whether recording failed to start or stopped. For a start
+  cut short by locking, it also mentions closing TacMap or locking the device.
+  It omits locations, track names, and the original error text, which can
+  contain a file path. The in-app reason stays in memory until dismissed,
+  replaced, or lost when the process ends.
+
+  Both TacMap notifications and the "Track recording alerts" channel must
+  be enabled for the alert to appear. Unlike TacMap's other notifications,
+  this alert can make a sound, vibrate or light the screen by default. To
+  keep it quiet, silence or turn off the "Track recording alerts" category
+  in Android's notification settings for TacMap. Silencing it does not
+  affect the message TacMap shows in the app. Device and channel settings
+  also control what appears on the lock screen. Tapping or swiping
+  away the alert dismisses it. When you return via the app icon, TacMap
+  clears the alert once the map can show the interruption, past App Lock
+  and the mission key prompt. A new recording start also clears it.
+  If Android ends the process, for example after a permission change,
+  TacMap cannot post a new alert. An earlier alert can survive a restart
+  even though the in-app reason is gone.
+
   On iOS the App Lock view is shown in its own window above alert level in every
   scene of the app, and so is the "Mission data locked" screen shown while the
   mission-data key is locked (with the auth-bound key, after every trip out of the
   foreground), so either one also covers whatever TacMap had presented when it
   locked: sheets (Unit Sync with the join code, waypoint and drawing lists, the
-  map library, export), the system share sheet, file pickers and alerts. Those
+  map library, export, saved tracks), the system share sheet, file pickers and
+  alerts. Those
   stay presented underneath (nothing is dismissed, so they are back after unlock)
   but while locked they cannot be seen or touched, are hidden from VoiceOver, and
   lose text-input focus; if anything underneath claims keyboard focus while
   locked, the lock window takes it back. App Lock comes first; once its PIN is
   entered, the mission data screen takes its place in the same window until the
   key is unlocked, so a sheet left open is never uncovered in between. TacMap Chat
-  is still closed and its secrets cleared on lock. App Lock arms when the app
+  is still closed and its secrets cleared on lock. An export that is still being
+  prepared when the mission-data key locks is stopped and no file is written; one
+  that is already prepared stays, with its share sheet, underneath. App Lock arms when the app
   enters the background, not on a transient `.inactive`; the auth-bound key locks
   on any `.inactive`. Prompts drawn by iOS itself (permission alerts, Face ID) are
   outside the app and can still appear above it. Alerts TacMap raises while one of
@@ -582,6 +639,25 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   Overwritten plaintext from a pre-encryption build is replaced in place by an
   atomic rename. On flash storage the old blocks may survive until wear-levelling
   reclaims them, protected only by the platform's own full-disk encryption.
+
+  Recorded tracks stay on the device until you discard them. Each fix is sealed
+  and appended to the current log as it arrives. Starting another recording no
+  longer requires exporting or discarding the previous outing: it is kept, still
+  sealed, in Saved Tracks. Older outings therefore accumulate, with their per-fix
+  timestamps, until you remove them there. A finished log normally has a sealed
+  summary that binds it to a digest of its exact bytes, and TacMap will not archive
+  or record over a log that fails that check. (If the summary cannot be written,
+  for example because storage is full, the outing is kept and can be exported, and
+  the summary is written when the next recording starts; a restart before then
+  shows it as an interrupted recording.) Treat this as protection against
+  accidental damage and silent overwrite, not as tamper-proofing: anyone who can
+  write to the app's storage can delete a summary, after which the log reads as an
+  interrupted recording, and the order of fixes in an interrupted log is not
+  authenticated. If some fixes in the current log cannot be opened, the ones that
+  can are shown and can be exported as a recovered track; that log is never given
+  a summary or archived, and has to be discarded before a new recording starts. A
+  log whose fixes all open but which no longer matches its summary is treated as
+  altered and is not offered for export.
 
   Per-room Chat and rollback-state files, and on Android the sealed legacy-v2
   wire-id casing file (object UUIDs only, no content), use DEK-bound opaque
@@ -909,7 +985,7 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   to be async-signal-safe (no allocation or crypto), and doing keystore crypto
   inside a crash handler is fragile. Stack traces rarely contain coordinates but
   can carry an imported map's file name; clear it if that matters.
-- **Expired rooms are remembered for up to 90 days.** A room that ever stored
+- **Idle rooms retain metadata.** A room that ever stored
   anything, or in which any device announced a session (so every v3 room
   that was actually used, position sharing only included), keeps about a
   dozen small relay rows (token hash, sequence and
@@ -917,18 +993,16 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   one epoch floor per device (room-scoped device ID and latest session number)
   after idle expiry, so devices returning within that time resume cleanly and
   old sessions stay refused (§4).
-  They hold no mission content, but until they go they show that the room
-  existed, roughly when it was last used, how many devices took part and,
-  through each floor, when each device joined at the latest, and the token
-  hash lets whoever holds relay storage confirm a join-code guess just as the
-  routing ID does (see *A weak join code*). After 90 days with no activity the relay deletes
-  all of it; rooms that never stored anything and never saw a session
-  announcement go at 7 days. Room creation is
-  only rate limited per IP address, so relay storage holds rows for every room
-  used in the last 90 days. A device returning after the purge gets the
-  rollback warning and must move to a new join code (§4). If even 90 days is
-  too long for an operation, self-host and wipe the relay's storage when the
-  operation ends.
+  These records indicate that the room existed, roughly when it was last
+  used, and how many identities took part. Time-based counters can also
+  suggest when someone joined. The token hash can confirm guesses of the
+  join code (see *A weak join code*). The relay clears the active room after
+  about 90 idle days, or about seven for an unused room with no records or
+  sessions. Activity restarts the idle timers. Earlier database states may
+  still be recoverable for up to 30 days after a purge (§4). A device returning
+  after a purge can see a rollback warning. Move to a new join code. If the
+  retention period is too long, choose a hosting arrangement whose active
+  storage, backups, and recovery policies meet the needs of the operation.
 - **A room member can get another member's connection dropped.** When the
   relay's room-wide processing backlog is full it closes the connection with
   the largest backlog. A member who runs several device identities can keep
@@ -996,8 +1070,8 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   detaches mission stores, lets the queued clean point seal and then clears the
   general key cache. Without the eligible presence bridge, the socket closes
   without a signed leave; with it, only presence continues. The joined room is kept,
-  v2 or v3, with or without location sharing: the derived room keys, the device signing seed and the replay-state
-  object stay **in memory only**, and the app reconnects by itself once the
+  with or without location sharing. The app retains the derived room keys, the
+  active signing seed and the replay state in memory. It reconnects once the
   key is unlocked and fresh stores are attached. On iOS a transient
   `.inactive` scene phase (Control Center, a notification banner) keeps the
   socket, chat key and inbound processing when the key stays unlocked
@@ -1020,18 +1094,22 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
   mission frames are adopted. The background
   presence bridge has no recorder-key access and does not decrypt/adopt mission
   frames; its bounded structural snapshot drain is scratch only.
-- **Peer device keys are authenticated; human identity remains out-of-band.** Each
-  device holds a per-device Ed25519 key and signs every **presence** update *and*
-  every **object write/delete**, chat-key advert, and chat frame; the first time you see a client id you pin its
-  public key (trust-on-first-use), and every later message from that id - presence
-  or object - must carry a valid signature under the pinned key. So one room member
-  **cannot** impersonate another *established* device: not its callsign/position,
-  and not a waypoint/drawing edit or deletion attributed to it (a changed key is
-  rejected as a possible swap). What this does **not** stop: anyone holding the
-  join code can still introduce a brand-new fake client id with its own key - TOFU
-  can't distinguish a genuinely new peer from a fake one, so room membership
-  remains the trust boundary (§7). Out-of-band identity confirmation (comparing
-  pinned key fingerprints) is the remaining hardening.
+- **Signing keys identify memberships.** An updated device generates its own
+  signing key for each new v3 room. It reuses that key for reconnects, signed
+  deletes, presence and chat. Existing v3 memberships and v2 keep their device
+  key. A sealed record beside replay history stores the choice. If the device
+  cannot recover the key or reconcile signed history, joining stops. Unlock
+  mission data and try again. Restore matching local data and keys if available.
+  A clean install with no surviving evidence creates a new identity.
+- **Older peers can stay in the room.** They verify the same signed messages.
+  Installing an older app on the *same device* is different. It only knows the
+  device key and can appear as a different member in a newly scoped room.
+  Reinstalling the updated client with the saved state restores its room key.
+- **People still need to verify who is behind a key.** The app pins a peer's
+  public key on first use and checks signatures on subsequent messages. A
+  member with the code can introduce a new identity. Confirm identities
+  out of band when it matters.
+
 - **A weak join code.** The 210k-iteration stretch raises the cost of guessing,
   but a short or predictable code is still guessable - offline, against the
   relay-visible routing ID, and once per code for the whole user base because
@@ -1110,7 +1188,9 @@ Stated plainly, because a tool that hides its limits cannot be trusted.
 - **Self-host the sync relay** so no traffic transits an account you do not
   control. The relay is a single Cloudflare Worker + Durable Object
   (`sync/src/index.ts`); deploy it to your own account and configure the relay endpoint in your
-  deployment/build. The distributed app has no user-editable relay URL setting. It stores/forwards encrypted mission objects, but only
+  deployment/build. Follow the [dual-route deployment steps](../sync/README.md#deploying-and-self-hosting)
+  to opt in to the fixed path after upgrading the Worker. The distributed app
+  has no user-editable relay URL setting. It stores/forwards encrypted mission objects, but only
   forwards live Chat frames. It still handles the clear admission, envelope,
   actor/session/key, Chat scope/selected-recipient, acknowledgement, and
   control metadata described in §4.

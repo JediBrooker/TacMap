@@ -19,7 +19,7 @@ class TrackLogTest {
     private val sealedLabels = mutableSetOf<String>()
 
     @Before fun installTestKey() {
-        SafeStore.keyProvider = SafeStore.KeyProvider { testKey }
+        SafeStore.keyProvider = SafeStore.KeyProvider { testKey.copyOf() }
         SafeStore.migrationPolicy = object : SafeStore.MigrationPolicy {
             override fun isSealedOnly(label: String) = label in sealedLabels
             override fun markSealedOnly(label: String) { sealedLabels += label }
@@ -36,7 +36,7 @@ class TrackLogTest {
 
     private fun tempFile(): File = File(Files.createTempDirectory("tracklog").toFile(), "recording.ndjson")
 
-    private fun preparedFile(): File = tempFile().also(TrackLog::truncate)
+    private fun preparedFile(): File = tempFile().also(TrackLog::prepareEmpty)
 
     private fun append(file: File, point: TrackPoint) = TrackLog.append(file, point, testKey)
 
@@ -57,6 +57,27 @@ class TrackLogTest {
         assertFalse(recovered.hadLegacyLines)
     }
 
+    @Test fun writeThatFailsHalfWayIsRolledBack() {
+        val f = preparedFile()
+        append(f, pt(0))
+        val before = f.readBytes()
+
+        // what a disk filling up mid record looks like: some of the bytes land, then it throws
+        val failure = runCatching {
+            TrackLog.appendDurably(f, "v1:half-a-record\n".toByteArray()) { out, data ->
+                out.write(data, 0, data.size / 2)
+                throw java.io.IOException("No space left on device")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertTrue("the torn half must not stay at the tail", before.contentEquals(f.readBytes()))
+
+        append(f, pt(1))
+        val recovered = TrackLog.read(f)
+        assertEquals(listOf(pt(0), pt(1)), recovered.points)
+        assertFalse(recovered.hadInvalidLines)
+    }
+
     @Test fun everyLineOnDiskIsSealed() {
         val f = preparedFile()
         (0 until 3).forEach { append(f, it.let(::pt)) }
@@ -70,13 +91,29 @@ class TrackLogTest {
         assertTrue(TrackLog.read(File("/nonexistent/does/not/exist.ndjson")).points.isEmpty())
     }
 
-    @Test fun truncateStartsFresh() {
+    @Test fun preparingAnEmptyLogCanNeverReplacePriorPoints() {
         val f = preparedFile()
         (0 until 5).forEach { append(f, pt(it)) }
-        TrackLog.truncate(f)
-        assertTrue(TrackLog.read(f).points.isEmpty())
-        append(f, pt(99))
-        assertEquals(listOf(pt(99)), TrackLog.read(f).points)
+        assertTrue(runCatching { TrackLog.prepareEmpty(f) }.exceptionOrNull() is java.io.IOException)
+        assertEquals((0 until 5).map { pt(it) }, TrackLog.read(f).points)
+    }
+
+    @Test fun largeLogAndTornFinalLineRecoverAcrossBufferBoundaries() {
+        val f = preparedFile()
+        append(f, pt(1))
+        val sealed = f.readText()
+        f.writeText(sealed.repeat(800) + "v1:partial")
+        val result = TrackLog.read(f)
+        assertTrue(result.hadInvalidLines)
+        assertEquals(List(800) { pt(1) }, result.points)
+    }
+
+    @Test fun overlongRecordIsRejectedWithoutReplacingTheOriginal() {
+        val f = preparedFile()
+        f.writeText("v1:" + "a".repeat(100_000))
+        val original = f.length()
+        assertTrue(runCatching { TrackLog.read(f) }.exceptionOrNull() is java.io.IOException)
+        assertEquals(original, f.length())
     }
 
     @Test fun tornFinalLineIsSkippedAndEarlierPointsSurvive() {
@@ -104,7 +141,6 @@ class TrackLogTest {
 
     @Test fun legacyPlaintextLogIsReadAndFlaggedForReseal() {
         val f = tempFile()
-        f.parentFile.mkdirs()
         val json = Json { ignoreUnknownKeys = true }
         val legacy = (1..3).map { pt(it) }
         f.writeText(legacy.joinToString("\n") { json.encodeToString(TrackPoint.serializer(), it) } + "\n")
@@ -133,7 +169,6 @@ class TrackLogTest {
 
     @Test fun lineFromAnotherStoreDoesNotOpen() {
         val f = tempFile()
-        f.parentFile.mkdirs()
         // A sealed line whose AAD says it belongs to waypoints, dropped into the track log.
         val alien = SealedEnvelope.sealLine(testKey, """{"latitude":1.0}""".toByteArray(), "waypoints.json")
         f.writeText(alien + "\n")
@@ -148,12 +183,18 @@ class TrackLogTest {
 
         append(f, pt(7))
 
-        SafeStore.keyProvider = SafeStore.KeyProvider { testKey }
+        SafeStore.keyProvider = SafeStore.KeyProvider { testKey.copyOf() }
         assertEquals(listOf(pt(7)), TrackLog.read(f).points)
     }
 
     @Test fun appendRefusesAFileWithoutDurablePreparationMarker() {
         val failure = runCatching { append(tempFile(), pt(1)) }.exceptionOrNull()
         assertTrue(failure is java.io.IOException)
+    }
+
+    @Test fun anUnusableMarkerPreventsActivationBeforeTheFirstFix() {
+        val file = tempFile()
+        check(File(file.parentFile, ".recording.ndjson.sealed-only-v1").mkdir())
+        assertTrue(runCatching { TrackLog.prepareEmpty(file) }.isFailure)
     }
 }

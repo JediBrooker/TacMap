@@ -58,7 +58,7 @@ enum WebMercator {
     static func mapSize(zoom: Double) -> Double { tileSize * pow(2, zoom) }
 
     /// Coordinate -> world point at `zoom`.
-    static func worldPoint(_ coord: CLLocationCoordinate2D, zoom: Double) -> CGPoint {
+    static func worldPoint(_ coord: CLLocationCoordinate2D, zoom: Double, allowWorldCopies: Bool = false) -> CGPoint {
         let size = mapSize(zoom: zoom)
         let lat = min(max(coord.latitude, -latLimit), latLimit)
         let x = (coord.longitude + 180) / 360 * size
@@ -66,7 +66,8 @@ enum WebMercator {
         let y = (0.5 - log((1 + sinLat) / (1 - sinLat)) / (4 * .pi)) * size
         // A valid coord always lands inside the square; clamp off any
         // floating-point spill at the very edge so callers never see y<0.
-        return CGPoint(x: min(max(x, 0), size), y: min(max(y, 0), size))
+        // Projection can lay out a path across two adjacent tile columns at ±180°.
+        return CGPoint(x: allowWorldCopies ? x : min(max(x, 0), size), y: min(max(y, 0), size))
     }
 
     /// World point at `zoom` -> coordinate.

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.tacmap.map.DrawingDefaults
+import com.tacmap.map.measureRenderPoints
 
 private val MeasureLine = Color(0xFFFFA500)
 private val MeasureDot = Color(0xFFFFA62E)
@@ -30,7 +31,7 @@ fun MeasureOverlay(
 ) {
     if (points.isEmpty()) return
     Canvas(modifier.fillMaxSize()) {
-        val screen = points.map { (lat, lng) -> projection.toScreen(lat, lng) }
+        val screen = measureRenderPoints(points, projection.camera.centerLon).map { (lat, lng) -> projection.toScreen(lat, lng) }
         val d = projection.density
         if (screen.size >= 2) {
             // Same weight and dash the measure draft used before it moved here.

@@ -264,6 +264,7 @@ final class SyncReplayState {
         return String(format: "%016llx", next)
     }
 
+    var hasSessionHistory: Bool { !helloEpochs.isEmpty }
     func getHelloEpoch(_ actorId: String) -> String? { helloEpochs[actorId] }
 
     func activeSessionDomain(_ actorId: String) -> String? { sessionDomains[actorId] }
@@ -634,11 +635,12 @@ final class SyncReplayState {
     /// narrowly identified state written by the former epoch-only reservation
     /// bug can be repaired before the manager connects.
     @discardableResult
-    func load(localActorId: String, publicKey: String) -> Bool {
-        load(repairingLocalActor: (actorId: localActorId, publicKey: publicKey))
+    func load(localActorId: String, publicKey: String, resolvedFile: URL? = nil) -> Bool {
+        load(repairingLocalActor: (actorId: localActorId, publicKey: publicKey), resolvedFile: resolvedFile)
     }
 
-    private func load(repairingLocalActor localActor: (actorId: String, publicKey: String)?) -> Bool {
+    private func load(repairingLocalActor localActor: (actorId: String, publicKey: String)?,
+                      resolvedFile: URL? = nil) -> Bool {
         loadHitRelock = false
         if let localActor,
            !localActorBindingIsValid(actorId: localActor.actorId, pubkey: localActor.publicKey) {
@@ -646,7 +648,7 @@ final class SyncReplayState {
         }
         let url: URL
         do {
-            guard let resolved = try resolvedFileURL() else { return true }
+            guard let resolved = try resolvedFile ?? resolvedFileURL() else { return true }
             url = resolved
         } catch {
             loadHitRelock = DataKey.failedBehindRelock(error)
@@ -988,7 +990,7 @@ final class SyncReplayState {
         onDurableWrite?()
     }
 
-    private func resolvedFileURL() throws -> URL? {
+    func resolvedFileURL() throws -> URL? {
         guard let containerURL else { return nil }
         let directory = containerURL.appendingPathComponent("sync_replay", isDirectory: true)
         let dataKey = try SafeStore.keyProvider()

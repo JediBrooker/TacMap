@@ -1,6 +1,7 @@
 package com.tacmap.map
 
 import com.tacmap.localization.L10n
+import com.tacmap.localization.Messages
 
 import com.tacmap.settings.OpsecSettings
 import kotlinx.serialization.Serializable
@@ -14,16 +15,20 @@ data class WeatherReading(
     val windSpeedMs: Double?,
     val windGustsMs: Double?,
     val visibilityM: Double?,
-    val weatherCode: Int?
+    val weatherCode: Int?,
+    val observedAtSeconds: Long? = null,
 )
 
 /** UAV flight-safety risk, overall = worst of all components. */
-enum class UAVRisk(private val labelKey: String) {
-    SAFE("Safe to fly"),
-    CAUTION("Marginal — caution"),
-    DANGER("Do not fly");
+enum class UAVRisk {
+    INSUFFICIENT, SAFE, CAUTION, DANGER;
 
-    val label: String get() = L10n.text(labelKey)
+    val label: String get() = when (this) {
+        INSUFFICIENT -> Messages.weatherInsufficient()
+        SAFE -> Messages.weatherWithinLimits()
+        CAUTION -> L10n.text("Marginal — caution")
+        DANGER -> L10n.text("Do not fly")
+    }
 }
 
 /** Default UAV thresholds, small/consumer drone oriented. Tunable later. */
@@ -36,8 +41,12 @@ data class UAVThresholds(
 )
 
 object UAVAssessment {
-    /** Worst-of-components risk. Missing values don't raise risk. */
-    fun risk(r: WeatherReading, t: UAVThresholds = UAVThresholds()): UAVRisk {
+    // Two 15-minute model periods, with a small allowance for device clock skew.
+    fun risk(
+        r: WeatherReading,
+        t: UAVThresholds = UAVThresholds(),
+        nowSeconds: Long = System.currentTimeMillis() / 1000,
+    ): UAVRisk {
         var level = UAVRisk.SAFE
         fun bump(x: UAVRisk) { if (x.ordinal > level.ordinal) level = x }
 
@@ -48,6 +57,20 @@ object UAVAssessment {
             if (it <= t.tempLowDangerC || it >= t.tempHighDangerC) bump(UAVRisk.DANGER)
             else if (it <= t.tempLowCautionC || it >= t.tempHighCautionC) bump(UAVRisk.CAUTION)
         }
+        // WMO codes used by Open-Meteo. Keep known hazards even for partial readings.
+        when (r.weatherCode) {
+            48, 56, 57, 65, 66, 67, 75, 82, 86, 95, 96, 97, 99 -> return UAVRisk.DANGER
+            45, 51, 53, 55, 61, 63, 71, 73, 77, 80, 81, 85 -> bump(UAVRisk.CAUTION)
+            0, 1, 2, 3 -> Unit
+            else -> return if (level == UAVRisk.DANGER) level else UAVRisk.INSUFFICIENT
+        }
+        if (level == UAVRisk.DANGER) return level
+        if (r.observedAtSeconds == null || r.observedAtSeconds !in (nowSeconds - 1800)..(nowSeconds + 120) ||
+            r.temperatureC?.isFinite() != true ||
+            r.windSpeedMs?.let { it.isFinite() && it >= 0 } != true ||
+            r.windGustsMs?.let { it.isFinite() && it >= 0 } != true ||
+            r.visibilityM?.let { it.isFinite() && it >= 0 } != true
+        ) return UAVRisk.INSUFFICIENT
         return level
     }
 }
@@ -57,21 +80,16 @@ class WeatherService {
 
     @Serializable
     private data class Response(
-        val current: Current? = null,
-        val hourly: Hourly? = null
+        val current: Current? = null
     ) {
         @Serializable
         data class Current(
-            val time: String? = null,
+            val time: Long? = null,
+            val visibility: Double? = null,
             val temperature_2m: Double? = null,
             val wind_speed_10m: Double? = null,
             val wind_gusts_10m: Double? = null,
             val weather_code: Int? = null
-        )
-        @Serializable
-        data class Hourly(
-            val time: List<String> = emptyList(),
-            val visibility: List<Double> = emptyList()
         )
     }
 
@@ -88,29 +106,26 @@ class WeatherService {
         val cLng = (lng * 1000).roundToInt() / 1000.0
         val url = "https://api.open-meteo.com/v1/forecast" +
             "?latitude=$cLat&longitude=$cLng" +
-            "&current=temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code" +
-            "&hourly=visibility&wind_speed_unit=ms&forecast_days=1&timezone=auto"
+            "&current=temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code,visibility" +
+            "&timeformat=unixtime&wind_speed_unit=ms&forecast_days=1"
 
         val body = boundedHttpsGet(url, MAX_RESPONSE_BYTES) ?: return null
         if (OpsecSettings.shared?.onlineLookups?.value != true) return null
 
+        return decode(body)
+    }
+
+    internal fun decode(body: String): WeatherReading? {
         val decoded = runCatching { json.decodeFromString<Response>(body) }.getOrNull() ?: return null
         val c = decoded.current ?: return null
         return WeatherReading(
             temperatureC = c.temperature_2m,
             windSpeedMs = c.wind_speed_10m,
             windGustsMs = c.wind_gusts_10m,
-            visibilityM = visibilityNow(decoded, c.time),
-            weatherCode = c.weather_code
+            visibilityM = c.visibility,
+            weatherCode = c.weather_code,
+            observedAtSeconds = c.time,
         )
-    }
-
-    private fun visibilityNow(r: Response, currentTime: String?): Double? {
-        val times = r.hourly?.time ?: return null
-        val vis = r.hourly.visibility
-        if (vis.isEmpty()) return null
-        val idx = currentTime?.let { times.indexOf(it) } ?: -1
-        return if (idx in vis.indices) vis[idx] else vis.firstOrNull()
     }
 
     private companion object { const val MAX_RESPONSE_BYTES = 1024 * 1024 }

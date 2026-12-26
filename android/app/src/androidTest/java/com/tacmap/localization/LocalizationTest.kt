@@ -3,6 +3,7 @@ package com.tacmap.localization
 import com.tacmap.waypoints.ReinforcementStatus
 import com.tacmap.waypoints.TaskColor
 import com.tacmap.models.HeadingNorthReference
+import com.tacmap.models.grantRecordingPermissions
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
@@ -331,7 +332,7 @@ class NativeLocalePrototypeTest {
     }
 }
 
-/** Explicit release check uses a temporary recorder, never the user's track. */
+/** The service runs against a temporary log, including on a fresh CI install. */
 @RunWith(AndroidJUnit4::class)
 class RecordingNotificationLocaleTest {
     @Test fun runningServiceChangesNotificationWithoutReplacingRecordingSession() {
@@ -339,6 +340,7 @@ class RecordingNotificationLocaleTest {
         val context = instrumentation.targetContext
         val app = context.applicationContext as com.tacmap.app.TacticalApp
         org.junit.Assume.assumeTrue(!app.trackRecorder.isRecording.value)
+        instrumentation.grantRecordingPermissions(notifications = true)
         val original = app.trackRecorder
         val originalLanguage = AppLanguage.selection
         val temporary = java.io.File(context.cacheDir, "locale-notification-${java.util.UUID.randomUUID()}.ndjson")
@@ -359,11 +361,12 @@ class RecordingNotificationLocaleTest {
             org.junit.Assert.fail("Recording notification did not become: $expected")
         }
         try {
-            scenario.onActivity {
-                AppLanguage.select(it, SupportedLanguage.ENGLISH)
+            scenario.onActivity { activity ->
+                AppLanguage.select(activity, SupportedLanguage.ENGLISH)
                 org.junit.Assert.assertTrue(recorder.requestStart(com.tacmap.models.LocationAccess.Precise, true))
-                org.junit.Assert.assertTrue(recorder.prepareStart())
-                com.tacmap.models.TrackRecordingService.start(it)
+                recorder.prepareStartAsync { generation ->
+                    com.tacmap.models.TrackRecordingService.start(activity, generation)
+                }
             }
             awaitTitle("Recording patrol track")
             val activationDeadline = android.os.SystemClock.uptimeMillis() + 10000
@@ -371,14 +374,13 @@ class RecordingNotificationLocaleTest {
                 android.os.SystemClock.sleep(100)
             }
             val state = recorder.uiState.value
-            val generationField = com.tacmap.models.TrackRecorder::class.java.getDeclaredField("currentSessionGeneration").apply { isAccessible = true }
-            val generation = generationField.get(recorder)
+            val generation = requireNotNull(recorder.requestedServiceGeneration())
             org.junit.Assert.assertTrue(recorder.isRecording.value)
             androidx.test.uiautomator.UiDevice.getInstance(instrumentation).pressHome()
             instrumentation.runOnMainSync { AppLanguage.select(context, SupportedLanguage.GERMAN) }
             awaitTitle(L10n.text("Recording patrol track"))
             assertEquals(state.phase, recorder.uiState.value.phase)
-            assertEquals(generation, generationField.get(recorder))
+            assertEquals(generation, recorder.requestedServiceGeneration())
             org.junit.Assert.assertTrue(recorder.isRecording.value)
             org.junit.Assert.assertSame(recorder, app.trackRecorder)
         } finally {

@@ -14045,19 +14045,6 @@
       }
     ]
   },
-  "online_basemaps_disabled": {
-    "en": "Online basemaps are off. Import an offline map pack, or enable online basemap tiles in Settings, Privacy & OPSEC.",
-    "de": "Online-Grundkarten sind deaktiviert. Importiere ein Offline-Kartenpaket oder aktiviere Online-Kartenkacheln unter „Einstellungen, Datenschutz und OPSEC“.",
-    "platforms": [
-      "android",
-      "ios"
-    ],
-    "legacy": false,
-    "accessor": "onlineBasemapsDisabled",
-    "deferred": true,
-    "context": "Complete CustomMapScreen message. Arguments are formatted counts, selected interval text, a recovery filename or a separately localised import suffix; preserve security guarantees and user actions.",
-    "parameters": []
-  },
   "basemap_recovery_required": {
     "en": "The saved basemap details could not be authenticated. A recovery copy and all imported maps were preserved. Tap Retry to reset the saved choice to the online map, or import/select a replacement map.",
     "de": "Die gespeicherten Grundkartendetails konnten nicht authentifiziert werden. Eine Wiederherstellungskopie und alle importierten Karten blieben erhalten. Tippe auf „Erneut versuchen“, um die gespeicherte Auswahl auf die Online-Karte zurückzusetzen, oder importiere/wähle eine Ersatzkarte.",
@@ -20756,5 +20743,902 @@
         "type": "string"
       }
     ]
+  },
+  "search_online_places": {
+    "en": "Search online places",
+    "de": "Orte online suchen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Explicitly sends the current place query to the platform search provider.",
+    "legacy": false,
+    "accessor": "searchOnlinePlaces",
+    "parameters": []
+  },
+  "weather_within_limits": {
+    "en": "Within weather limits",
+    "de": "Innerhalb der Wettergrenzwerte",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Conditions meet the default weather thresholds. This is not a flight clearance.",
+    "legacy": false,
+    "accessor": "weatherWithinLimits",
+    "parameters": []
+  },
+  "weather_insufficient": {
+    "en": "Insufficient weather data",
+    "de": "Unzureichende Wetterdaten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "The weather response is incomplete or too old to rate.",
+    "legacy": false,
+    "accessor": "weatherInsufficient",
+    "parameters": []
+  },
+  "weather_model_time": {
+    "en": "Conditions for {1}",
+    "de": "Wetterdaten für {1}",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Time of modelled weather conditions in the device time zone.",
+    "legacy": false,
+    "accessor": "weatherModelTime",
+    "parameters": [
+      {
+        "name": "dateTime",
+        "type": "string"
+      }
+    ]
+  },
+  "map_waiting_for_fix": {
+    "en": "Waiting for GPS…",
+    "de": "Warte auf GPS…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Map location control when the device has no recent position.",
+    "legacy": false,
+    "accessor": "mapWaitingForFix",
+    "parameters": []
+  },
+  "export_visible_layers": {
+    "en": "Visible layers",
+    "de": "Sichtbare Ebenen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON sharing scope restricted to objects on visible layers.",
+    "legacy": false,
+    "accessor": "exportVisibleLayers",
+    "parameters": []
+  },
+  "export_all_layers": {
+    "en": "All layers",
+    "de": "Alle Ebenen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON sharing scope including hidden and unassigned objects.",
+    "legacy": false,
+    "accessor": "exportAllLayers",
+    "parameters": []
+  },
+  "export_include_notes": {
+    "en": "Include notes",
+    "de": "Notizen einschließen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "GeoJSON privacy switch for object notes and descriptions.",
+    "legacy": false,
+    "accessor": "exportIncludeNotes",
+    "parameters": []
+  },
+  "export_hidden_count": {
+    "en": "Hidden or unassigned objects ({1})",
+    "de": "Ausgeblendete oder nicht zugeordnete Objekte ({1})",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Count of objects outside visible layers in the GeoJSON snapshot.",
+    "legacy": false,
+    "accessor": "exportHiddenCount",
+    "parameters": [
+      {
+        "name": "count",
+        "type": "string"
+      }
+    ]
+  },
+  "graphics_unlock_to_edit": {
+    "en": "Unlock graphics to make changes.",
+    "de": "Zum Bearbeiten die Grafiken entsperren.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Shown when the graphics lock prevents local map edits.",
+    "legacy": false,
+    "accessor": "graphicsUnlockToEdit",
+    "parameters": []
+  },
+  "coordinate_copy_only": {
+    "en": "Tap to copy the displayed coordinate.",
+    "de": "Tippen, um die angezeigte Koordinate zu kopieren.",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Header accessibility hint when placing a pin is unavailable.",
+    "legacy": false,
+    "accessor": "coordinateCopyOnly",
+    "parameters": []
+  },
+  "track_discard_warning": {
+    "en": "This permanently deletes the saved track, including any points that could not be recovered.",
+    "de": "Der gespeicherte Track wird dauerhaft gelöscht, einschließlich aller Punkte, die nicht wiederhergestellt werden konnten.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Second confirmation before deleting the local track log.",
+    "legacy": false,
+    "accessor": "trackDiscardWarning",
+    "parameters": []
+  },
+  "track_removal_title": {
+    "en": "Permanently delete the saved track?",
+    "de": "Gespeicherten Track dauerhaft löschen?",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Title of the final confirmation to discard a saved recording.",
+    "legacy": false,
+    "accessor": "trackRemovalTitle",
+    "parameters": []
+  },
+  "track_removal_failed": {
+    "en": "Could not delete the saved track. {1}",
+    "de": "Der gespeicherte Track konnte nicht gelöscht werden. {1}",
+    "platforms": [
+      "ios"
+    ],
+    "context": "Deletion or confirmation of deletion failed. Preserve diagnostic text.",
+    "legacy": false,
+    "accessor": "trackRemovalFailed",
+    "parameters": [
+      {
+        "name": "detail",
+        "type": "string"
+      }
+    ],
+    "deferred": true
+  },
+  "field_add_map": {
+    "en": "Add offline map",
+    "de": "Offlinekarte hinzufügen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldAddMap",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_settings": {
+    "en": "Online map settings",
+    "de": "Onlinekarten einstellen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapSettings",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_close_prompt": {
+    "en": "Dismiss map suggestion",
+    "de": "Kartenhinweis ausblenden",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldClosePrompt",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_readiness": {
+    "en": "Offline readiness",
+    "de": "Offline-Check",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldReadiness",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map": {
+    "en": "Map coverage",
+    "de": "Kartenabdeckung",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMap",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_none": {
+    "en": "No offline map selected",
+    "de": "Keine Offlinekarte ausgewählt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapNone",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_unknown": {
+    "en": "Coverage unknown",
+    "de": "Abdeckung unbekannt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapUnknown",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_inside": {
+    "en": "Crosshair inside map bounds",
+    "de": "Fadenkreuz im Kartenbereich",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapInside",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_outside": {
+    "en": "Crosshair outside map bounds",
+    "de": "Fadenkreuz außerhalb des Kartenbereichs",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapOutside",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_note": {
+    "en": "Pan to your destination before checking. A map can have gaps inside its bounds.",
+    "de": "Bewege die Karte vor dem Prüfen zum Ziel. Innerhalb des Kartenbereichs kann es Lücken geben.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapNote",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_map_loading": {
+    "en": "Opening map…",
+    "de": "Karte wird geöffnet…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldMapLoading",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_fix": {
+    "en": "Last GPS fix",
+    "de": "Letzte GPS-Position",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFix",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_no_fix": {
+    "en": "No usable location fix",
+    "de": "Keine verwertbare Position",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoFix",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_fix_detail": {
+    "en": "{1} s ago · ±{2} m",
+    "de": "Vor {1} s · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixDetail",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are seconds, metres.",
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_fix_stale": {
+    "en": "Last fix is stale · {1} s ago · ±{2} m",
+    "de": "Position veraltet · vor {1} s · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStale",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are seconds, metres.",
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_space": {
+    "en": "Free storage",
+    "de": "Freier Speicher",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSpace",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_unknown": {
+    "en": "Unavailable",
+    "de": "Nicht verfügbar",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldUnknown",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_check_track": {
+    "en": "Check the saved recording",
+    "de": "Gespeicherte Aufzeichnung prüfen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldCheckTrack",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_no_pending": {
+    "en": "No recording needs attention",
+    "de": "Keine Aufzeichnung erfordert deine Aufmerksamkeit",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoPending",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_saving": {
+    "en": "Saving track…",
+    "de": "Track wird gespeichert…",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSaving",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_network": {
+    "en": "Online services",
+    "de": "Online-Dienste",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNetwork",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_basemaps": {
+    "en": "Online maps",
+    "de": "Onlinekarten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBasemaps",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_lookups": {
+    "en": "Online lookups",
+    "de": "Onlineabfragen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldLookups",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_background": {
+    "en": "Background location sharing",
+    "de": "Standortfreigabe im Hintergrund",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBackground",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_on": {
+    "en": "On",
+    "de": "Ein",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldOn",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_off": {
+    "en": "Off",
+    "de": "Aus",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldOff",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_active": {
+    "en": "Connected",
+    "de": "Verbunden",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncActive",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_waiting": {
+    "en": "Reconnecting or waiting",
+    "de": "Verbindung wird hergestellt oder steht aus",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncWaiting",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_idle": {
+    "en": "No room joined",
+    "de": "Keinem Raum beigetreten",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncIdle",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_sync_sharing": {
+    "en": "Unit Sync location sharing",
+    "de": "Standortfreigabe über Unit Sync",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSyncSharing",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_export_busy": {
+    "en": "Preparing export…",
+    "de": "Export wird vorbereitet…",
+    "platforms": [
+      "ios"
+    ],
+    "accessor": "fieldExportBusy",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check."
+  },
+  "field_bearing": {
+    "en": "Grid-magnetic angle, {1}. Tap to change units.",
+    "de": "Gitter-magnetischer Winkel, {1}. Tippen zum Wechseln der Einheit.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldBearing",
+    "legacy": false,
+    "context": "Map HUD, accessible controls, or local offline readiness check. Values in order are angle.",
+    "parameters": [
+      {
+        "name": "angle",
+        "type": "string"
+      }
+    ]
+  },
+  "field_tracks": {
+    "en": "Saved Tracks",
+    "de": "Gespeicherte Tracks",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldTracks",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_active": {
+    "en": "Recording",
+    "de": "Aufzeichnung läuft",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldActive",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_saved": {
+    "en": "Saved",
+    "de": "Gespeichert",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldSaved",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_recovered": {
+    "en": "Recovered",
+    "de": "Wiederhergestellt",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldRecovered",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_duration": {
+    "en": "Duration",
+    "de": "Dauer",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldDuration",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_distance": {
+    "en": "Distance",
+    "de": "Entfernung",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldDistance",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_no_tracks": {
+    "en": "No saved tracks yet.",
+    "de": "Noch keine gespeicherten Tracks.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldNoTracks",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_archive_warning": {
+    "en": "Some saved tracks could not be opened. Their files have been kept.",
+    "de": "Einige gespeicherte Tracks konnten nicht geöffnet werden. Die Dateien bleiben erhalten.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldArchiveWarning",
+    "legacy": false,
+    "context": "Saved track library and recording status."
+  },
+  "field_drop_pin": {
+    "en": "Drop pin at displayed coordinate",
+    "de": "Marker an angezeigter Koordinate setzen",
+    "platforms": [
+      "ios"
+    ],
+    "accessor": "fieldDropPin",
+    "legacy": false,
+    "context": "VoiceOver action for the map header coordinate."
+  },
+  "track_partial_recovered": {
+    "en": "Part of this track could not be read. The readable part is kept: export it, then discard the track to record again.",
+    "de": "Ein Teil dieses Tracks konnte nicht gelesen werden. Der lesbare Teil bleibt erhalten: Exportiere ihn und verwirf den Track dann, um wieder aufzuzeichnen.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackPartialRecovered",
+    "legacy": false,
+    "context": "Saved track library and recording status. Shown when some fixes of the current track log failed to open; the rest stays on the map and can be exported.",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_unreadable": {
+    "en": "The saved track could not be read. Try again, or discard it to record again.",
+    "de": "Der gespeicherte Track konnte nicht gelesen werden. Versuche es erneut oder verwirf ihn, um wieder aufzuzeichnen.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackUnreadable",
+    "legacy": false,
+    "context": "Saved track library and recording status. Shown when nothing in the current track log could be opened.",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_summary_pending": {
+    "en": "The track is saved, but its summary could not be written. Free up storage; TacMap tries again when you start the next recording.",
+    "de": "Der Track ist gespeichert, aber seine Zusammenfassung konnte nicht geschrieben werden. Gib Speicherplatz frei; TacMap versucht es beim Start der nächsten Aufzeichnung erneut.",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackSummaryPending",
+    "legacy": false,
+    "context": "Saved track library and recording status. Every fix is on disk, only the small summary file failed to write (usually full storage).",
+    "parameters": [],
+    "deferred": true
+  },
+  "track_unreadable_row": {
+    "en": "Unreadable track",
+    "de": "Nicht lesbarer Track",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "trackUnreadableRow",
+    "legacy": false,
+    "context": "Saved track library and recording status. Row title for an archived track file that cannot be opened; the row offers a confirmed delete."
+  },
+  "field_fix_stale_minutes": {
+    "en": "Last fix is stale · {1} min ago · ±{2} m",
+    "de": "Position veraltet · vor {1} min · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStaleMinutes",
+    "legacy": false,
+    "context": "Local offline readiness check, Last GPS fix row. Shown when the last fix is old. Values in order are whole minutes, metres.",
+    "parameters": [
+      {
+        "name": "minutes",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "field_fix_stale_hours": {
+    "en": "Last fix is stale · {1} h ago · ±{2} m",
+    "de": "Position veraltet · vor {1} h · ±{2} m",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "accessor": "fieldFixStaleHours",
+    "legacy": false,
+    "context": "Local offline readiness check, Last GPS fix row. Shown when the last fix is old. Values in order are whole hours, metres.",
+    "parameters": [
+      {
+        "name": "hours",
+        "type": "string"
+      },
+      {
+        "name": "metres",
+        "type": "string"
+      }
+    ]
+  },
+  "search_utm_band_north": {
+    "en": "UTM · S as latitude band (north)",
+    "de": "UTM · S als Breitenband (Nord)",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Search result title. A typed UTM readout with the letter S and mE/mN can mean the latitude band S (32 to 40 north, the standard notation) or the southern hemisphere (how TacMap's own header writes it). Search lists both and this row is the latitude band reading. Keep UTM and the letter S unchanged.",
+    "legacy": false,
+    "accessor": "searchUtmBandNorth",
+    "parameters": []
+  },
+  "search_utm_hemisphere_south": {
+    "en": "UTM · S as southern hemisphere",
+    "de": "UTM · S als Südhalbkugel",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "context": "Search result title. A typed UTM readout with the letter S and mE/mN can mean the latitude band S (32 to 40 north, the standard notation) or the southern hemisphere (how TacMap's own header writes it). Search lists both and this row is the southern hemisphere reading. Keep UTM and the letter S unchanged.",
+    "legacy": false,
+    "accessor": "searchUtmHemisphereSouth",
+    "parameters": []
+  },
+  "recording_start_interrupted_title": {
+    "en": "Track recording did not start",
+    "de": "Trackaufzeichnung nicht gestartet",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification title. Posted when a recording that was just started is not running after all and nobody is looking at the map: the app left the screen or the device locked before it had finished preparing, or the start failed for another reason once the app was off screen. Keep it short, it shows on the lock screen.",
+    "legacy": false,
+    "accessor": "recordingStartInterruptedTitle",
+    "parameters": []
+  },
+  "recording_start_interrupted_text": {
+    "en": "TacMap was closed or the device locked before the recording was ready. Open TacMap, start recording again and wait for REC.",
+    "de": "TacMap wurde geschlossen oder das Gerät gesperrt, bevor die Aufzeichnung bereit war. Öffne TacMap, starte die Aufzeichnung erneut und warte, bis „AUFN.“ angezeigt wird.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording did not start'. Says why and what to do. REC is the on-screen recording indicator: use the catalogue's own translation of it (German: AUFN.), in quotation marks if that reads better.",
+    "legacy": false,
+    "accessor": "recordingStartInterruptedText",
+    "parameters": []
+  },
+  "recording_alerts_channel": {
+    "en": "Track recording alerts",
+    "de": "Hinweise zur Trackaufzeichnung",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification channel name, shown in the system's notification settings for TacMap. The channel carries the notices that a track recording did not start or stopped on its own.",
+    "legacy": false,
+    "accessor": "recordingAlertsChannel",
+    "parameters": []
+  },
+  "recording_alerts_channel_description": {
+    "en": "Shown when a track recording could not start or stopped on its own.",
+    "de": "Wird angezeigt, wenn eine Trackaufzeichnung nicht gestartet werden konnte oder von selbst gestoppt wurde.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification channel description, shown in the system's notification settings under the channel 'Track recording alerts'.",
+    "legacy": false,
+    "accessor": "recordingAlertsChannelDescription",
+    "parameters": []
+  },
+  "recording_start_failed_alert_text": {
+    "en": "The recording could not start. Open TacMap and try again.",
+    "de": "Die Aufzeichnung konnte nicht gestartet werden. Öffne TacMap und versuche es erneut.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording did not start'. Posted when a recording that was just started failed after the app had left the screen (location switched off, the start timed out). Do not name a reason and do not promise that the app will show one.",
+    "legacy": false,
+    "accessor": "recordingStartFailedAlertText",
+    "parameters": []
+  },
+  "recording_stopped_alert_title": {
+    "en": "Track recording stopped",
+    "de": "Trackaufzeichnung gestoppt",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification title. Posted when a running track recording stopped without the user asking, while nobody was looking at the map. Keep it short, it shows on the lock screen.",
+    "legacy": false,
+    "accessor": "recordingStoppedAlertTitle",
+    "parameters": []
+  },
+  "recording_stopped_alert_text": {
+    "en": "TacMap stopped recording on its own. Open TacMap to check the track and start again.",
+    "de": "TacMap hat die Aufzeichnung von selbst gestoppt. Öffne TacMap, prüfe den Track und starte die Aufzeichnung erneut.",
+    "platforms": [
+      "android"
+    ],
+    "context": "Android notification text under the title 'Track recording stopped'. Posted when a running recording stopped without the user asking while the app was off screen (storage full, location switched off). Do not name a reason and do not promise that the app will show one.",
+    "legacy": false,
+    "accessor": "recordingStoppedAlertText",
+    "parameters": []
+  },
+  "recording_start_cut_short": {
+    "en": "Recording did not start. TacMap was closed or the device locked before it was ready. Start again and wait for REC.",
+    "de": "Die Aufzeichnung wurde nicht gestartet. TacMap wurde geschlossen oder das Gerät gesperrt, bevor sie bereit war. Starte sie erneut und warte, bis „AUFN.“ angezeigt wird.",
+    "platforms": [
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "recordingStartCutShort",
+    "deferred": true,
+    "context": "Android in-app message, shown when the user comes back after a recording start that was cut short because the app left the screen or the device locked before the recording was ready. Nothing was recorded. REC is the on-screen recording indicator: use the catalogue's own translation of it (German: AUFN.).",
+    "parameters": []
+  },
+  "layers_hundred_metre_grid": {
+    "en": "100 m Grid",
+    "de": "100-m-Gitter",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "layersHundredMetreGrid",
+    "context": "Switch in the Layers sheet, directly under 'MGRS Grid'. Shows or hides the grid's 100 metre lines; the 1 km lines stay. Same style as 'MGRS Grid' (German: MGRS-Gitter).",
+    "parameters": []
+  },
+  "elevation_show_feet": {
+    "en": "Show elevation in feet",
+    "de": "Höhe in Fuß anzeigen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "elevationShowFeet",
+    "context": "Screen reader hint on the elevation readout (ELEV 160 m) in the map header: what a tap does. Elevation means height above sea level.",
+    "parameters": []
+  },
+  "elevation_show_metres": {
+    "en": "Show elevation in metres",
+    "de": "Höhe in Metern anzeigen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "elevationShowMetres",
+    "context": "Screen reader hint on the elevation readout (ELEV 160 m) in the map header: what a tap does. Elevation means height above sea level.",
+    "parameters": []
   }
 }

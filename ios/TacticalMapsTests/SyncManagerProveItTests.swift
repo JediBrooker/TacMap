@@ -292,6 +292,9 @@ final class SyncManagerProveItTests: XCTestCase {
     // MARK: S3-11 / S2-11 stale epoch
 
     func testStaleEpochDoublesThreeTimesThenStopsWithSessionCounterBehind() throws {
+        // Return to an existing key so the first epoch already clears the time floor.
+        harness.join()
+        manager.leave()
         harness.join()
         var epochs: [UInt64] = []
         for round in 0..<4 {

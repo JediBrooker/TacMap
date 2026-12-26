@@ -95,6 +95,125 @@
       "networkRequests": 0
     },
     {
+      "caseKey": "copied_utm_north",
+      "query": "32N 578892mE 4983548mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 45.001, "longitude": 10.001, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "copied_utm_south",
+      "query": "56S 334369mE 6250947mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -33.868812, "longitude": 151.209304, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_letter_S_that_also_fits_band_S_offers_both_readings",
+      "query": "32S 500000mE 4000000mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 36.144718, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -54.148104, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_past_the_half_degree_below_band_S_is_southern_only",
+      "query": "32S 500000mE 3485016mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -58.774869, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_first_whole_northing_within_half_a_degree_below_band_S",
+      "query": "32S 500000mE 3485017mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 31.500003, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -58.77486, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_below_band_S_still_offers_both",
+      "query": "32S 500000mE 3540435mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 31.999994, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -58.277134, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_first_whole_northing_in_band_S",
+      "query": "32S 500000mE 3540436mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 32.000003, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -58.277125, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_last_whole_northing_in_band_S",
+      "query": "32S 500000mE 4427757mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 39.999998, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -50.302303, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_above_band_S_still_offers_both",
+      "query": "32S 500000mE 4427758mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 40.000007, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -50.302294, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_last_whole_northing_within_half_a_degree_above_band_S",
+      "query": "32S 500000mE 4483254mN",
+      "expectedResultIds": ["coordinate:utm-band", "coordinate:utm-south"],
+      "expectedCoordinates": [
+        { "latitude": 40.499993, "longitude": 9, "toleranceDegrees": 0.00001 },
+        { "latitude": -49.803164, "longitude": 9, "toleranceDegrees": 0.00001 }
+      ],
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_s_one_metre_past_the_half_degree_above_band_S_is_southern_only",
+      "query": "32S 500000mE 4483255mN",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -49.803155, "longitude": 9, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "utm_band_S_without_metre_suffixes_is_northern",
+      "query": "12S 444455 3605511",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 32.585676, "longitude": -111.591844, "toleranceDegrees": 0.00001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "copied_degrees",
+      "query": "45.00100° N, 10.00100° E",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": 45.001, "longitude": 10.001, "toleranceDegrees": 0.000001 },
+      "networkRequests": 0
+    },
+    {
+      "caseKey": "localised_degrees",
+      "query": "33,85680° S; 151,21530° W",
+      "expectedResultIds": ["coordinate:lat-lon"],
+      "expectedCoordinate": { "latitude": -33.8568, "longitude": -151.2153, "toleranceDegrees": 0.000001 },
+      "networkRequests": 0
+    },
+    {
       "caseKey": "invalid_latitude",
       "query": "91, 151.2153",
       "expectedResultIds": [],
@@ -148,6 +267,28 @@
   },
   "coordinateEgress": {
     "mustStayOffline": [
+      "32N 578892mE 4983548mN",
+      "32S 500000mE 4000000mN",
+      "32S 500000mE 3485016mN",
+      "32S 500000mE 3485017mN",
+      "32S 500000mE 3540435mN",
+      "32S 500000mE 3540436mN",
+      "32S 500000mE 4427757mN",
+      "32S 500000mE 4427758mN",
+      "32S 500000mE 4483254mN",
+      "32S 500000mE 4483255mN",
+      "32N 578892m",
+      "32n 578892me 498",
+      "32 N 578892 mE 4983548 mN",
+      "61S 123mE 12000000mN",
+      "32T 578892mE wrong",
+      "45.00100° N, 10.00100° E",
+      "45.00100° N",
+      "33,85680° S; 151,21530° W",
+      "32TNQ 78892 83548",
+      "32TN",
+      "UTM 32N 578892mE 4983548mN",
+      "MGRS 32TNQ 78892 83548",
       "56HLH 34900 52288",
       "56HLH 3490 52288",
       "34900 52288",
@@ -168,6 +309,7 @@
       "151E 33S"
     ],
     "eligiblePlaceProse": [
+      "Alpha",
       "Route 1885",
       "56 North Street",
       "33 South Road",

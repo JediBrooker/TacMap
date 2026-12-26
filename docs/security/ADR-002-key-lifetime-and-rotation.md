@@ -141,30 +141,60 @@ Android uses this order:
 
 1. A visible `MainActivity` receives the user action. No ViewModel or background
    caller can directly start the recording service.
-2. The Activity resolves `Precise`, `ApproximateOnly`, or `Denied`, confirms GPS
-   is enabled, and checks the foreground-location service prerequisites. On API
-   34+ this includes the manifest foreground-service permissions and the
-   service's `location` type.
-3. The recorder enters `Starting`. It marks the log as sealed-only, fsyncs an
-   empty temporary log, and atomically replaces the target.
-4. Only after that durable preparation does it obtain a copy of the mission DEK,
-   copy it into recorder-owned memory, zero the supplied temporary array, assign
-   a session generation, and arm a generation-bound ten-second activation
-   watchdog.
-5. `TrackRecordingService` enters the foreground, verifies precise permission
-   and GPS again, and successfully registers its `GPS_PROVIDER` listener.
-6. The service acknowledges the same generation. Only then does the reducer
-   enter `Recording` and allow the UI to display `REC`.
+2. The Activity resolves `Precise`, `ApproximateOnly`, or `Denied` and checks GPS.
+   With precise access and GPS enabled, the recorder can accept the start,
+   enter `Starting`, and assign a session generation.
+3. The Activity checks the foreground service prerequisites. On API 34+ these
+   include the manifest foreground service permissions and the service's
+   `location` type. If the checks pass, the visible Activity requests the
+   service for that generation before queuing archive work. A ten-second
+   timeout covers the service and log preparation. The service can show
+   `STARTING` while it waits.
+4. The writer preserves any verified previous outing, prepares the new encrypted
+   log, and only then copies the mission DEK into recorder-owned memory. It
+   zeroes the supplied temporary array. Before locking the key, the Activity
+   waits up to 300 ms for a pending start and then up to two seconds for Unit
+   Sync writes to drain. It checks the recorder again without waiting, so a
+   start prepared during the drain can still be handed over. The combined
+   wait budget is 2.3 seconds. Other work can take additional time.
+   A start still pending when the key locks is interrupted.
+5. Once the foreground service and the prepared writer are both ready for the
+   same generation, the service rechecks precise permission and GPS, then
+   registers its `GPS_PROVIDER` listener.
+6. The service acknowledges that generation. Only then does the reducer enter
+   `Recording` and allow the UI to display `REC`.
 
 Repeated Activity requests while `Starting` or `Recording` are no-ops. Repeated
 service commands for the active authorized generation are ignored rather than
 stopping the service. A stale watchdog cannot stop an activated or newer
 generation.
 
+Android terminates the app if a service requested with
+`startForegroundService` is stopped before it has called `startForeground`.
+The service therefore enters the foreground as the first thing it does for
+every start command, before it decides whether that command is still wanted.
+The recorder never stops the service while a start command is still on its
+way. A start that failed, or was stopped, in that window is left to the
+service: it enters the foreground, finds that its generation is no longer
+requested, and stops itself. Every stop, including the user's, goes through the
+recorder so that this rule is applied in one place.
+
 Each accepted fix is sealed and appended with the recorder-owned key, flushed,
-and `fsync`ed before it is published to observers. Stop, discard, append error,
-permission loss, GPS loss, activation timeout, or an unexpected service destroy
-clears the session generation and fills the retained key array with zero.
+and `fsync`ed before it is published to observers. The append runs on the
+recorder's worker after the location callback has returned, and the system's
+own wake lock only covers that callback, so the recorder holds a partial wake
+lock from the moment a fix is queued until its append has run or been dropped.
+
+Stopping a recording or interrupting it after an append error, permission
+loss, GPS loss, activation timeout, or service destruction immediately
+revokes the session generation. The serial writer drains accepted fixes,
+attempts to seal the summary, and zeroes the session key during cleanup.
+If the writer rejects the close job, the last outstanding fix runs the close.
+If no fixes remain to be written, the recorder wipes the key immediately
+and keeps the receipt for any recorded points in memory. Export, removal,
+and the next save still check the log against that receipt. The recorder
+reports the key as retained until it is wiped.
+
 Expected stop clears that authority before stopping the service, so the later
 `onDestroy` callback is ignored and cannot recursively stop or re-interrupt it.
 
@@ -298,7 +328,42 @@ Android tests must cover:
 - `REC` only after service acknowledgement;
 - duplicate Activity/service starts, generation supersession, stale watchdogs,
   activation timeout, unexpected teardown, and non-recursive expected stop;
-- retained-key removal on stop, failure, discard, permission loss, and timeout;
+- no service stop ahead of an undelivered start command (failed preparation or
+  a stop right after Start), run against the real service on a device because a
+  JVM test cannot observe the termination;
+- retained-key removal on stop, failure, discard, permission loss, and timeout,
+  checked on the bytes of the retained array, and the copy still reported as
+  retained until the queued close job that writes the summary has zeroed it;
+- a wake lock held from a fix being queued until its append has run or been
+  dropped, released once for overlapping fixes, and never able to cost a fix
+  when it cannot be acquired;
+- a writer that refuses work: a refused close with and without fixes still
+  queued, a refused fix, and a refused close on service destruction, each ending
+  with the key zeroed, the wake lock released and no recursive service stop,
+  plus a refused close against the real service on a device;
+- the recorder's lock sequence: a start whose log becomes ready while the
+  screen is still finishing its other work before the lock is handed over and
+  kept, one that is still not ready is cut short, the screen's other work runs
+  exactly once whether or not anything is starting, and the lock by itself
+  never hands a start over; plus a source check that the Activity runs the
+  Unit Sync pause inside that sequence and never calls the lock around it;
+- a start the key lock interrupts: the lock reports it once, and not for a
+  start already handed over, an idle recorder or a running recording; every
+  notification has its own id; plus, on a device, that the notification is
+  posted, outlives the stopped service, goes when the app is back on screen
+  with the interrupted start to show, and stays when the app comes back with
+  nothing to show. If another resumed window can show the interruption,
+  no alert is posted. The device test models that window with a second
+  visibility callback.
+- a recording that ends on its own is announced once with what it had got as
+  far as (did not start, or stopped), and a stop the user asked for or a start
+  the lock cut short is not, whatever arrives late for it; plus, on a device,
+  that a recording which stops off screen leaves a notification, one which
+  stops with the map on screen leaves none, one which stops behind the App Lock
+  screen still leaves one, and a notification is not cleared behind the App
+  Lock screen but is once the map is back; that a recorder built with the
+  app's own wiring leaves a notification too, and that starting again from the
+  screen takes an old one down;
 - precise, approximate-only, denied, revoked, GPS-disabled, notification-neutral,
   and API 34 preflight policy states.
 
@@ -314,8 +379,9 @@ iOS tests must cover:
   cleanup retry, disable ordering, and preservation/fail-closed behavior under
   injected Keychain failures.
 
-Boolean test seams prove that a recorder no longer owns a key reference. They do
-not inspect residual allocator memory. Android's explicit `fill(0)` is also
+Boolean test seams prove that a recorder no longer owns a key reference. On
+Android a test also reads the retained array itself and checks that every byte
+is zero after each way out. Neither inspects residual allocator memory. Android's explicit `fill(0)` is also
 subject to normal managed-runtime limitations and is not a hardware erasure
 claim.
 

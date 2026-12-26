@@ -371,6 +371,12 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "ios/TacticalMaps/Export/GeoJSONExportSnapshot.swift",
+    "platform": "ios",
+    "area": "import-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
     "path": "ios/TacticalMaps/Export/GeoJSONExporter.swift",
     "platform": "ios",
     "area": "import-export",
@@ -414,6 +420,12 @@
   },
   {
     "path": "ios/TacticalMaps/Map/CrosshairOverlay.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/GridPointerOverlay.swift",
     "platform": "ios",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"
@@ -544,6 +556,13 @@
     "platform": "ios",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/Renderer/TrackTrailOverlayView.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Strokes the recorder's in-memory track points as a line under the drawings; pure geometry and CAShapeLayers, it renders no text and has no accessibility label."
   },
   {
     "path": "ios/TacticalMaps/Map/Renderer/RasterTileSource.swift",
@@ -708,6 +727,13 @@
     "platform": "ios",
     "area": "sync-chat",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Sync/SyncRoomSigning.swift",
+    "platform": "ios",
+    "area": "sync-chat",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Room identity storage and replay checks only. All failures reach the existing localized join errors in SyncManager."
   },
   {
     "path": "ios/TacticalMaps/Sync/SyncSheet.swift",
@@ -1509,6 +1535,13 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "android/app/src/main/java/com/tacmap/map/render/TrackTrailLayer.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Strokes the recorder's in-memory track points as a Canvas path under the drawings; pure geometry, it renders no text and sets no content description."
+  },
+  {
     "path": "android/app/src/main/java/com/tacmap/map/render/MbtilesOpenGuard.kt",
     "platform": "android",
     "area": "maps-calibration",
@@ -1736,6 +1769,13 @@
     "platform": "android",
     "area": "sync-chat",
     "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/sync/SyncRoomSigning.kt",
+    "platform": "android",
+    "area": "sync-chat",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Room identity storage and replay checks only. All failures reach the existing localized join errors in SyncManager."
   },
   {
     "path": "android/app/src/main/java/com/tacmap/sync/SyncSigning.kt",
@@ -2398,6 +2438,18 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "android/app/src/main/java/com/tacmap/map/GridPointerOverlay.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/mgrs/MgrsGridPointers.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
     "path": "android/app/src/main/java/com/tacmap/mgrs/UtmProjection.kt",
     "platform": "android",
     "area": "map-navigation",
@@ -2411,6 +2463,12 @@
   },
   {
     "path": "ios/TacticalMaps/MGRS/MGRSGridLabels.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/MGRS/MGRSGridPointers.swift",
     "platform": "ios",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"
@@ -2807,6 +2865,67 @@
     "path": "ios/TacticalMaps/Calibration/PDFOptionalContent.swift",
     "platform": "ios",
     "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Export/MissionExportController.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Export/SavedTracksSheet.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/OfflineCoverage.swift",
+    "platform": "ios",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Map/OfflineReadinessSheet.swift",
+    "platform": "ios",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/Models/SavedTrackStore.swift",
+    "platform": "ios",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/OfflineCoverage.kt",
+    "platform": "android",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/OfflineReadinessSheet.kt",
+    "platform": "android",
+    "area": "map",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/map/SavedTracksSheet.kt",
+    "platform": "android",
+    "area": "recording-export",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/models/FixWakeLock.kt",
+    "platform": "android",
+    "area": "recording-export",
+    "reviewStatus": "reviewed-no-display-text",
+    "evidence": "Read in full: a wake lock held between a GPS fix being queued and written. It has no user-facing text; the only string is the wake lock tag, which Android shows in battery diagnostics only."
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/models/SavedTrackStore.kt",
+    "platform": "android",
+    "area": "recording-export",
     "reviewStatus": "manual-review-needed"
   }
 ]

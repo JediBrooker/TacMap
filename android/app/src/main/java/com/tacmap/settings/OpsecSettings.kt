@@ -3,6 +3,7 @@ package com.tacmap.settings
 import com.tacmap.localization.Messages
 import com.tacmap.localization.LocalizedMessage
 
+import com.tacmap.localization.DisplayFormat
 import com.tacmap.localization.L10n
 
 import android.annotation.SuppressLint
@@ -85,6 +86,26 @@ enum class BearingUnit {
         fun fromPersisted(value: String?, legacyGridMagneticMils: Boolean? = null): BearingUnit =
             entries.firstOrNull { it.name == value }
                 ?: if (legacyGridMagneticMils == false) DEGREES else MILS
+    }
+}
+
+/** Units for the header's ELEV readout, a tap on it flips them. Everything
+ *  stored, exported or typed in stays metres. */
+enum class ElevationUnit {
+    METRES,
+    FEET;
+
+    val toggled: ElevationUnit
+        get() = if (this == METRES) FEET else METRES
+
+    val symbol: String
+        get() = if (this == METRES) "m" else "ft"
+
+    fun label(metres: Double): String =
+        DisplayFormat.number(if (this == FEET) metres / 0.3048 else metres, 0) + " " + symbol
+
+    companion object {
+        fun fromPersisted(value: String?): ElevationUnit = entries.firstOrNull { it.name == value } ?: METRES
     }
 }
 
@@ -187,6 +208,11 @@ class OpsecSettings(context: Context) {
     )
     val bearingUnit: StateFlow<BearingUnit> = _bearingUnit.asStateFlow()
 
+    private val _elevationUnit = MutableStateFlow(
+        ElevationUnit.fromPersisted(prefs.getString(KEY_ELEVATION_UNIT, null))
+    )
+    val elevationUnit: StateFlow<ElevationUnit> = _elevationUnit.asStateFlow()
+
     private val _keepScreenOn = MutableStateFlow(
         resolveKeepScreenOn(prefs.all)
     )
@@ -278,6 +304,13 @@ class OpsecSettings(context: Context) {
             key = KEY_BEARING_UNIT,
             mutate = { putString(KEY_BEARING_UNIT, value.name) },
             publish = { _bearingUnit.value = value },
+        )
+
+    fun setElevationUnit(value: ElevationUnit): Boolean =
+        persist(
+            key = KEY_ELEVATION_UNIT,
+            mutate = { putString(KEY_ELEVATION_UNIT, value.name) },
+            publish = { _elevationUnit.value = value },
         )
 
     fun setKeepScreenOn(value: Boolean): Boolean = persistBoolean(
@@ -376,6 +409,7 @@ class OpsecSettings(context: Context) {
         private const val KEY_COORDINATE_TYPE = "primary_coordinate_type"
         private const val KEY_MAP_ORIENTATION = "map_orientation_mode"
         private const val KEY_BEARING_UNIT = "bearing_unit"
+        private const val KEY_ELEVATION_UNIT = "elevation_unit"
         /** where the G-M readout used to keep its own mils/degrees flag (LayerPrefs.LAYER_PREFS) */
         private const val LEGACY_LAYER_PREFS = "layer_prefs"
         private const val LEGACY_KEY_GRID_MAGNETIC_MILS = "gridMagneticMils"

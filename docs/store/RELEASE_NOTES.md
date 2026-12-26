@@ -9,6 +9,117 @@ version ships. Counts are Unicode characters (App Store limit 4,000, Google Play
 both take the `en-US` text. Releases before 3.0.1 are in
 [`../STORE_LISTING.md`](../STORE_LISTING.md).
 
+## 3.3.0 (build 89)
+
+Text on `fix/grid-legibility` (`docs/store/localizations/*.json`). Grid legibility, the 100 m grid with its own switch, markers for off-screen 1 km lines, elevation in metres or feet and a shorter header. Both platforms, same changes on each. The descriptions are unchanged from 3.2.0. The German has not had a native read.
+
+### 3.3.0: App Store, English (651 / 4,000)
+
+```
+TacMap 3.3.0
+
+• The MGRS grid is easier to read: bolder lines and larger numbers, with eastings and northings on both sides and at the top and bottom of the map.
+• New 100 m grid when you zoom in. It is on by default. To turn it off, open Layers and switch off 100 m Grid; the 1 km grid stays.
+• When the nearest 1 km lines are off the screen, small markers at the crosshair lines show their numbers, the direction and how far away they are.
+• Tap the elevation in the header to switch between metres and feet. TacMap remembers your choice.
+• The header takes up less of the map, and the distance from you to the crosshair now sits on its bottom line.
+```
+
+### 3.3.0: Google Play, English (370 / 500)
+
+```
+TacMap 3.3.0
+• Easier to read MGRS grid: bolder lines, larger numbers, and eastings and northings on every edge of the map.
+• New 100 m grid when you zoom in. Turn it off in Layers; the 1 km grid stays.
+• Small markers show the nearest 1 km lines when they are off the screen.
+• Tap the elevation to switch between metres and feet.
+• The header takes up less of the map.
+```
+
+### 3.3.0: App Store, German (726 / 4,000)
+
+```
+TacMap 3.3.0
+
+• Das MGRS-Gitter ist besser lesbar: kräftigere Linien und größere Zahlen, mit Rechts- und Hochwerten an beiden Seiten sowie am oberen und unteren Kartenrand.
+• Neues 100-m-Gitter beim Hineinzoomen. Es ist standardmäßig eingeschaltet. Zum Ausschalten öffne die Ebenen und schalte „100-m-Gitter“ aus; das 1-km-Gitter bleibt.
+• Liegen die nächsten 1-km-Linien außerhalb des Bildschirms, zeigen kleine Markierungen an den Linien des Fadenkreuzes ihre Zahlen, die Richtung und die Entfernung.
+• Tippe oben auf die Höhe, um zwischen Metern und Fuß zu wechseln. TacMap merkt sich deine Auswahl.
+• Die Kopfzeile verdeckt weniger von der Karte. Die Entfernung von dir zum Fadenkreuz steht jetzt in ihrer untersten Zeile.
+```
+
+### 3.3.0: Google Play, German (422 / 500)
+
+```
+TacMap 3.3.0
+• Besser lesbares MGRS-Gitter: kräftigere Linien, größere Zahlen, Rechts- und Hochwerte an allen Kartenrändern.
+• Neues 100-m-Gitter beim Hineinzoomen. Ausschalten unter Ebenen; das 1-km-Gitter bleibt.
+• Kleine Markierungen zeigen die nächsten 1-km-Linien, wenn sie außerhalb des Bildschirms liegen.
+• Tippe auf die Höhe, um zwischen Metern und Fuß zu wechseln.
+• Die Kopfzeile verdeckt weniger von der Karte.
+```
+
+## 3.2.0 (build 87)
+
+Text on `release/3-2-0` (`docs/store/localizations/*.json`). Saved Tracks keeps every recording and recovers an interrupted one, the route is drawn live, Offline readiness is new, search keeps typing on the device, and a newly joined Unit Sync room gets its own signing key. Both platforms; the recording alert is Android only, so only the Play notes carry it. The German was written with the app's own terms and has not had a native read.
+
+### 3.2.0: App Store, English (1,632 / 4,000)
+
+```
+TacMap 3.2.0
+
+• Saved Tracks: every recording is now kept. Stop one outing, start another and both stay in the map menu under Saved Tracks, with date, duration, distance and point count. Export any of them as GPX, or delete it.
+• If TacMap stops while you are recording, the track up to that point is kept and listed as Recovered.
+• Your route is drawn on the map as you record.
+• Offline readiness, in the map menu: pan to where you are going and it checks the crosshair against your offline map's bounds, shows the age and accuracy of your last GPS fix, free storage and recording status, and lists which online services are on. A map can have gaps inside its bounds, so still look over your route with the network off.
+• On a blank map, Add offline map is one tap away.
+• Search: what you type stays on your device. A place name is sent only when you tap Search online places, and text shaped like a coordinate is never sent. A UTM coordinate whose S could mean the latitude band or the southern hemisphere now lists both readings.
+• GeoJSON sharing: the preview starts with visible layers and no notes. Switch to All layers or turn on Include notes before you share.
+• Unit Sync: a room with a current room code (starting 3:) that you join for the first time on a device now gets its own signing key. Rooms you already use keep your existing key, so your edits and messages keep their author.
+• Weather: missing readings, and readings older than 30 minutes, no longer give a positive rating.
+• Lock graphics now also blocks pin drops, edits, undo and redo until you unlock. Measuring follows the short path across the date line.
+```
+
+### 3.2.0: Google Play, English (491 / 500)
+
+```
+TacMap 3.2.0
+• Saved Tracks: every recording is kept, with duration and distance, and exports as GPX. A recording that was cut short is recovered.
+• Your route is drawn on the map as you record.
+• New alert when a recording could not start, or stopped on its own, while TacMap was off screen.
+• Offline readiness in the map menu checks map bounds, last GPS fix, storage and online settings.
+• Search: typing stays on your device.
+• Unit Sync: newly joined 3: rooms get their own signing key.
+```
+
+### 3.2.0: App Store, German (1,985 / 4,000)
+
+```
+TacMap 3.2.0
+
+• Gespeicherte Tracks: Jede Aufzeichnung bleibt jetzt erhalten. Beende eine Tour, starte die nächste, und beide stehen im Kartenmenü unter „Gespeicherte Tracks“, mit Datum, Dauer, Entfernung und Punktzahl. Exportiere jeden Track als GPX oder lösche ihn.
+• Wird TacMap während einer Aufzeichnung beendet, bleibt der Track bis dahin erhalten und erscheint als „Wiederhergestellt“.
+• Deine Route wird während der Aufzeichnung auf der Karte gezeichnet.
+• Offline-Check im Kartenmenü: Bewege die Karte zu deinem Ziel. Der Check vergleicht das Fadenkreuz mit dem Kartenbereich deiner Offlinekarte, zeigt Alter und Genauigkeit der letzten GPS-Position, freien Speicher und den Stand der Aufzeichnung und listet, welche Online-Dienste eingeschaltet sind. Innerhalb des Kartenbereichs kann es Lücken geben; sieh dir deine Route deshalb zusätzlich ohne Netz an.
+• Auf einer leeren Karte ist „Offlinekarte hinzufügen“ nur einen Tipp entfernt.
+• Suche: Was du eintippst, bleibt auf dem Gerät. Ein Ortsname wird erst gesendet, wenn du „Orte online suchen“ antippst; Text in Koordinatenform wird nie gesendet. Eine UTM-Koordinate, deren S das Breitenband oder die Südhalbkugel meinen kann, zeigt jetzt beide Lesarten.
+• GeoJSON teilen: Die Vorschau beginnt mit den sichtbaren Ebenen und ohne Notizen. Wechsle vor dem Teilen zu „Alle Ebenen“ oder schalte „Notizen einschließen“ ein.
+• Einheitensynchronisierung: Ein Raum mit aktuellem Raumcode (beginnt mit 3:), dem du auf einem Gerät zum ersten Mal beitrittst, erhält jetzt einen eigenen Signaturschlüssel. Für bereits genutzte Räume bleibt dein bisheriger Schlüssel, damit deine Änderungen und Nachrichten ihren Autor behalten.
+• Wetter: Fehlende Messwerte und Messwerte, die älter als 30 Minuten sind, ergeben keine positive Bewertung mehr.
+• „Grafiken fixieren“ sperrt jetzt auch das Setzen von Markern, das Bearbeiten sowie Rückgängig und Wiederholen, bis du entsperrst. Das Messwerkzeug nimmt über die Datumsgrenze den kurzen Weg.
+```
+
+### 3.2.0: Google Play, German (459 / 500)
+
+```
+TacMap 3.2.0
+• Gespeicherte Tracks: Jede Aufzeichnung bleibt erhalten, mit Dauer und Entfernung, und lässt sich als GPX exportieren. Abgebrochene Aufzeichnungen werden wiederhergestellt.
+• Deine Route wird beim Aufzeichnen auf der Karte gezeichnet.
+• Neuer Hinweis, wenn eine Aufzeichnung im Hintergrund nicht startet oder von selbst stoppt.
+• Offline-Check im Kartenmenü: Kartenbereich, GPS, Speicher, Online-Dienste.
+• Suche: Eingaben bleiben auf dem Gerät.
+```
+
 ## 3.1.4 (build 85, iOS build 86)
 
 Text on `release/3-1-4` (`docs/store/localizations/*.json`). iOS shipped as build 86: 85 was pulled from review to add the one fix for the Settings pickers keeping English labels after a live switch to Deutsch (no change to the notes). Adds the Compass units setting (mils or degrees for the compass, the measure bearing and the grid-magnetic angle), requested by a user. Both platforms; the App Store text follows on from iOS 3.1.2, since 3.1.3 was Android only.

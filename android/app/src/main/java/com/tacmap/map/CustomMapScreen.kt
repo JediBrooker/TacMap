@@ -44,10 +44,12 @@ import com.tacmap.map.render.HeatmapGroundLayer
 import com.tacmap.map.render.PresenceLayer
 import com.tacmap.map.render.TileMapView
 import com.tacmap.map.render.TileSource
+import com.tacmap.map.render.TrackTrailLayer
 import com.tacmap.map.render.UserLocationCanvas
 import com.tacmap.map.render.WaypointLabelsLayer
 import com.tacmap.map.render.WaypointSymbolsLayer
 import com.tacmap.map.render.UnitAmplifierLabelsLayer
+import com.tacmap.models.TrackPoint
 import com.tacmap.sync.PresencePeer
 import com.tacmap.waypoints.Waypoint
 import androidx.compose.ui.unit.dp
@@ -85,6 +87,7 @@ internal fun CustomMapScreen(
     drawingLayers: List<DrawingLayer> = emptyList(),
     draftDrawing: DrawingFeature? = null,
     /** Active measure-tool points (lat, lng); drawn even with drawings hidden. */
+    measuring: Boolean = false,
     measurePoints: List<Pair<Double, Double>> = emptyList(),
     graphicsLocked: Boolean = false,
     drawingInputEnabled: Boolean = false,
@@ -107,6 +110,10 @@ internal fun CustomMapScreen(
     /** calibration's own Grid toggle; null = the user's normal setting */
     gridOverride: Boolean? = null,
     mgrsGridVisible: Boolean = false,
+    /** the grid's 100 m lines, only matters while the grid is on */
+    hundredMetreGridVisible: Boolean = true,
+    /** on-map controls the grid pointers keep clear of */
+    hudObstacles: HudObstacles? = null,
     terrainHeatmapVisible: Boolean = false,
     unitLabelsVisible: Boolean = true,
     unitAmplifiersVisible: Boolean = true,
@@ -116,6 +123,8 @@ internal fun CustomMapScreen(
     drawingsVisible: Boolean = true,
     userLocationVisible: Boolean = true,
     peers: Map<String, PresencePeer> = emptyMap(),
+    /** the recorder's in-memory points (live or finished-not-discarded), drawn as a trail */
+    trackPoints: List<TrackPoint> = emptyList(),
     selectedDrawingId: String? = null,
     myLat: Double? = null,
     myLon: Double? = null,
@@ -165,8 +174,6 @@ internal fun CustomMapScreen(
             else -> null
         }
     }
-    val wantsOnlineRaster = mapSource is OnlineRasterMapSourceAndroid
-    val basemapBlank = !onlineBasemapsEnabled && wantsOnlineRaster
 
     LaunchedEffect(pendingTarget) {
         pendingTarget?.let { (lat, lng, zoom) ->
@@ -334,11 +341,16 @@ internal fun CustomMapScreen(
         }
 
         if ((gridOverride ?: mgrsGridVisible) && !freeDrawActive) {
-            MgrsGridCanvas(camera = camera, density = density)
+            MgrsGridCanvas(camera = camera, density = density, hundredMetre = hundredMetreGridVisible)
         }
 
         val projection = remember(camera, density) { MapProjection(camera, density) }
         if (!overlaysHidden) {
+            // track trail rides with the Drawings toggle and sits just under the
+            // drawings, same as iOS, so planned graphics stay readable over it
+            if (drawingsVisible) {
+                TrackTrailLayer(points = trackPoints, camera = camera, density = density)
+            }
             DrawingsCanvas(
                 features = visibleDrawings, draft = draftDrawing.takeIf { drawingsVisible },
                 selectedId = selectedDrawingId, projection = projection
@@ -350,6 +362,9 @@ internal fun CustomMapScreen(
         // Centre reticle sits under the user dot so "you are here" is never
         // swallowed by the crosshair when the map is following the user.
         if (calibrationActive) CalibrationReticle() else CrosshairOverlay()
+        if (!calibrationActive && mgrsGridVisible && !freeDrawActive) {
+            GridPointerOverlay(camera, density, hudObstacles)
+        }
         if (userLocationVisible && !userLocationHidden) {
             UserLocationCanvas(myLat, myLon, myAccuracyMetres, camera, density)
         }
@@ -373,6 +388,7 @@ internal fun CustomMapScreen(
         MapInputOverlay(
             camera = camera, density = density,
             drawingInputEnabled = drawingInputEnabled,
+            measuring = measuring,
             freeDrawActive = freeDrawActive,
             onDrawingTap = onDrawingTap,
             onFreeDrawPoint = onFreeDrawPoint,
@@ -421,9 +437,6 @@ internal fun CustomMapScreen(
             )
         }
 
-        if (basemapBlank) {
-            NoBasemapNoticeCustom(Modifier.align(Alignment.Center))
-        }
         if (importedMapHidden && mapSource is PdfMapSource) {
             ImportedMapHiddenCapsule(Modifier.align(Alignment.Center))
         }
@@ -464,31 +477,4 @@ internal fun orientationInvariantHeatmapBounds(camera: MapCamera): Wgs84Bounds {
         Wgs84Coordinate(latitudes.min(), longitudes.min()),
         Wgs84Coordinate(latitudes.max(), longitudes.max()),
     )
-}
-
-/** When online basemaps are gated off with no offline pack, draw nothing but
- *  say why, so a blank map reads as a deliberate OPSEC posture not a bug. */
-@Composable
-private fun NoBasemapNoticeCustom(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Column(
-        modifier = modifier
-            .padding(24.dp)
-            .background(androidx.compose.ui.graphics.Color(0xCC000000), RoundedCornerShape(8.dp))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        androidx.compose.material3.Text(
-            L10n.text("No basemap"),
-            color = androidx.compose.ui.graphics.Color.White,
-            fontSize = 14.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-        )
-        androidx.compose.material3.Text(
-            Messages.onlineBasemapsDisabled(),
-            color = androidx.compose.ui.graphics.Color(0xFFBBBBBB),
-            fontSize = 11.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-    }
 }

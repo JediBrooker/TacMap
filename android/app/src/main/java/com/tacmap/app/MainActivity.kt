@@ -64,6 +64,7 @@ import com.tacmap.models.LiveMapLocationPermissionPolicy
 import com.tacmap.models.LiveMapLocationState
 import com.tacmap.models.LocationAccess
 import com.tacmap.models.LocationAccessPolicy
+import com.tacmap.models.TrackRecordingPhase
 import com.tacmap.models.TrackRecordingService
 import com.tacmap.models.TrackRecordingSettingsTarget
 import com.tacmap.util.DataKey
@@ -80,6 +81,10 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     // so coming back to the app re-prompts.
     private val locked = mutableStateOf(false)
     private val missionKeyReady = mutableStateOf(false)
+    // our own flag, lifecycle.currentState still says STARTED inside onResume
+    private var resumed = false
+    // Keep the same callback for this window from resume to pause. Both gates can change in between.
+    private val mapShowing = { resumed && !locked.value && missionKeyReady.value }
     private val missionKeyError = mutableStateOf<LocalizedMessage?>(null)
     private lateinit var credentialLauncher: ActivityResultLauncher<Intent>
     private lateinit var authBoundChangeLauncher: ActivityResultLauncher<Intent>
@@ -159,6 +164,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
                 // change tho, and the credential screen's pause still relocked the key
                 runCatching { DataKey.unlock() }
                     .onSuccess {
+                        (application as TacticalApp).trackRecorder.reloadAfterUnlock()
                         missionKeyError.value = null
                         missionKeyReady.value = true
                     }
@@ -267,6 +273,9 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
                     MissionKeyUnlockScreen(missionKeyError.value?.text, ::requestMissionKeyUnlock)
                     return@MaterialTheme
                 }
+                // past both gates the map's up, with the recording dialog in it. Runs again
+                // every time a PIN or an unlock lets the map back in
+                LaunchedEffect(Unit) { takeDownRecordingAlertIfMapShowing() }
                 val purchased by billing.isPurchased.collectAsState()
                 val billingState by billing.uiState.collectAsState()
                 val storeIssue by billing.storeIssue.collectAsState()
@@ -402,6 +411,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
 
     override fun onPause() {
         super.onPause()
+        resumed = false
+        (application as TacticalApp).resumedMaps.onPause(mapShowing)
         if (shareSheetLock.onPause()) lockForBackground()
     }
 
@@ -426,22 +437,30 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     override fun ownShareSheetLaunchFailed() = shareSheetLock.shareSheetLaunchFailed()
 
     private fun lockForBackground() {
-        // Reduce an eligible v3 client to egress-only presence before the
-        // mission key and its screen-owned stores are torn down. It also waits
-        // (bounded) for the sealed writes it queued, so they use the key that's
-        // still cached instead of failing against the lock below.
-        (application as TacticalApp).unitSyncRuntime.onActivityPausing()
+        // The service was requested from the visible tap. Give the writer a short
+        // chance to finish before locking the key, even if its callback is queued.
+        // The recorder gets a second go at that after the Unit Sync wait in the
+        // middle, a log can easily get ready while we sit in it.
+        val startCutShort = (application as TacticalApp).trackRecorder.settleAroundLock(PENDING_TRACK_START_GRACE_MS) {
+            // Reduce an eligible v3 client to egress-only presence before the
+            // mission key and its screen-owned stores are torn down. It also waits
+            // (bounded) for the sealed writes it queued, so they use the key that's
+            // still cached instead of failing against the lock below.
+            (application as TacticalApp).unitSyncRuntime.onActivityPausing()
+        }
         // Never retain the mission DEK behind an App Lock/background boundary.
         // Device-bound mode unwraps again locally on resume; auth-bound mode requires
         // a fresh platform authentication window. Both go through DataKey.unlock(),
         // anything that asks for the key before that is refused.
-        (application as TacticalApp).trackRecorder.onMissionKeyLock()
         DataKey.lock()
         // Tear down MapScreen and its observers for both key modes, a retained
         // background sync/store callback would only fail against the lock now.
         missionKeyReady.value = false
         // re-arm app lock so coming back requires PIN again
         if (appLock.isEnabled) locked.value = true
+        // Last, with the key already gone, so nothing a notification does can hold the lock
+        // up. The service notification is about to vanish and this is all a locked phone shows.
+        if (startCutShort) TrackRecordingService.notifyStartInterrupted(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -456,6 +475,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        (application as TacticalApp).resumedMaps.onResume(mapShowing)
         shareSheetLock.onResume()
         // one more day the app got opened, for the review prompt's "3 distinct days" rule
         (application as TacticalApp).reviewPrompt.noteLaunch()
@@ -477,6 +498,21 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         if (restoreAfterRedeem) {
             restoreAfterRedeem = false
             billing.restore()
+        }
+        // last, the device-bound key was only reopened a few lines up
+        takeDownRecordingAlertIfMapShowing()
+    }
+
+    /**
+     * A recording that ended on its own while nobody was looking left a notification behind.
+     * Once the map's back it says so itself, as long as the app still has that to show.
+     * Behind the PIN pad it cant, and after a process death it has nothing left to show, so
+     * in both of those the notification stays: its the only explanation there is.
+     */
+    private fun takeDownRecordingAlertIfMapShowing() {
+        if (!mapShowing()) return
+        if ((application as TacticalApp).trackRecorder.uiState.value.phase == TrackRecordingPhase.Interrupted) {
+            TrackRecordingService.clearAlert(this)
         }
     }
 
@@ -616,6 +652,7 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
             false
         }
         if (missionKeyReady.value) {
+            (application as TacticalApp).trackRecorder.reloadAfterUnlock()
             continuePendingTrackRecordingStart()
             window.decorView.post { requestInitialLiveMapLocationIfReady() }
         }
@@ -705,6 +742,8 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
         }.getOrDefault(false)
 
         if (!recorder.requestStart(access, gpsEnabled)) return
+        // starting again makes an old "did not start" or "stopped" notification stale
+        TrackRecordingService.clearAlert(this)
         val preflight = AndroidTrackRecordingPreflight.inspect(
             context = this,
             activityVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
@@ -718,13 +757,11 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
             )
             return
         }
-        if (!recorder.prepareStart()) return
-        runCatching { TrackRecordingService.start(this) }
-            .onFailure {
-                recorder.failRecording(Messages.recordingBackgroundStartFailedMessage(it.message ?: "null"))
-            }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        recorder.prepareStartAsync { generation ->
+            TrackRecordingService.start(this, generation)
+        }
+        if (recorder.uiState.value.phase == TrackRecordingPhase.Starting &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -786,6 +823,10 @@ class MainActivity : ComponentActivity(), OwnShareSheetHost {
     private companion object {
         const val LIVE_MAP_LOCATION_PREFS = "live_map_location_ui_v1"
         const val LIVE_MAP_LOCATION_REQUESTED = "permission_requested"
+        // how long onPause waits for a Start thats still preparing its log. The service was
+        // already asked for at the tap, this only gives the writer a moment before the key
+        // locks. Well under the ~500 ms the system gives onPause.
+        const val PENDING_TRACK_START_GRACE_MS = 300L
         // savedInstanceState keys, same names the old prefs file used
         const val PENDING_IMPORT_TOKEN = PendingDocumentImportRestore.KEY_TOKEN
         const val PENDING_IMPORT_KIND = PendingDocumentImportRestore.KEY_KIND

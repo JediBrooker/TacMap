@@ -594,9 +594,13 @@ enum HelloEpochPolicy {
     }
 
     /// Lower bound the next epoch has to clear on top of persisted + 1.
-    /// Time floor only for a fresh/lost state or after 4014, so normal
-    /// reservations keep stepping by one.
-    static func floor(persisted: UInt64?, nowMs: Int64, after4014: Bool, rejected: UInt64?) throws -> UInt64 {
+    /// Only a just-created key with no history can omit the time floor.
+    /// Recovered keys and 4014 keep the existing escalation rules.
+    static func floor(
+        persisted: UInt64?, nowMs: Int64, after4014: Bool, rejected: UInt64?,
+        initialRoomEpoch: UInt64? = nil
+    ) throws -> UInt64 {
+        if persisted == nil, !after4014, let initialRoomEpoch { return initialRoomEpoch }
         var result: UInt64 = 0
         if persisted == nil || after4014 {
             result = UInt64(max(0, nowMs) / 60_000)
@@ -614,7 +618,8 @@ enum HelloEpochPolicy {
         nowMs: Int64,
         after4014: Bool,
         rejected: UInt64?,
-        bgOptIn: Bool
+        bgOptIn: Bool,
+        initialRoomEpoch: UInt64? = nil
     ) throws -> Reservation {
         let base: UInt64
         if let persisted {
@@ -623,7 +628,9 @@ enum HelloEpochPolicy {
         } else {
             base = 1
         }
-        let next = max(base, try floor(persisted: persisted, nowMs: nowMs, after4014: after4014, rejected: rejected))
+        let next = max(base, try floor(
+            persisted: persisted, nowMs: nowMs, after4014: after4014, rejected: rejected,
+            initialRoomEpoch: initialRoomEpoch))
         guard bgOptIn else { return Reservation(next: next, persisted: next) }
         let (withSpare, overflow) = next.addingReportingOverflow(backgroundSpareBlock)
         guard !overflow else { throw Failure.exhausted }

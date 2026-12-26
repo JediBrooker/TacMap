@@ -22,7 +22,8 @@
 	  end-to-end and the developer does not operate an identity/account service.
 
 	  Required-reason APIs: app-container and user-selected file metadata,
-	  system uptime for elapsed-time watchdogs, and app-only UserDefaults.
+	  local disk space for display and import checks, system uptime for elapsed-time
+	  watchdogs, and app-only UserDefaults.
 	-->
 	<key>NSPrivacyTracking</key>
 	<false/>
@@ -57,6 +58,16 @@
 	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
+		<!-- Local free space display and preflight before imports and tile generation. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>85F4.1</string>
+				<string>E174.1</string>
+			</array>
+		</dict>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>

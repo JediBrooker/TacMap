@@ -2707,7 +2707,9 @@ final class SyncProtocolV3Tests: XCTestCase {
         SafeStore.keyProvider = { liveTestKey }
         SealedMigrationPolicy.resetForTests(key: liveTestKey)
         let waypointStore = WaypointStore()
-        let manager = SyncManager()
+        let manager = SyncManager(
+            fixedV3Origins: environment["TACMAP_FIXED_V3"] == "1" ? [relay] : RelayEndpointPolicy.fixedV3Origins
+        )
         manager.configure(waypointStore: waypointStore, drawingStore: DrawingStore())
         var livePresence = manager.presenceConfig
         livePresence.callsign = "iOS Interop"
@@ -2737,7 +2739,7 @@ final class SyncProtocolV3Tests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         guard case .connected = manager.status else {
-            XCTFail("Production v3 handshake did not connect: \(manager.lastError ?? "no protocol error")")
+            XCTFail("Production v3 handshake did not connect")
             return
         }
 
@@ -2787,10 +2789,7 @@ final class SyncProtocolV3Tests: XCTestCase {
         }
 
         guard let peer = androidPeer else {
-            XCTFail(
-                "iOS did not authenticate and decrypt both Android Chat frames: "
-                    + (manager.chatSessionIssue ?? manager.lastError ?? "timed out")
-            )
+            XCTFail("iOS did not authenticate and decrypt both Android Chat frames")
             return
         }
         let inboundRoom = try XCTUnwrap(manager.chatStore.messages.first(where: {
@@ -2801,12 +2800,12 @@ final class SyncProtocolV3Tests: XCTestCase {
         }))
         XCTAssertEqual(inboundRoom.scope, .room)
         XCTAssertEqual(inboundRoom.kind, .report)
-        XCTAssertEqual(inboundRoom.senderActorId, peer.actorId)
-        XCTAssertNil(inboundRoom.recipientActorId)
+        XCTAssertTrue(inboundRoom.senderActorId == peer.actorId)
+        XCTAssertTrue(inboundRoom.recipientActorId == nil)
         XCTAssertEqual(inboundRoom.deliveryState, .received)
         XCTAssertEqual(inboundDirect.scope, .direct)
         XCTAssertEqual(inboundDirect.kind, .text)
-        XCTAssertEqual(inboundDirect.senderActorId, peer.actorId)
+        XCTAssertTrue(inboundDirect.senderActorId == peer.actorId)
         XCTAssertNotNil(inboundDirect.recipientActorId)
         XCTAssertEqual(inboundDirect.deliveryState, .received)
 
@@ -2827,7 +2826,7 @@ final class SyncProtocolV3Tests: XCTestCase {
         let localActorId = try XCTUnwrap(manager.chatStore.messages.first(where: {
             $0.id == roomMessageID && $0.isOutgoing
         })?.senderActorId)
-        XCTAssertEqual(inboundDirect.recipientActorId, localActorId)
+        XCTAssertTrue(inboundDirect.recipientActorId == localActorId)
 
         let acknowledgementDeadline = Date().addingTimeInterval(30)
         while Date() < acknowledgementDeadline {
@@ -2838,30 +2837,23 @@ final class SyncProtocolV3Tests: XCTestCase {
             )
             if outgoing[roomMessageID]?.deliveryState == .routed,
                outgoing[directMessageID]?.deliveryState == .routed {
-                XCTAssertEqual(outgoing[roomMessageID]?.body, iosRoomBody)
+                XCTAssertTrue(outgoing[roomMessageID]?.body == iosRoomBody)
                 XCTAssertEqual(outgoing[roomMessageID]?.scope, .room)
                 XCTAssertEqual(outgoing[roomMessageID]?.kind, .report)
-                XCTAssertNil(outgoing[roomMessageID]?.recipientActorId)
-                XCTAssertEqual(outgoing[roomMessageID]?.senderActorId, localActorId)
-                XCTAssertEqual(outgoing[directMessageID]?.body, iosDirectBody)
+                XCTAssertTrue(outgoing[roomMessageID]?.recipientActorId == nil)
+                XCTAssertTrue(outgoing[roomMessageID]?.senderActorId == localActorId)
+                XCTAssertTrue(outgoing[directMessageID]?.body == iosDirectBody)
                 XCTAssertEqual(outgoing[directMessageID]?.scope, .direct)
                 XCTAssertEqual(outgoing[directMessageID]?.kind, .text)
-                XCTAssertEqual(outgoing[directMessageID]?.recipientActorId, peer.actorId)
-                XCTAssertEqual(outgoing[directMessageID]?.senderActorId, localActorId)
+                XCTAssertTrue(outgoing[directMessageID]?.recipientActorId == peer.actorId)
+                XCTAssertTrue(outgoing[directMessageID]?.senderActorId == localActorId)
                 return
             }
             if outgoing.values.contains(where: { $0.deliveryState == .failed }) { break }
             if manager.lastError != nil { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        let states = manager.chatStore.messages
-            .filter { $0.id == roomMessageID || $0.id == directMessageID }
-            .map { "\($0.id)=\($0.deliveryState.rawValue):\($0.failureCode ?? "none")" }
-            .joined(separator: ", ")
-        XCTFail(
-            "Relay did not acknowledge both iOS Chat frames: "
-                + (manager.chatSessionIssue ?? manager.lastError ?? states)
-        )
+        XCTFail("Relay did not acknowledge both iOS Chat frames")
     }
 
     func testOutboundDeliveryRequiresExactAckAndIgnoresDuplicateDelayedOrReplacementSessionReplies() {

@@ -3,7 +3,7 @@ import CoreLocation
 import UIKit
 import UniformTypeIdentifiers
 
-/// Coordinate header for the user's position or map centre. The primary
+/// Coordinate header for the map crosshair. The primary
 /// representation is user-selectable; supporting status remains below it.
 ///
 /// Tap to copy the displayed coordinate. Long-press to drop a waypoint here
@@ -36,7 +36,10 @@ struct MGRSHeaderView: View {
     /// True when elevation is approximate (offline cache). Shown with
     /// leading "~". Defaults false (fresh/live reading).
     var elevationIsApproximate: Bool = false
-    /// Coordinate currently displayed (live or crosshair). Used for
+    var elevationUnit: ElevationUnit = .metres
+    /// Tap on the elevation. nil leaves it as plain text.
+    var onToggleElevationUnit: (() -> Void)? = nil
+    /// Crosshair coordinate currently displayed. Used for
     /// the long-press "drop pin" action.
     var coordinate: CLLocationCoordinate2D? = nil
     var onDropPin: ((CLLocationCoordinate2D, String) -> Void)? = nil
@@ -47,12 +50,16 @@ struct MGRSHeaderView: View {
     /// owns the setting, same as every other opsec value
     var onCycleFormat: (() -> Void)? = nil
 
+    private static let rowOverlap: CGFloat = 12
+    private static let statusOverlap: CGFloat = 7
+
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showCopiedToast: Bool = false
 
     private var notGeoreferenced: Bool { calibrationReadout == .notGeoreferenced }
 
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 0) {
             if notGeoreferenced {
                 Text(Messages.calibrationNotGeoreferenced())
                     .font(.system(.title3, design: .monospaced).weight(.heavy))
@@ -74,9 +81,28 @@ struct MGRSHeaderView: View {
                 }
             }
             if !notGeoreferenced {
-                distanceAndElevation
+                controls
+                    // both rows keep their 44 pt touch height, they just share the empty
+                    // strip between the big coordinate and the chips.
+                    // big type fills that strip, so no overlap there
+                    .padding(.top, typeSize.isAccessibilitySize ? 0 : -Self.rowOverlap)
+                if typeSize.isAccessibilitySize {
+                    VStack(spacing: 2) {
+                        distanceText
+                        elevationControl
+                    }
+                    .buttonStyle(.plain)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                }
             }
-            statusRow
+            if basemapLabel != nil || syncConnected || showsDistanceInStatusRow {
+                statusRow
+                    // same trick under the chips. it only reads, so taps go through to them
+                    .padding(.top, notGeoreferenced || typeSize.isAccessibilitySize ? 0 : -Self.statusOverlap)
+                    .allowsHitTesting(false)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 5)
@@ -100,129 +126,154 @@ struct MGRSHeaderView: View {
                     .transition(.opacity)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !notGeoreferenced else { return }
-            UIPasteboard.general.setItems(
-                [[UTType.plainText.identifier: resolvedCoordinate.text]],
-                options: [
-                    .expirationDate: Date().addingTimeInterval(120),
-                    .localOnly: true
-                ]
-            )
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation { showCopiedToast = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-                withAnimation { showCopiedToast = false }
-            }
-        }
-        .onLongPressGesture(minimumDuration: 0.4) {
-            guard !notGeoreferenced, let coord = coordinate, let drop = onDropPin else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            drop(coord, resolvedCoordinate.text)
-        }
-        // OD-F15: while provisional there's no coordinate to copy, VoiceOver
-        // reads NOT GEOREFERENCED and nothing about MGRS
-        .accessibilityHint(
-            notGeoreferenced ? "" : Messages.coordinateCopyHint(resolvedCoordinate.format.shortLabel)
-        )
     }
 
     private var coordinateText: some View {
-            Text(resolvedCoordinate.text)
-                // Text-style not fixed 26pt so it scales with Dynamic Type.
-                // Still shrinks to fit.
-                .font(.system(.title, design: .monospaced).weight(.bold))
-                .foregroundStyle(Color(red: 0.55, green: 0.95, blue: 0.55))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityLabel(
-                    L10n.text("%1$@ coordinate %2$@", resolvedCoordinate.format.shortLabel, resolvedCoordinate.text)
-                )
+        Text(resolvedCoordinate.text)
+            .font(.system(.title, design: .monospaced).weight(.bold))
+            .foregroundStyle(Color(red: 0.55, green: 0.95, blue: 0.55))
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: copyCoordinate)
+            .onLongPressGesture(minimumDuration: 0.4, perform: dropPin)
+            .accessibilityLabel(L10n.text("%1$@ coordinate %2$@", resolvedCoordinate.format.shortLabel, resolvedCoordinate.text))
+            .accessibilityHint(onDropPin == nil
+                ? Messages.coordinateCopyOnly()
+                : Messages.coordinateCopyHint(resolvedCoordinate.format.shortLabel))
+            .accessibilityIdentifier("header.coordinate")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) { copyCoordinate() }
+            .accessibilityActions {
+                if onDropPin != nil && coordinate != nil {
+                    Button(Messages.fieldDropPin(), action: dropPin)
+                }
+            }
     }
 
-    private var distanceAndElevation: some View {
-            HStack(spacing: 8) {
-                // format chip sits opposite ELEV. high priority tap so it wins
-                // over the card's copy gesture, same trick as the G-M readout
-                if let onCycleFormat {
-                    Text(coordinateDisplayFormat.shortLabel)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.white.opacity(0.12), in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.5))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .contentShape(Capsule())
-                        .highPriorityGesture(TapGesture().onEnded {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onCycleFormat()
-                        })
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Messages.coordChipHint(coordinateDisplayFormat.shortLabel))
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityIdentifier("header.formatChip")
+    private func copyCoordinate() {
+        guard !notGeoreferenced else { return }
+        UIPasteboard.general.setItems(
+            [[UTType.plainText.identifier: resolvedCoordinate.text]],
+            options: [.expirationDate: Date().addingTimeInterval(120), .localOnly: true]
+        )
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation { showCopiedToast = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            withAnimation { showCopiedToast = false }
+        }
+    }
+
+    private func dropPin() {
+        guard !notGeoreferenced, let coordinate, let onDropPin else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onDropPin(coordinate, resolvedCoordinate.text)
+    }
+
+    // No parent copy gesture. Each control has its own hit area and VoiceOver action.
+    private var controls: some View {
+        HStack(spacing: 6) {
+            if let onCycleFormat {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onCycleFormat()
+                } label: {
+                    chip(coordinateDisplayFormat.shortLabel)
                 }
-                if let distanceFromUser {
-                    Text(L10n.text("FROM ME %1$@", MeasureFormat.distance(distanceFromUser)))
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-                Spacer(minLength: 4)
-                Text(elevationText)
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .layoutPriority(1)
+                .accessibilityLabel(Messages.coordChipHint(coordinateDisplayFormat.shortLabel))
+                .accessibilityIdentifier("header.formatChip")
             }
+            if typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            } else {
+                elevationControl
+            }
+            if let gridMagneticDegrees {
+                let angle = GridMagnetic.label(degrees: gridMagneticDegrees, mils: bearingUnit == .mils)
+                if let onToggleBearingUnit {
+                    Button(action: onToggleBearingUnit) { chip(angle) }
+                        .accessibilityLabel(Messages.fieldBearing(angle))
+                        .accessibilityIdentifier("header.bearing")
+                } else {
+                    Text(angle).font(.caption2).foregroundStyle(.white)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    @ViewBuilder
+    private var elevationControl: some View {
+        if let onToggleElevationUnit {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onToggleElevationUnit()
+            } label: {
+                chip(elevationText)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHint(elevationUnit == .metres ? Messages.elevationShowFeet() : Messages.elevationShowMetres())
+            .accessibilityIdentifier("header.elevation")
+        } else {
+            Text(elevationText)
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.white.opacity(0.88))
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Down in the status row so it doesn't push the elevation out of line with
+    /// the other chips. Big type gets its own line for it, that row has no room.
+    private var showsDistanceInStatusRow: Bool {
+        distanceFromUser != nil && !notGeoreferenced && !typeSize.isAccessibilitySize
+    }
+
+    @ViewBuilder
+    private var distanceText: some View {
+        if let distanceFromUser {
+            Text(L10n.text("FROM ME %1$@", MeasureFormat.distance(distanceFromUser)))
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.white.opacity(0.88))
+        }
+    }
+
+    private func pillText(_ title: String) -> some View {
+        Text(title)
+            .font(.system(.caption, design: .monospaced).weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(.white.opacity(0.13), in: Capsule())
+    }
+
+    private func chip(_ title: String) -> some View {
+        pillText(title)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private var statusRow: some View {
-            HStack(spacing: 6) {
-                // The old Live Location / Map Centre label lived here, but the
-                // card title already says which one, so this slot now carries the
-                // basemap status (red online / green offline) instead.
-                if let basemapLabel {
-                    Text(basemapLabel)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(basemapColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-                Spacer()
-                if syncConnected {
-                    HStack(spacing: 4) {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .font(.caption2)
-                        Text(L10n.text("Unit Sync"))
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(Color(red: 0.31, green: 0.66, blue: 1.0))
-                    Spacer()
-                }
-                // Grid-magnetic angle (compass correction off the grid) replaces
-                // the old accuracy readout here. Follows Compass units; a tap flips
-                // the setting (scoped to this text so it doesn't copy MGRS).
-                if let gridMagneticDegrees, !notGeoreferenced {
-                    Text(GridMagnetic.label(degrees: gridMagneticDegrees, mils: bearingUnit == .mils))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        // Enlarge the tap target a little, and use a high-priority
-                        // gesture so this wins over the card's copy-coordinate tap.
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(TapGesture().onEnded { onToggleBearingUnit?() })
-                }
+        HStack(spacing: 6) {
+            if let basemapLabel {
+                Text(basemapLabel).foregroundStyle(basemapColor)
             }
-            .padding(.top, 1)
+            Spacer(minLength: 0)
+            if showsDistanceInStatusRow {
+                distanceText
+                if syncConnected { Spacer(minLength: 0) }
+            }
+            if syncConnected {
+                Label(L10n.text("Unit Sync"), systemImage: "antenna.radiowaves.left.and.right")
+                    .foregroundStyle(Color(red: 0.41, green: 0.73, blue: 1))
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
     }
 
     private var resolvedCoordinate: CoordinateDisplayFormat.Resolved {
@@ -230,9 +281,10 @@ struct MGRSHeaderView: View {
     }
 
     private var elevationText: String {
-        guard let e = elevation else { return L10n.text("ELEV —") }
+        // no reading still shows the unit, so a tap visibly does something
+        guard let e = elevation else { return L10n.text("ELEV %1$@", "— " + elevationUnit.symbol) }
         let mark = elevationIsApproximate ? "~" : ""
-        return L10n.text("ELEV %1$@", mark + (DisplayFormat.number(e, decimals: 0) + " m"))
+        return L10n.text("ELEV %1$@", mark + elevationUnit.label(metres: e))
     }
 }
 
@@ -253,4 +305,23 @@ enum CalibrationHeaderReadout: Equatable {
     )
     .padding()
     .background(Color.gray)
+}
+
+/// Bottom edge of the header, and of the REC pill when its showing, in global coordinates.
+/// The notices hang below this. They used to sit at a fixed offset from the top, which was
+/// fine until the header rows grew to proper touch height and the pill ended up on top of them.
+struct HUDHeaderBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+extension View {
+    func reportsHeaderBottom() -> some View {
+        background(GeometryReader { geo in
+            Color.clear.preference(key: HUDHeaderBottomKey.self, value: geo.frame(in: .global).maxY)
+        })
+        .hudObstacle()
+    }
 }

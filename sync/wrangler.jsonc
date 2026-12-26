@@ -4,11 +4,9 @@
   "name": "tacmap-sync",
   "main": "src/index.ts",
   "compatibility_date": "2025-09-01",
-  // Observability is OFF: request logs would capture the /room/<id> path, and
-  // exposing co-membership and an offline join-code guess verifier. Room
-  // admission also requires a separate bearer token; the path alone is not it.
-  // Self-hosters MUST keep this disabled (or scrub the path) for the same
-  // reason. See sync/README.md.
+  // Keep request logs off. v3/connect has a constant path, but older clients
+  // still send room IDs in the URL. Never log admission headers or payloads.
+  "logpush": false,
   "observability": { "enabled": false },
   "durable_objects": {
     "bindings": [

@@ -89,12 +89,30 @@ class MeasureSession {
                 val p2 = points[(i + 1) % points.size]
                 val lat1 = p1.first  * PI / 180
                 val lat2 = p2.first  * PI / 180
-                val lon1 = p1.second * PI / 180
-                val lon2 = p2.second * PI / 180
-                area += (lon2 - lon1) * (2 + sin(lat1) + sin(lat2))
+                val delta = longitudeDelta(p2.second - p1.second) * PI / 180
+                area += delta * (2 + sin(lat1) + sin(lat2))
             }
             return abs(area * R * R / 2)
         }
+}
+
+private fun longitudeDelta(degrees: Double): Double {
+    val delta = degrees % 360
+    return when {
+        delta > 180 -> delta - 360
+        delta < -180 -> delta + 360
+        else -> delta
+    }
+}
+
+// Keep consecutive vertices on neighbouring world copies. Only the renderer
+// sees longitudes outside WGS84, never the measurement or profile data.
+internal fun measureRenderPoints(points: List<Pair<Double, Double>>, cameraLongitude: Double): List<Pair<Double, Double>> {
+    var previous = cameraLongitude
+    return points.map { (lat, lon) ->
+        previous += longitudeDelta(lon - previous)
+        lat to previous
+    }
 }
 
 /** Format helpers used by the measure HUD. */

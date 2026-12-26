@@ -66,7 +66,6 @@ struct TileMapContainer: UIViewRepresentable {
     @ObservedObject var drawingSession: DrawingSessionViewModel
     @ObservedObject var measureSession: MeasureSession
     @ObservedObject var visibility: LayerVisibility
-    @ObservedObject var locationService: LocationService
     @ObservedObject var calibration: CalibrationSession
     @ObservedObject var opsec = OpsecSettings.shared
     var graphicsLocked: Bool = false
@@ -77,15 +76,20 @@ struct TileMapContainer: UIViewRepresentable {
     /// moves the presence markers itself, so a loc frame never reruns
     /// updateUIView and never redraws the drawings.
     let presence: SyncPresenceModel?
+    /// Not an @ObservedObject on purpose, same reason as presence: a GPS fix
+    /// while recording only redraws the trail layer, the coordinator
+    /// subscribes to the points itself. nil just means no trail.
+    var trackRecorder: TrackRecorder? = nil
     var onPeerTap: (String) -> Void
     var onMutationError: (LocalizedMessage) -> Void
     var onEmptyMapLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
 
     func makeUIView(context: Context) -> TileMapView {
-        let start = locationService.lastLocation?.coordinate
-            ?? (mapVM.cameraCentre.latitude == 0 && mapVM.cameraCentre.longitude == 0
-                ? CLLocationCoordinate2D(latitude: 20, longitude: 0)
-                : mapVM.cameraCentre)
+        // Recreating the renderer must preserve the point the user was inspecting.
+        let needsInitialCentre = !mapVM.isBrowsing && mapVM.cameraCentre.latitude == 0 && mapVM.cameraCentre.longitude == 0
+        let start = needsInitialCentre
+            ? (mapVM.mapLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 20, longitude: 0))
+            : mapVM.cameraCentre
         let camera = MapCamera(center: start, zoom: 4, headingDegrees: 0, viewportSize: .zero)
         let view = TileMapView(camera: camera)
         view.onCameraChange = { [weak coordinator = context.coordinator] cam in
@@ -101,6 +105,7 @@ struct TileMapContainer: UIViewRepresentable {
         context.coordinator.editing.onPresenceTap = onPeerTap
         context.coordinator.editing.onEmptyMapLongPress = onEmptyMapLongPress
         context.coordinator.observePresence(presence)
+        context.coordinator.observeTrack(trackRecorder)
         return view
     }
 
@@ -126,17 +131,22 @@ struct TileMapContainer: UIViewRepresentable {
         let calibrating = calibration.isCalibrating
         let provisional = calibration.display?.isProvisional ?? true
         context.coordinator.syncPresenceVisibility(!calibrating)
+        // the trail rides with the Drawings toggle, and goes away while
+        // calibrating like every other overlay
+        context.coordinator.syncTrackVisibility(visibility.drawingsVisible && !calibrating)
+        let measurePoints = measureSession.renderPoints(near: view.camera.center.longitude)
         context.coordinator.updateOverlays(
             drawings: calibrating ? [] : DrawingVectorShapes.build(
                 drawings: drawingStore.visibleShapes,
                 drawingsVisible: visibility.drawingsVisible,
                 selectedDrawingID: mapVM.selectedDrawingID,
                 session: drawingSession,
-                measure: measureSession),
+                measurePoints: measurePoints),
             gridVisible: calibrating ? (calibration.gridOn && !provisional) : visibility.mgrsGridVisible,
+            hundredMetreGrid: visibility.hundredMetreGridVisible,
             decorations: calibrating ? .init() : Coordinator.buildDecorations(
                 drawingStore: drawingStore, drawingSession: drawingSession,
-                measureSession: measureSession, visibility: visibility),
+                measurePoints: measurePoints, visibility: visibility),
             handles: calibrating ? [] : Coordinator.buildEditHandles(
                 selectedID: mapVM.selectedDrawingID, drawingStore: drawingStore),
             graphicsLocked: graphicsLocked,
@@ -146,8 +156,8 @@ struct TileMapContainer: UIViewRepresentable {
             onlineLookups: opsec.onlineLookups
         )
         context.coordinator.syncUserLocation(
-            coordinate: locationService.lastLocation?.coordinate,
-            accuracy: locationService.lastLocation?.horizontalAccuracy ?? 0,
+            coordinate: mapVM.mapLocation?.coordinate,
+            accuracy: mapVM.mapLocation?.horizontalAccuracy ?? 0,
             // a dot on a made-up placement means nothing
             visible: visibility.userLocationVisible && !(calibrating && provisional))
     }
@@ -180,6 +190,7 @@ struct TileMapContainer: UIViewRepresentable {
         private var controlsDrawingPreview: DrawingShape?
         private var gridView: MGRSGridOverlayView?
         private var gridVisible = false
+        private var hundredMetreGrid = true
         /// What the installed (or in-flight) grid was built for. nil = rebuild.
         private var gridRequest: MGRSGridRenderer.BuildRequest?
         private var gridGeneration: UInt64 = 0
@@ -213,6 +224,10 @@ struct TileMapContainer: UIViewRepresentable {
 
         /// The blue "you are here" dot (MKMapView drew this for free).
         private var userLocationView: UserLocationOverlayView?
+        private var trackView: TrackTrailOverlayView?
+        private var trackSink: AnyCancellable?
+        private weak var trackRecorder: TrackRecorder?
+        private var trackVisible = true
 
         /// Drawing decorations (tap dots, name pills, point pins) + interactive
         /// vertex-edit handles + the gesture layer that drives editing.
@@ -298,20 +313,23 @@ struct TileMapContainer: UIViewRepresentable {
             let heatmap = HeatmapOverlayView()
             let grid = MGRSGridOverlayView()
             let markers = CalibrationMarkersOverlayView()
+            let track = TrackTrailOverlayView()
             let drawings = DrawingsOverlayView()
             let decorations = DrawingDecorationsOverlayView()
             let handles = VertexHandlesOverlayView()
             let presence = PresenceOverlayView()
             let userLocation = UserLocationOverlayView()
             // Heatmap is a ground layer (just above the basemap), so it goes
-            // first; the user dot sits on top of everything.
-            for v in [heatmap, grid, markers, drawings, decorations, handles, presence, userLocation] as [UIView] {
+            // first; the user dot sits on top of everything. Track trail goes
+            // just under drawings so planned graphics stay readable over it.
+            for v in [heatmap, grid, markers, track, drawings, decorations, handles, presence, userLocation] as [UIView] {
                 v.frame = view.bounds
                 v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 view.addSubview(v)
             }
             heatmap.project = project
             grid.camera = { [weak view] in view?.camera }
+            mapVM.liveCamera = { [weak view] in view?.camera }
             markers.project = project
             markersView = markers
             drawings.project = project
@@ -319,6 +337,8 @@ struct TileMapContainer: UIViewRepresentable {
             handles.project = project
             presence.project = project
             userLocation.project = project
+            track.camera = { [weak view] in view?.camera }
+            trackView = track
             heatmapView = heatmap
             gridView = grid
             drawingsView = drawings
@@ -368,10 +388,12 @@ struct TileMapContainer: UIViewRepresentable {
             markersView?.reproject()
             drawingsView?.reproject()
             gridView?.reproject()
+            mapVM?.gridPointerView?.reproject()
             presenceView?.reproject()
             decorationsView?.reproject()
             handlesView?.reproject()
             heatmapView?.reproject()
+            trackView?.reproject()
             userLocationView?.reproject(metresPerPoint: view?.camera.metresPerPoint ?? 1)
             refreshGrid()
             // Heading Up changes only orientation. Re-starting the debounce on
@@ -448,6 +470,32 @@ struct TileMapContainer: UIViewRepresentable {
             guard visible != presenceVisible else { return }
             presenceVisible = visible
             presenceView?.update(peers: visible ? (presenceModel?.peers ?? [:]) : [:])
+        }
+
+        /// Track trail straight off the recorder, like presence. Points are
+        /// already in memory (and sealed on disk by the recorder), we only read.
+        @MainActor
+        func observeTrack(_ recorder: TrackRecorder?) {
+            trackSink = nil
+            trackRecorder = recorder
+            trackView?.update(points: recorder?.points ?? [], visible: trackVisible)
+            guard let recorder else { return }
+            trackSink = recorder.trailChanges.sink { [weak self] change in
+                guard let self else { return }
+                switch change {
+                case .reset:
+                    self.trackView?.update(points: self.trackRecorder?.points ?? [], visible: self.trackVisible)
+                case .append(let points):
+                    self.trackView?.append(points)
+                }
+            }
+        }
+
+        @MainActor
+        func syncTrackVisibility(_ visible: Bool) {
+            guard visible != trackVisible else { return }
+            trackVisible = visible
+            trackView?.setVisible(visible)
         }
 
         /// Position/toggle the blue user-location dot.
@@ -580,7 +628,7 @@ struct TileMapContainer: UIViewRepresentable {
         }
 
         /// Push new overlay geometry (drawings changed / selection changed).
-        func updateOverlays(drawings: [PDFVectorShape], gridVisible: Bool,
+        func updateOverlays(drawings: [PDFVectorShape], gridVisible: Bool, hundredMetreGrid: Bool = true,
                             decorations: DrawingDecorationsOverlayView.Model,
                             handles: [EditHandle], graphicsLocked: Bool, readOnly: Bool = false) {
             durableDrawingVectors = drawings
@@ -591,6 +639,8 @@ struct TileMapContainer: UIViewRepresentable {
             renderDrawingHandles()
             editing.graphicsLocked = graphicsLocked
             editing.readOnly = readOnly
+            let levelsChanged = hundredMetreGrid != self.hundredMetreGrid
+            self.hundredMetreGrid = hundredMetreGrid
             if gridVisible != self.gridVisible {
                 self.gridVisible = gridVisible
                 if !gridVisible {
@@ -603,6 +653,8 @@ struct TileMapContainer: UIViewRepresentable {
                 } else {
                     refreshGrid()
                 }
+            } else if levelsChanged {
+                refreshGrid()
             }
         }
 
@@ -645,7 +697,7 @@ struct TileMapContainer: UIViewRepresentable {
 
         static func buildDecorations(drawingStore: DrawingStore,
                                      drawingSession: DrawingSessionViewModel,
-                                     measureSession: MeasureSession,
+                                     measurePoints: [CLLocationCoordinate2D],
                                      visibility: LayerVisibility)
             -> DrawingDecorationsOverlayView.Model {
             var m = DrawingDecorationsOverlayView.Model()
@@ -656,10 +708,8 @@ struct TileMapContainer: UIViewRepresentable {
                                         colorHex: drawingSession.strokeColorHex))
                 }
             }
-            if measureSession.isActive {
-                for c in measureSession.points {
-                    m.dots.append(.init(lat: c.latitude, lon: c.longitude, colorHex: measureDotHex))
-                }
+            for c in measurePoints {
+                m.dots.append(.init(lat: c.latitude, lon: c.longitude, colorHex: measureDotHex))
             }
             // Point pins + name pills for finished shapes.
             guard visibility.drawingsVisible else { return m }
@@ -717,8 +767,10 @@ struct TileMapContainer: UIViewRepresentable {
             guard camera.viewportSize.width > 0, camera.viewportSize.height > 0 else { return }
             let pxPerDp = max(Double(gridView.traitCollection.displayScale),
                               Double(gridView.contentScaleFactor), 1)
-            guard MGRSGridRenderer.needsRebuild(gridRequest, camera: camera, pxPerDp: pxPerDp) else { return }
-            let request = MGRSGridRenderer.BuildRequest(camera: camera, pxPerDp: pxPerDp)
+            guard MGRSGridRenderer.needsRebuild(gridRequest, camera: camera, pxPerDp: pxPerDp,
+                                                hundredMetre: hundredMetreGrid) else { return }
+            let request = MGRSGridRenderer.BuildRequest(camera: camera, pxPerDp: pxPerDp,
+                                                        hundredMetre: hundredMetreGrid)
             gridRequest = request
             gridGeneration &+= 1
             // zoomed right out nothing is drawn, no need to hop queues for that

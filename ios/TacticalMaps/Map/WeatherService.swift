@@ -9,18 +9,20 @@ struct WeatherReading: Equatable {
     let windGustsMs: Double?
     let visibilityM: Double?
     let weatherCode: Int?
+    var observedAt: Date? = nil
 }
 
 /// UAV flight risk from a WeatherReading vs configurable thresholds.
 /// Takes the worst-of component risk, so one bad factor (e.g. high gusts)
 /// flags the whole thing.
 enum UAVRisk: Int, Comparable {
-    case safe = 0, caution = 1, danger = 2
+    case insufficient = -1, safe = 0, caution = 1, danger = 2
     static func < (l: UAVRisk, r: UAVRisk) -> Bool { l.rawValue < r.rawValue }
 
     var label: String {
         switch self {
-        case .safe:    return L10n.text("Safe to fly")
+        case .insufficient: return Messages.weatherInsufficient()
+        case .safe:    return Messages.weatherWithinLimits()
         case .caution: return L10n.text("Marginal — caution")
         case .danger:  return L10n.text("Do not fly")
         }
@@ -38,8 +40,9 @@ struct UAVThresholds {
 }
 
 enum UAVAssessment {
-    /// Worst-of risk across all components. Missing values just get skipped.
-    static func risk(for r: WeatherReading, _ t: UAVThresholds = .default) -> UAVRisk {
+    // Open-Meteo current values are quarter-hourly. Allow two periods of age
+    // and a small clock skew. Known hazards still win over missing values.
+    static func risk(for r: WeatherReading, _ t: UAVThresholds = .default, now: Date = Date()) -> UAVRisk {
         var level: UAVRisk = .safe
         func bump(_ x: UAVRisk) { if x > level { level = x } }
 
@@ -56,6 +59,20 @@ enum UAVAssessment {
             if temp <= t.tempLowDangerC || temp >= t.tempHighDangerC { bump(.danger) }
             else if temp <= t.tempLowCautionC || temp >= t.tempHighCautionC { bump(.caution) }
         }
+        // WMO codes used by Open-Meteo. Freezing precipitation, severe showers
+        // and thunderstorms are always hazards, even with light surface wind.
+        switch r.weatherCode {
+        case 48, 56, 57, 65, 66, 67, 75, 82, 86, 95, 96, 97, 99: return .danger
+        case 45, 51, 53, 55, 61, 63, 71, 73, 77, 80, 81, 85: bump(.caution)
+        case 0, 1, 2, 3: break
+        default: return level == .danger ? .danger : .insufficient
+        }
+        if level == .danger { return .danger }
+        guard let observed = r.observedAt, (-120...1800).contains(now.timeIntervalSince(observed)),
+              let wind = r.windSpeedMs, wind.isFinite, wind >= 0,
+              let gusts = r.windGustsMs, gusts.isFinite, gusts >= 0,
+              let visibility = r.visibilityM, visibility.isFinite, visibility >= 0,
+              r.temperatureC?.isFinite == true else { return .insufficient }
         return level
     }
 }
@@ -65,18 +82,14 @@ actor WeatherService {
 
     private struct Response: Decodable {
         struct Current: Decodable {
-            let time: String?
+            let time: TimeInterval?
+            let visibility: Double?
             let temperature_2m: Double?
             let wind_speed_10m: Double?
             let wind_gusts_10m: Double?
             let weather_code: Int?
         }
-        struct Hourly: Decodable {
-            let time: [String]?
-            let visibility: [Double]?
-        }
         let current: Current?
-        let hourly: Hourly?
     }
 
     func reading(for coordinate: CLLocationCoordinate2D) async -> WeatherReading? {
@@ -93,11 +106,10 @@ actor WeatherService {
         components?.queryItems = [
             URLQueryItem(name: "latitude",  value: String(coordinate.latitude)),
             URLQueryItem(name: "longitude", value: String(coordinate.longitude)),
-            URLQueryItem(name: "current",   value: "temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code"),
-            URLQueryItem(name: "hourly",    value: "visibility"),
+            URLQueryItem(name: "current",   value: "temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code,visibility"),
+            URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "wind_speed_unit", value: "ms"),
-            URLQueryItem(name: "forecast_days", value: "1"),
-            URLQueryItem(name: "timezone", value: "auto")
+            URLQueryItem(name: "forecast_days", value: "1")
         ]
         guard let url = components?.url else { return nil }
 
@@ -109,27 +121,22 @@ actor WeatherService {
             guard OpsecSettings.shared.onlineLookups, !Task.isCancelled,
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode) else { return nil }
-            let decoded = try JSONDecoder().decode(Response.self, from: data)
-            guard let c = decoded.current else { return nil }
-            return WeatherReading(
-                temperatureC: c.temperature_2m,
-                windSpeedMs:  c.wind_speed_10m,
-                windGustsMs:  c.wind_gusts_10m,
-                visibilityM:  visibilityNow(decoded, currentTime: c.time),
-                weatherCode:  c.weather_code
-            )
+            return try Self.decode(data)
         } catch {
             return nil
         }
     }
 
-    /// Grab hourly visibility matching current hour, falls back
-    /// to first entry if we can't find a match.
-    private func visibilityNow(_ r: Response, currentTime: String?) -> Double? {
-        guard let times = r.hourly?.time, let vis = r.hourly?.visibility, !vis.isEmpty else { return nil }
-        if let currentTime, let idx = times.firstIndex(of: currentTime), idx < vis.count {
-            return vis[idx]
-        }
-        return vis.first
+    static func decode(_ data: Data) throws -> WeatherReading? {
+        let decoded = try JSONDecoder().decode(Response.self, from: data)
+        guard let c = decoded.current else { return nil }
+        return WeatherReading(
+            temperatureC: c.temperature_2m,
+            windSpeedMs: c.wind_speed_10m,
+            windGustsMs: c.wind_gusts_10m,
+            visibilityM: c.visibility,
+            weatherCode: c.weather_code,
+            observedAt: c.time.map { Date(timeIntervalSince1970: $0) }
+        )
     }
 }

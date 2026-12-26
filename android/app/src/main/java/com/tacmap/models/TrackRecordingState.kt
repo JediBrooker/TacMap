@@ -118,12 +118,13 @@ sealed interface TrackRecordingServiceStartDecision {
 object TrackRecordingServiceStartPolicy {
     fun decide(
         activeGeneration: Long?,
-        activeGenerationAuthorized: Boolean,
-        preparedGeneration: Long?,
+        requestedGeneration: Long?,
+        deliveredGeneration: Long?,
     ): TrackRecordingServiceStartDecision = when {
-        activeGeneration != null && activeGenerationAuthorized ->
+        activeGeneration != null && activeGeneration == requestedGeneration ->
             TrackRecordingServiceStartDecision.IgnoreDuplicate
-        preparedGeneration != null -> TrackRecordingServiceStartDecision.Activate(preparedGeneration)
+        requestedGeneration != null && deliveredGeneration == requestedGeneration ->
+            TrackRecordingServiceStartDecision.Activate(requestedGeneration)
         else -> TrackRecordingServiceStartDecision.Reject
     }
 }
@@ -134,6 +135,14 @@ enum class TrackRecordingPhase {
     Starting,
     Recording,
     Interrupted,
+}
+
+/** What a recording that ended on its own had got as far as, for whoever has to say so. */
+enum class TrackRecordingInterruption {
+    /** Start was tapped and REC never came up. */
+    StartFailed,
+    /** It was recording and stopped without being asked to. */
+    RecordingStopped,
 }
 
 enum class TrackRecordingSettingsTarget {

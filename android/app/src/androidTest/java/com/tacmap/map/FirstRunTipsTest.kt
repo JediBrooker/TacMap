@@ -1,6 +1,7 @@
 package com.tacmap.map
 
 import android.Manifest
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import androidx.test.core.app.ActivityScenario
@@ -8,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -85,8 +87,15 @@ class FirstRunTipsTest {
     }
 
     private fun waitFor(device: UiDevice, selector: BySelector): UiObject2 =
-        device.wait(Until.findObject(selector), 30_000)
-            ?: throw AssertionError("Timed out waiting for $selector. Screen: ${hierarchy(device)}")
+        device.wait(Condition<UiDevice, UiObject2?> { current ->
+            val match = current.findObject(selector)
+            // On API 36 the accessibility tree can retain the previous tour
+            // title after Next or Back. Let the next poll read fresh nodes.
+            if (match == null && Build.VERSION.SDK_INT >= 34) {
+                InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+            }
+            match
+        }, 30_000) ?: throw AssertionError("Timed out waiting for $selector. Screen: ${hierarchy(device)}")
 
     /** Visible labels UiAutomator sees, on one line so CI logs keep it. */
     private fun hierarchy(device: UiDevice): String {

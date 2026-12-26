@@ -2,11 +2,21 @@ package com.tacmap.app
 
 import android.app.Application
 import com.tacmap.localization.L10n
+import com.tacmap.map.cleanupExportArtifacts
 import com.tacmap.models.TrackRecorder
 import com.tacmap.settings.OpsecSettings
 import com.tacmap.sync.UnitSyncRuntime
 import com.tacmap.util.DataKey
-import com.tacmap.map.cleanupExportArtifacts
+import java.util.concurrent.CopyOnWriteArraySet
+
+/** Two windows can be resumed at once. Pausing one must leave the other registered. */
+internal class ResumedMaps {
+    private val windows = CopyOnWriteArraySet<() -> Boolean>()
+
+    fun onResume(mapShowing: () -> Boolean) { windows.add(mapShowing) }
+    fun onPause(mapShowing: () -> Boolean) { windows.remove(mapShowing) }
+    fun anyShowing() = windows.any { it() }
+}
 
 /** App entry point. Installs crash capture as early as possible so
  *  field crashes don't go silent. */
@@ -24,6 +34,9 @@ class TacticalApp : Application() {
      *  can keep feeding fixes even after the Activity gets destroyed. */
     lateinit var trackRecorder: TrackRecorder
         private set
+
+    internal val resumedMaps = ResumedMaps()
+    fun mapOnScreen() = resumedMaps.anyShowing()
 
     /** Owns the one v3 Unit Sync client across a screen-off key lock. */
     lateinit var unitSyncRuntime: UnitSyncRuntime

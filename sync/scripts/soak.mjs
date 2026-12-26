@@ -8,6 +8,7 @@
 //   npm run soak -- --spawn --clients 8 --seconds 90 --restart-at 30,60
 //   node scripts/soak.mjs --relay ws://127.0.0.1:8799 --clients 6 --seconds 30
 //
+// --route <mode>      fixed (default), legacy or mixed (alternate paths by client)
 // --spawn            start `wrangler dev --local` on --port (default 8799) with a
 //                    persisted state dir, so --restart-at can bounce it mid-run
 // --restart-at <s>   kill and restart the spawned relay (a deploy/eviction) at
@@ -51,6 +52,8 @@ const SPAWN = flag("spawn")
 const PORT = Number(option("port", "8799"))
 const INSPECTOR_PORT = option("inspector-port", null)
 const RELAY = option("relay", `ws://127.0.0.1:${PORT}`)
+const ROUTE = option("route", "fixed")
+if (!["fixed", "legacy", "mixed"].includes(ROUTE)) throw Error("Expected --route fixed, legacy or mixed")
 const CLIENTS = Number(option("clients", "8"))
 const SECONDS = Number(option("seconds", "60"))
 // every --restart-at value, comma lists included, as ascending seconds
@@ -81,6 +84,7 @@ const metrics = {
   closeCause: { drop: 0, nack: 0, restart: 0, relay: 0 }, relayCloses: [],
   nackReconnects: { total: 0, byCode: {}, longestRun: 0 },
   presence: { sent: 0, received: 0, verifyFailures: 0, latencyMs: [] },
+  attempts: 0, joins: 0, reconnectMs: [],
   fanoutMs: [], snapshotBytes: [], tombstoneResends: 0, restarts: [], bytesIn: 0, bytesOut: 0,
 }
 const sentAt = new Map()
@@ -119,9 +123,13 @@ class Client {
     this.presenceCounter = 0n
     this.connected = false
     this.snapshot = null
-    const ws = new WebSocket(`${RELAY}/v3/room/${room.roomId}`, {
-      headers: { Authorization: `Bearer ${room.authToken}`, "X-Protocol": "3", "X-Room-Id": room.roomId },
-    })
+    // The choice is stable across reconnects, even after a refused upgrade.
+    const fixed = ROUTE === "fixed" || (ROUTE === "mixed" && this.index % 2 === 0)
+    const path = fixed ? "/v3/connect" : `/v3/room/${room.roomId}`
+    const headers = { Authorization: `Bearer ${room.authToken}` }
+    if (!fixed) Object.assign(headers, { "X-Protocol": "3", "X-Room-Id": room.roomId })
+    metrics.attempts += 1
+    const ws = new WebSocket(RELAY + path, { headers })
     this.ws = ws
     ws.on("unexpected-response", (request, response) => {
       count(metrics.httpStatus, response.statusCode)
@@ -152,6 +160,7 @@ class Client {
 
   scheduleReconnect() {
     if (this.stopped || this.reconnecting) return
+    this.reconnectStarted ??= Date.now()
     this.reconnecting = true
     metrics.reconnects += 1
     const delay = this.backoff + rnd(this.backoff)
@@ -208,6 +217,11 @@ class Client {
       }
       case "hello-ack":
         if (frame.vs !== this.helloFrame?.vs) break
+        metrics.joins += 1
+        if (this.reconnectStarted !== undefined) {
+          metrics.reconnectMs.push(Date.now() - this.reconnectStarted)
+          this.reconnectStarted = undefined
+        }
         this.connected = true
         this.backoff = 250
         for (const op of [...this.pending.values()]) this.transmit(op)
@@ -400,14 +414,17 @@ async function main() {
   const converged = observer.connected && diverged.length === 0 && metrics.verifyFailures === 0 && metrics.presence.verifyFailures === 0
 
   const report = {
-    relay: RELAY, spawned: SPAWN, clients: CLIENTS, seconds: SECONDS, seed: Number(option("seed", "11")),
+    relay: RELAY, route: ROUTE, spawned: SPAWN, clients: CLIENTS, seconds: SECONDS, seed: Number(option("seed", "11")),
     elapsedMs: Date.now() - started, converged, diverged, lateJoinerConnected: observer.connected,
     objects: observer.replica.size, liveObjects: [...observer.replica.values()].filter(value => !value.deleted).length,
     stillPending: clients.reduce((sum, client) => sum + client.pending.size, 0),
     acks: metrics.acks, acksPerSec: +(metrics.acks / SECONDS).toFixed(1), nacks: metrics.nacks,
     reconnects: metrics.reconnects, closeCodes: metrics.closeCodes, closeReasons: metrics.closeReasons,
     closeCause: metrics.closeCause, relayCloses: metrics.relayCloses, nackReconnects: metrics.nackReconnects,
-    httpStatus: metrics.httpStatus,
+    httpStatus: metrics.httpStatus, attempts: metrics.attempts, joins: metrics.joins,
+    reconnectMs: {
+      n: metrics.reconnectMs.length, p50: percentile(metrics.reconnectMs, 0.50), p95: percentile(metrics.reconnectMs, 0.95),
+    },
     verifyFailures: metrics.verifyFailures, tombstoneResends: metrics.tombstoneResends,
     fanoutLatencyMs: {
       n: metrics.fanoutMs.length, p50: percentile(metrics.fanoutMs, 0.5), p95: percentile(metrics.fanoutMs, 0.95),

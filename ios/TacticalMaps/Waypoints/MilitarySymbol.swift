@@ -895,16 +895,23 @@ struct MilitarySymbolView: View {
 @MainActor
 enum MilitarySymbolRenderer {
 
-    private static var cache: [MilitarySymbolSpec: UIImage] = [:]
+    // size is part of the key: the map asks for 56 and a KMZ export for its own icon size,
+    // and whichever came first used to be handed to both
+    private struct Key: Hashable {
+        let spec: MilitarySymbolSpec
+        let size: CGFloat
+    }
+    private static var cache: [Key: UIImage] = [:]
 
     /// Cached UIImage for the symbol, used as MKAnnotationView.image.
     static func image(for spec: MilitarySymbolSpec, size: CGFloat = 56) -> UIImage? {
-        if let cached = cache[spec] { return cached }
+        let key = Key(spec: spec, size: size)
+        if let cached = cache[key] { return cached }
         let view = MilitarySymbolView(spec: spec, size: size)
         let renderer = ImageRenderer(content: view)
         renderer.scale = UIScreen.main.scale
         let img = renderer.uiImage
-        if let img { cache[spec] = img }
+        if let img { cache[key] = img }
         return img
     }
 }

@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * NETWORK_PROVIDER, because that's the network-assisted path we're avoiding - a
  * coarse-only install simply gets no fix, and the app already handles that.
  */
-class LocationService(context: Context) {
+class LocationService(context: Context) : LocationListener {
 
     private val appContext = context.applicationContext
     private val locationManager =
@@ -40,13 +40,13 @@ class LocationService(context: Context) {
 
     // API 26 still needs the full interface (the extra methods only got defaults
     // in API 30), so this can't be a lambda.
-    private val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) { _lastLocation.value = location }
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
-        @Deprecated("Deprecated in API 29, still required on API 26-28")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    override fun onLocationChanged(location: Location) { _lastLocation.value = location }
+    override fun onProviderEnabled(provider: String) {}
+    override fun onProviderDisabled(provider: String) {
+        if (provider == LocationManager.GPS_PROVIDER) _lastLocation.value = null
     }
+    @Deprecated("Deprecated in API 29, still required on API 26-28")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
     fun locationAccess(): LocationAccess = LocationAccessPolicy.resolve(
         fineGranted = hasFineLocationPermission(),
@@ -71,19 +71,20 @@ class LocationService(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun start() {
+        // Permission or the system setting may have changed while paused.
+        if (!hasFineLocationPermission() || !isGpsEnabled()) {
+            _lastLocation.value = null
+            return
+        }
         if (isRunning) return
-        // GPS_PROVIDER requires fine location. Coarse-only can't do dark GPS.
-        if (!hasFineLocationPermission()) return
-        if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return
 
-        // Seed with the last known GPS fix so we're not blank while acquiring.
-        locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            ?.let { _lastLocation.value = it }
+        // The map checks elapsed age before using this cached fix.
+        _lastLocation.value = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
         locationManager.requestLocationUpdates(
             LocationManager.GPS_PROVIDER,
             1_000L, // ~1s, matches the old fused cadence
             0f,
-            listener,
+            this,
             Looper.getMainLooper()
         )
         isRunning = true
@@ -91,7 +92,7 @@ class LocationService(context: Context) {
 
     fun stop() {
         if (!isRunning) return
-        locationManager.removeUpdates(listener)
+        locationManager.removeUpdates(this)
         isRunning = false
     }
 }

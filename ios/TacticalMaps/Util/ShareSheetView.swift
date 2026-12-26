@@ -21,14 +21,24 @@ struct ShareSheetView: UIViewControllerRepresentable {
                                                   applicationActivities: applicationActivities)
         let urls = activityItems.compactMap { $0 as? URL }.filter(\.isFileURL)
         let onCompleted = onCompleted
-        controller.completionWithItemsHandler = { _, completed, _, _ in
-            urls.forEach { ExportFileSecurity.remove($0) }
+        controller.completionWithItemsHandler = { activity, completed, _, _ in
+            if Self.removesFiles(after: activity, completed: completed) {
+                urls.forEach { ExportFileSecurity.remove($0) }
+            }
             if completed { onCompleted?() }
         }
         return controller
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+
+    /// iOS calls the handler once per activity, not once per sheet. Backing out of Mail or
+    /// Messages comes through here with the sheet still on screen, and the file used to be
+    /// gone by the time the user picked something else. Whoever presented the sheet removes
+    /// the file when it finally closes.
+    static func removesFiles(after activity: UIActivity.ActivityType?, completed: Bool) -> Bool {
+        completed || activity == nil
+    }
 }
 
 private final class TitledFileActivityItem: NSObject, UIActivityItemSource {

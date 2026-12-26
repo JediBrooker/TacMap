@@ -2,6 +2,28 @@
 
 [Deutsch](/de/support) · [Privacy](/privacy) · [TacMap](/)
 
+## What's new in 3.3.0
+
+**Easier to read grid.** The MGRS grid has bolder lines and larger numbers. Eastings and northings are shown on both sides and at the top and bottom of the map.
+
+**100 m grid.** Zoom in and 100 m lines appear between the 1 km lines. To turn them off, open **Layers and Labels** and switch off **100 m Grid**. The 1 km grid stays.
+
+**Nearest 1 km lines.** When the nearest 1 km lines are off the screen, small markers on the crosshair lines show their numbers, the direction and how far away they are.
+
+**Elevation in feet.** Tap the elevation in the map header to switch between metres and feet. TacMap remembers your choice.
+
+## What's new in 3.2.0
+
+**Saved Tracks.** Every recording is kept. Open the map menu and **Saved Tracks** to see each one with its date, duration, distance and point count, export it as GPX or delete it. A recording that was cut short is listed as **Recovered**. Your route is drawn on the map as you record.
+
+**Offline readiness.** Pan to where you are going, then open the map menu and **Offline readiness**. It checks the crosshair against your offline map's bounds and shows your last GPS fix, free storage, recording status and which online services are on. A map can have gaps inside its bounds, so check your route with the network off too.
+
+**Search.** What you type stays on your device. With Online lookups on, a place name is sent only when you tap **Search online places**. Text shaped like a coordinate is never sent.
+
+## What's new in 3.1.4
+
+**Compass units.** Open the map menu and **Settings, Privacy & OPSEC**. Under **Compass units**, choose **Mils (6400)** or **Degrees (360°)**. The one setting changes the compass, the measure tool bearing and the grid-magnetic (G-M) angle together, so they always agree. Mils is the default. Tapping the G-M angle in the map header switches the same setting. If you had set the G-M angle to degrees in an earlier version, the whole app now starts in degrees. Requires 3.1.4 or later.
+
 ## Change language
 
 Open the map menu and **Settings, Privacy & OPSEC**. Under **Language**, choose **English**, **Deutsch** or **Device language**. The choice survives relaunch. Unsupported device languages fall back to English. Your own names, notes and messages, and external map/place names, remain unchanged.
@@ -24,7 +46,7 @@ Move the crosshair to your target and use **Symbology** or the add control. Use 
 
 Decimal fields accept the selected language's decimal separator and a decimal point. Avoid ambiguous thousands separators. Follow each coordinate field's format guidance.
 
-Start track recording explicitly from the map menu and grant precise location access. The app shows recording status; Android also uses an ongoing notification. Stop recording before exporting GPX. **Export All Mission Objects** produces GeoJSON for symbols, waypoints, drawings and layers. Tracks export separately as GPX. Exported files may contain precise positions, notes and timestamps. You choose the destination in the system interface.
+Start track recording explicitly from the map menu and grant precise location access. The app shows recording status; Android also uses an ongoing notification. Export a track as GPX from **Saved Tracks**. An export made while recording holds the points recorded so far, and recording carries on. **Export All Mission Objects** produces GeoJSON for symbols, waypoints, drawings and layers. Tracks export separately as GPX. Exported files may contain precise positions, notes and timestamps. You choose the destination in the system interface.
 
 ## Unit Sync and Chat
 

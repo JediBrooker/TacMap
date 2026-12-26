@@ -934,7 +934,7 @@ final class SyncManager: ObservableObject {
     /// can flash a conflict/update notification.
     let remoteUpdateSubject = PassthroughSubject<String, Never>()
 
-    static let relayBase = "wss://tacmap-sync.christianbrooker.workers.dev"
+    static let relayBase = OpsecSettings.defaultRelay
 
     nonisolated static func validatedRelayBaseForRuntime(
         _ value: String,
@@ -960,6 +960,7 @@ final class SyncManager: ObservableObject {
     private let randomUnit: () -> Double
     private let storageRoot: URL?
     private let relayURLProvider: @MainActor () -> String
+    private let fixedV3Origins: Set<String>
     /// Runs off main (PBKDF2, 20.3), so it must not touch the main actor.
     private let roomKeyDeriver: (String) -> SyncCrypto.V3RoomKeys
     private let offMainExecutor: SyncOffMainExecutor
@@ -987,7 +988,7 @@ final class SyncManager: ObservableObject {
     private var myActorId: String?
     private var replayState: SyncReplayState?
     private var sessionDomain: Data?
-    private var myPublicKeyRaw: Data?
+    private var myPublicKeyRaw: Data? { signingIdentity?.publicKeyRaw }
     private var presenceCounter: Int64 = 0
     private var snapshotSeq: Int64?
     private var snapshotRecords: [[String: Any]] = []
@@ -1156,12 +1157,11 @@ final class SyncManager: ObservableObject {
         let frame: TacMapChatCrypto.Frame
     }
 
-    // Per-device Ed25519 signing identity. Seed sealed at rest; the public key
-    // rides every presence AND every object write so peers pin it (TOFU) and
-    // reject a room member impersonating an established device. One identity per
-    // clientId, shared by presence + object writes. Room state cleared on leave.
-    private var deviceSeed: Data?
-    private var myPublicKey: String = ""
+    // v2 and previous v3 memberships retain the original device identity.
+    // A v3 join publishes its selected key only after replay is ready.
+    private var signingIdentity: SyncSigningIdentity?
+    private var pendingDeviceIdentity: SyncSigningIdentity?
+    private var myPublicKey: String { signingIdentity?.publicKey ?? "" }
     private var peerKeys: [String: String] = [:]   // clientId -> pinned pubkey
     private var peerTs: [String: Int64] = [:]        // clientId -> last accepted presence ts
     private static let deviceSeedKey = "sync.deviceSeed"
@@ -1252,6 +1252,7 @@ final class SyncManager: ObservableObject {
         randomUnit: @escaping () -> Double = { Double.random(in: 0...1) },
         storageRoot: URL? = nil,
         relayURLProvider: (@MainActor () -> String)? = nil,
+        fixedV3Origins: Set<String> = RelayEndpointPolicy.fixedV3Origins,
         roomKeyDeriver: ((String) -> SyncCrypto.V3RoomKeys)? = nil,
         replayPersistenceWriter: SyncReplayState.PersistenceWriter? = nil,
         journalPersistenceWriter: LocalModelRevisionJournal.PersistenceWriter? = nil,
@@ -1269,6 +1270,7 @@ final class SyncManager: ObservableObject {
         self.pathMonitor = pathMonitor ?? NWPathSyncMonitor()
         self.randomUnit = randomUnit
         self.storageRoot = storageRoot
+        self.fixedV3Origins = fixedV3Origins
         self.relayURLProvider = relayURLProvider ?? { OpsecSettings.shared.relayURL }
         self.roomKeyDeriver = roomKeyDeriver ?? { SyncCrypto.deriveRoomV3($0) }
         self.chatStore = TacMapChatStore(containerURL: storageRoot)
@@ -1313,7 +1315,7 @@ final class SyncManager: ObservableObject {
     }
 
     private func loadRevisionJournal(_ journal: LocalModelRevisionJournal) {
-        let loaded = ReplayLoadResult()
+        let loaded = JournalLoadResult()
         // SafeStore reads can migrate plaintext and persist a sealed-only
         // barrier. Keep this private instance on the persistence worker until
         // the load settles, while lifetime observers retain local edit events.
@@ -1758,25 +1760,47 @@ final class SyncManager: ObservableObject {
         )?.pendingMessage
     }
 
-    /// Load the durable signing seed or create-and-persist one. Existing locked,
-    /// malformed or undecryptable material is an error: silently rotating would
-    /// turn a temporary device-lock condition into an actor identity swap.
+    /// Preferences keep previous clients compatible, but a process can die
+    /// before the preference write reaches disk. Save the same encrypted bytes
+    /// atomically alongside replay. Never choose between conflicting copies.
     private func loadOrCreateDeviceSeed() throws -> Data {
-        if let stored = defaults.data(forKey: Self.deviceSeedKey) {
-            guard SealedEnvelope.isSealedFile(stored) else { throw IdentityError.invalidSeedStore }
-            let key = try SafeStore.keyProvider()
-            guard let seed = SealedEnvelope.openFile(key: key, blob: stored, label: Self.deviceSeedLabel),
-                  seed.count == 32,
-                  SyncSigning.publicKeyRaw(seed) != nil else { throw IdentityError.invalidSeedStore }
-            return seed
-        }
-        let seed = SyncSigning.generateSeed()
+        guard let root = storageContainerURL else { throw IdentityError.invalidSeedStore }
         let key = try SafeStore.keyProvider()
-        let sealed = try SealedEnvelope.sealFile(key: key, plaintext: seed, label: Self.deviceSeedLabel)
-        defaults.set(sealed, forKey: Self.deviceSeedKey)
-        guard defaults.synchronize(),
-              defaults.data(forKey: Self.deviceSeedKey) == sealed else {
-            throw IdentityError.seedPersistenceFailed
+        let file = try SyncLocalStore.deviceSeedFile(in: root)
+        let preference = defaults.object(forKey: Self.deviceSeedKey)
+        guard preference == nil || preference is Data else { throw IdentityError.invalidSeedStore }
+        let stored = preference as? Data
+        let backup: Data?
+        if FileManager.default.fileExists(atPath: file.path) {
+            guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 256 else {
+                throw IdentityError.invalidSeedStore
+            }
+            backup = try Data(contentsOf: file)
+        } else {
+            backup = nil
+        }
+        let seed: Data
+        let sealed: Data
+        if let existing = stored ?? backup {
+            guard backup == nil || backup == existing,
+                  let opened = SealedEnvelope.openFile(key: key, blob: existing, label: Self.deviceSeedLabel),
+                  opened.count == 32 else { throw IdentityError.invalidSeedStore }
+            sealed = existing
+            seed = opened
+        } else {
+            guard presenceConfig.roomNamesById.isEmpty,
+                  try !SyncSigningIdentity.hasLocalHistory(in: root) else { throw IdentityError.invalidSeedStore }
+            seed = SyncSigning.generateSeed()
+            sealed = try SealedEnvelope.sealFile(key: key, plaintext: seed, label: Self.deviceSeedLabel)
+        }
+        if backup == nil {
+            try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        if stored == nil {
+            defaults.set(sealed, forKey: Self.deviceSeedKey)
+            guard defaults.synchronize(), defaults.data(forKey: Self.deviceSeedKey) == sealed else {
+                throw IdentityError.seedPersistenceFailed
+            }
         }
         return seed
     }
@@ -1804,12 +1828,9 @@ final class SyncManager: ObservableObject {
         }
         leave(clearLastError: false)
         do {
-            let seed = try loadOrCreateDeviceSeed()
-            guard let publicKey = SyncSigning.publicKey(seed),
-                  let publicRaw = SyncSigning.publicKeyRaw(seed) else { throw IdentityError.invalidSeedStore }
-            deviceSeed = seed
-            myPublicKey = publicKey
-            myPublicKeyRaw = publicRaw
+            let device = try SyncSigningIdentity(seed: loadOrCreateDeviceSeed())
+            if code.hasPrefix("3:") { pendingDeviceIdentity = device }
+            else { signingIdentity = device }
         } catch {
             pendingLastError = Messages.syncSigningIdentityIsLockedOrUnavailableUnlockTheDeviceMessage()
             return
@@ -1881,27 +1902,28 @@ final class SyncManager: ObservableObject {
             roomKey = keys.roomKey
             roomId = keys.roomId
             authToken = keys.authToken
-            guard let pubRaw = myPublicKeyRaw else {
+            guard let device = pendingDeviceIdentity else {
                 pendingLastError = Messages.syncSigningIdentityIsUnavailableMessage()
                 abandonJoin()
                 return
             }
-            let localActorId = SyncIdentity.actorId(roomIdRaw: keys.roomIdRaw, pubkeyRaw: pubRaw)
-            myActorId = localActorId
+            let knownName = presenceConfig.roomNamesById[keys.roomId] != nil
             let rs = replayPersistenceWriter.map {
                 SyncReplayState(roomId: keys.roomId, containerURL: storageContainerURL, persistenceWriter: $0)
             } ?? SyncReplayState(roomId: keys.roomId, containerURL: storageContainerURL)
             let token = joinToken
-            let publicKey = myPublicKey
             let loaded = ReplayLoadResult()
-            // Loading may repair an old actor pin and seal the replay document.
-            // Keep that repair on the same serial worker as later commits.
             persistenceExecutor.execute({
-                loaded.success = rs.load(localActorId: localActorId, publicKey: publicKey)
+                do {
+                    loaded.identity = try SyncSigningIdentity.loadV3(
+                        device: device, keys: keys, replay: rs, knownName: knownName)
+                } catch {
+                    loaded.error = error
+                }
             }) { [weak self] in
                 guard let self, self.joinToken == token, self.wantConnected, self.room == code else { return }
-                guard loaded.success else {
-                    if rs.loadHitRelock {
+                guard let identity = loaded.identity else {
+                    if rs.loadHitRelock || DataKey.failedBehindRelock(loaded.error) {
                         // the key relocked under the read, the file's fine. not
                         // a damaged state: finish this join after the unlock
                         self.relockedJoin = { [weak self] in
@@ -1911,10 +1933,15 @@ final class SyncManager: ObservableObject {
                         self.resumeRelockedJournalWork()
                         return
                     }
-                    self.pendingLastError = Messages.syncSavedRollbackProtectionStateIsLockedOrDamagedSyncMessage()
+                    self.pendingLastError = loaded.error is SyncReplayState.ReplayError
+                        ? Messages.syncSavedRollbackProtectionStateIsLockedOrDamagedSyncMessage()
+                        : Messages.syncSigningIdentityIsLockedOrUnavailableUnlockTheDeviceMessage()
                     self.abandonJoin()
                     return
                 }
+                self.pendingDeviceIdentity = nil
+                self.signingIdentity = identity
+                self.myActorId = SyncIdentity.actorId(roomIdRaw: keys.roomIdRaw, pubkeyRaw: identity.publicKeyRaw)
                 self.finishV3Join(keys: keys, replay: rs)
                 self.finishJoinedRoom(proposedRoomName: proposedRoomName)
             }
@@ -1933,8 +1960,11 @@ final class SyncManager: ObservableObject {
         finishJoinedRoom(proposedRoomName: proposedRoomName)
     }
 
+    private final class JournalLoadResult { var success = false }
+
     private final class ReplayLoadResult {
-        var success = false
+        var identity: SyncSigningIdentity?
+        var error: Error?
     }
 
     private func finishV3Join(keys: SyncCrypto.V3RoomKeys, replay rs: SyncReplayState) {
@@ -1981,6 +2011,8 @@ final class SyncManager: ObservableObject {
 
     /// A join that could not finish (locked replay state, missing identity).
     private func abandonJoin() {
+        signingIdentity = nil
+        pendingDeviceIdentity = nil
         wantConnected = false
         roomKey = nil; authToken = nil; roomId = nil; v3Keys = nil; myActorId = nil
         wireIndex = nil
@@ -2098,9 +2130,8 @@ final class SyncManager: ObservableObject {
         snapshotSawFinalPage = false
         awaitingHelloAck = false
         localHelloVersion = nil
-        myPublicKeyRaw = nil
-        deviceSeed = nil
-        myPublicKey = ""
+        signingIdentity = nil
+        pendingDeviceIdentity = nil
         protocolVersion = 2
         if clearLastError { pendingLastError = issueLifecycle.dismiss()?.pendingMessage }
     }
@@ -2197,7 +2228,7 @@ final class SyncManager: ObservableObject {
                   scope: TacMapChatScope,
                   recipient: TacMapChatRecipient?) throws -> String {
         guard protocolVersion == 3, room?.hasPrefix("3:") == true,
-              let keys = v3Keys, let roomKey, let seed = deviceSeed,
+              let keys = v3Keys, let roomKey, let seed = signingIdentity?.seed,
               let local = chatLocalSession else {
             throw protocolVersion == 3 ? ChatSendError.sessionUnavailable : ChatSendError.secureRoomRequired
         }
@@ -2302,7 +2333,7 @@ final class SyncManager: ObservableObject {
               chatStore.activeRoomId == roomId,
               !chatStore.isLocked,
               let keys = v3Keys, let actorId = myActorId,
-              let sessionDomain, let seed = deviceSeed else {
+              let sessionDomain, let seed = signingIdentity?.seed else {
             pendingChatSessionIssue = chatStore.pendingIssue ?? Messages.chatHistoryUnavailableMessage()
             return
         }
@@ -2482,12 +2513,18 @@ final class SyncManager: ObservableObject {
     /// Build the upgrade request, create the socket and arm the per-socket
     /// machinery. Shared by the normal connect and the 21.4 background one.
     private func openRelaySocket(base: String, roomId: String) -> SyncSocket? {
-        let path = protocolVersion == 3 ? "/v3/room/\(roomId)" : "/room/\(roomId)"
+        // The origin is frozen at join and revalidated on every connection.
+        // Never change paths in response to an error, redirect or reconnect.
+        let fixed = protocolVersion == 3 && fixedV3Origins.contains(base)
+        let path: String
+        if fixed { path = "/v3/connect" }
+        else if protocolVersion == 3 { path = "/v3/room/\(roomId)" }
+        else { path = "/room/\(roomId)" }
         guard let url = URL(string: base + path) else { return nil }
         status = .connecting
         var req = URLRequest(url: url)
         if let authToken { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
-        if protocolVersion == 3 {
+        if protocolVersion == 3 && !fixed {
             req.setValue("3", forHTTPHeaderField: "X-Protocol")
             req.setValue(roomId, forHTTPHeaderField: "X-Room-Id")
         }
@@ -3320,7 +3357,7 @@ final class SyncManager: ObservableObject {
 
     /// id is the state key, the frame goes out under the uppercase wire id
     private func sendPut(id: String, v: Int64, kind: String, content: String) {
-        guard let key = roomKey, let seed = deviceSeed,
+        guard let key = roomKey, let seed = signingIdentity?.seed,
               let wireId = LegacyV2Ids.outboundId(stateKey: id) else { return }
         let probe: [String: Any] = [
             "t": "put", "id": wireId, "v": v, "by": clientId, "kind": kind, "rid": String(repeating: "0", count: 32)
@@ -3354,7 +3391,7 @@ final class SyncManager: ObservableObject {
     }
 
     private func sendDel(id: String, v: Int64) {
-        guard let key = roomKey, let seed = deviceSeed,
+        guard let key = roomKey, let seed = signingIdentity?.seed,
               let wireId = LegacyV2Ids.outboundId(stateKey: id) else { return }
         // Deletes used to be an unauthenticated {id,v} - a coerced relay could
         // forge one and silently remove a contact. Now seal a signed proof: only
@@ -3823,7 +3860,7 @@ final class SyncManager: ObservableObject {
                             stamp: VersionStamp) {
         guard let key = roomKey, let actorId = myActorId, stamp.actorId == actorId,
               let sd = sessionDomain, let keys = v3Keys,
-              let seed = deviceSeed else { return }
+              let seed = signingIdentity?.seed else { return }
         let counterHex = VersionStamp.counterHex16(stamp.counter)
         let vs = stamp.encode()
         let payloadHash = SyncIdentity.sha256(Data(content.utf8))
@@ -3856,7 +3893,7 @@ final class SyncManager: ObservableObject {
     private func queueDelV3(localId: String, wireObjectId: String, stamp: VersionStamp) {
         guard let key = roomKey, let actorId = myActorId, stamp.actorId == actorId,
               let sd = sessionDomain, let keys = v3Keys,
-              let seed = deviceSeed else { return }
+              let seed = signingIdentity?.seed else { return }
         let counterHex = VersionStamp.counterHex16(stamp.counter)
         let vs = stamp.encode()
         let payloadHash = SyncIdentity.sha256(Data())
@@ -3887,10 +3924,10 @@ final class SyncManager: ObservableObject {
     private func sendHelloV3() {
         guard let actorId = myActorId, sessionDomain != nil,
               v3Keys != nil, myPublicKeyRaw != nil,
-              deviceSeed != nil, let rs = replayState else {
+              signingIdentity != nil, let rs = replayState else {
             failClosedV3(Messages.syncCouldNotConstructAuthenticatedHelloMessage()); return
         }
-        // Lost/fresh replay state starts at the unix-minute floor and a 4014
+        // A recovered identity starts at the Unix-minute floor and a 4014
         // doubles the rejected epoch, so one attempt usually clears the
         // relay's stored epoch instead of N full snapshots (S3-11).
         let persisted = rs.getHelloEpoch(actorId).flatMap { UInt64($0, radix: 16) }
@@ -3904,7 +3941,8 @@ final class SyncManager: ObservableObject {
                 persisted: persisted,
                 nowMs: scheduler.wallMs,
                 after4014: joinState.after4014,
-                rejected: joinState.rejectedEpoch)
+                rejected: joinState.rejectedEpoch,
+                initialRoomEpoch: signingIdentity?.initialRoomEpoch)
             rs.beginBatch()
             epoch = try rs.reserveHelloEpoch(actorId: actorId, pubkey: myPublicKey, floor: floor, spare: spare, deferPersistence: true)
         } catch HelloEpochPolicy.Failure.exhausted, SyncReplayState.ReplayError.counterExhausted {
@@ -3937,7 +3975,7 @@ final class SyncManager: ObservableObject {
     private func writeHello(epochHex epoch: String) {
         guard let actorId = myActorId, let sd = sessionDomain,
               let keys = v3Keys, let pubRaw = myPublicKeyRaw,
-              let seed = deviceSeed else {
+              let seed = signingIdentity?.seed else {
             failClosedV3(Messages.syncCouldNotConstructAuthenticatedHelloMessage()); return
         }
         let vs = "\(epoch):\(actorId)"
@@ -3976,7 +4014,7 @@ final class SyncManager: ObservableObject {
               let sessionDomain,
               let helloVersion = localHelloVersion,
               let keys = v3Keys,
-              let seed = deviceSeed,
+              let seed = signingIdentity?.seed,
               let preimage = SyncIdentity.explicitLeavePreimage(
                 roomIdRaw: keys.roomIdRaw,
                 actorId: actorId,
@@ -4001,7 +4039,7 @@ final class SyncManager: ObservableObject {
     ) -> Bool {
         guard let key = roomKey, let actorId = myActorId,
               let sd = sessionDomain, let keys = v3Keys,
-              let seed = deviceSeed else { return false }
+              let seed = signingIdentity?.seed else { return false }
 
         let cfg = presenceConfig
         let callsign = boundedCallsign(cfg.callsign)
@@ -4355,7 +4393,7 @@ final class SyncManager: ObservableObject {
         location loc: CLLocation,
         completion: @escaping (Bool) -> Void
     ) -> Bool {
-        guard let key = roomKey, let seed = deviceSeed else { return false }
+        guard let key = roomKey, let seed = signingIdentity?.seed else { return false }
 
         let cfg = presenceConfig
         let callsign = boundedCallsign(cfg.callsign)
