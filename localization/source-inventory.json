@@ -425,6 +425,12 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "ios/TacticalMaps/Map/GridPointerOverlay.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
     "path": "ios/TacticalMaps/Map/DrawingsOverlayView.swift",
     "platform": "ios",
     "area": "drawings-layers",
@@ -2432,6 +2438,18 @@
     "reviewStatus": "manual-review-needed"
   },
   {
+    "path": "android/app/src/main/java/com/tacmap/map/GridPointerOverlay.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "android/app/src/main/java/com/tacmap/mgrs/MgrsGridPointers.kt",
+    "platform": "android",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
     "path": "android/app/src/main/java/com/tacmap/mgrs/UtmProjection.kt",
     "platform": "android",
     "area": "map-navigation",
@@ -2445,6 +2463,12 @@
   },
   {
     "path": "ios/TacticalMaps/MGRS/MGRSGridLabels.swift",
+    "platform": "ios",
+    "area": "map-navigation",
+    "reviewStatus": "manual-review-needed"
+  },
+  {
+    "path": "ios/TacticalMaps/MGRS/MGRSGridPointers.swift",
     "platform": "ios",
     "area": "map-navigation",
     "reviewStatus": "manual-review-needed"

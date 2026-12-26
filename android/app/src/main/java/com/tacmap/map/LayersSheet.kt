@@ -79,6 +79,7 @@ internal fun LayersSheet(
     symbologyVisible: Boolean,
     drawingsVisible: Boolean,
     mgrsGridVisible: Boolean,
+    hundredMetreGridVisible: Boolean,
     userLocationVisible: Boolean,
     unitLabelsVisible: Boolean,
     unitAmplifiersVisible: Boolean,
@@ -86,6 +87,7 @@ internal fun LayersSheet(
     drawingLabelsVisible: Boolean,
     terrainHeatmapVisible: Boolean,
     onMgrsGridChange: (Boolean) -> Unit,
+    onHundredMetreGridChange: (Boolean) -> Unit,
     onSymbologyVisibleChange: (Boolean) -> Unit,
     onDrawingsVisibleChange: (Boolean) -> Unit,
     onUserLocationChange: (Boolean) -> Unit,
@@ -152,6 +154,10 @@ internal fun LayersSheet(
             ToggleRow(L10n.text("Symbology"), symbologyVisible, onSymbologyVisibleChange)
             ToggleRow(L10n.text("Drawings"), drawingsVisible, onDrawingsVisibleChange)
             ToggleRow(L10n.text("MGRS Grid"), mgrsGridVisible, onMgrsGridChange)
+            ToggleRow(
+                Messages.layersHundredMetreGrid(), hundredMetreGridVisible, onHundredMetreGridChange,
+                enabled = mgrsGridVisible,
+            )
             ToggleRow(L10n.text("My Location"), userLocationVisible, onUserLocationChange)
             ToggleRow(L10n.text("Terrain Heat-map"), terrainHeatmapVisible, onTerrainHeatmapChange)
 

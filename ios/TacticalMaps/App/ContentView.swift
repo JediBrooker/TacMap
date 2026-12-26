@@ -246,6 +246,8 @@ struct ContentView: View {
     /// Where the map notices start, measured from the bottom of the header (and the REC
     /// pill under it). Used to be a fixed 118 pt, which the taller header rows outgrew.
     @State private var noticeTop: CGFloat = 118
+    /// where the on-map controls are, so the grid pointers can dodge them
+    @State private var hudObstacles: [CGRect] = []
     @State private var showWeatherSheet    = false
     @State private var showAppLockSheet    = false
     @State private var showOpsecSheet      = false
@@ -629,6 +631,11 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
+                    if visibility.mgrsGridVisible {
+                        GridPointerOverlay(mapVM: mapVM, obstacles: hudObstacles, safeArea: geo.safeAreaInsets)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
                 }
 
                 freehandCaptureOverlay
@@ -656,6 +663,7 @@ struct ContentView: View {
                 let top = max(0, bottom - geo.frame(in: .global).minY) + 8
                 if abs(top - noticeTop) > 0.5 { noticeTop = top }
             }
+            .onPreferenceChange(HUDObstacleKey.self) { hudObstacles = $0 }
             .overlayPreferenceValue(TourAnchorKey.self) { anchors in
                 Group {
                     if let step = tourStep {
@@ -1412,6 +1420,8 @@ struct ContentView: View {
                 distanceFromUser: distanceFromUserToCrosshair,
                 elevation: mapVM.centreElevation ?? mapVM.crosshairAltitude,
                 elevationIsApproximate: mapVM.centreElevationIsApproximate,
+                elevationUnit: opsec.elevationUnit,
+                onToggleElevationUnit: { opsec.setElevationUnit(opsec.elevationUnit.toggled) },
                 coordinate: headerCoordinate,
                 onDropPin: !canPlaceSymbol || calibrationHeaderReadout == .notGeoreferenced ? nil : { coord, displayedCoordinate in
                     guard canPlaceSymbol, let layerID = visibleLayerIDForQuickSymbol() else { return }
@@ -1628,6 +1638,7 @@ struct ContentView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
+                .hudObstacle()
                 if basemapBlank && !offlinePromptDismissed && !measureSession.isActive &&
                     !drawingSession.isDrawing && !drawingsPanelOpen && !calibration.isCalibrating &&
                     !importController.isRunning && tourStep == nil && recordingCoordinator.state == .idle &&
@@ -1635,6 +1646,7 @@ struct ContentView: View {
                     OfflineMapPrompt(add: { showAddMapImporter = true },
                                      settings: { showOpsecSheet = true },
                                      close: { offlinePromptDismissed = true })
+                        .hudObstacle()
                         .frame(maxWidth: .infinity)
                 } else {
                     Spacer()
@@ -1670,6 +1682,7 @@ struct ContentView: View {
                         .tourTarget(.lock)
                     }
                 }
+                .hudObstacle()
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)
@@ -1681,6 +1694,7 @@ struct ContentView: View {
             Spacer(minLength: 0)
 
             hudBottomBar(bottomInset: bottomInset)
+                .hudObstacle()
                 .disabled(missionExport.isPreparing)
         }
         .animation(.easeInOut(duration: 0.18),

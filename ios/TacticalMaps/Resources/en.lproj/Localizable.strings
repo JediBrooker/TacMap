@@ -117,6 +117,8 @@
 "id.coordinate_copy_only" = "Tap to copy the displayed coordinate.";
 "id.display_failure_context" = "%1$@ %2$@ %3$@";
 "id.drawings_quarantined" = "Saved drawings could not be read and were set aside (%1$@). Starting with an empty map.";
+"id.elevation_show_feet" = "Show elevation in feet";
+"id.elevation_show_metres" = "Show elevation in metres";
 "id.export_all_layers" = "All layers";
 "id.export_hidden_count" = "Hidden or unassigned objects (%1$@)";
 "id.export_include_notes" = "Include notes";
@@ -189,6 +191,7 @@
 "id.layer_visibility_save_failed" = "Could not save layer visibility to disk: %1$@";
 "id.layer_waypoints_locked" = "Mission waypoints are locked. Unlock mission data, then try again.";
 "id.layer_waypoints_save_failed" = "Could not save mission waypoints: %1$@. No unsafe layer change was published; try again.";
+"id.layers_hundred_metre_grid" = "100 m Grid";
 "id.layers_screen_title" = "Layers";
 "id.legacy_layer_history_help" = "Some legacy layers have ambiguous default-layer history. Confirm each one as custom or default before renaming, recolouring, or deleting it.";
 "id.map_action_calibrate" = "Calibrate / refine…";

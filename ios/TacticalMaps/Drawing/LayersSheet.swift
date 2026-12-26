@@ -38,6 +38,8 @@ struct LayersSheet: View {
                     Toggle(L10n.text("Drawings"),      isOn: $visibility.drawingsVisible)
                     Toggle(L10n.text("User Location"), isOn: $visibility.userLocationVisible)
                     Toggle(L10n.text("MGRS Grid"),     isOn: $visibility.mgrsGridVisible)
+                    Toggle(Messages.layersHundredMetreGrid(), isOn: $visibility.hundredMetreGridVisible)
+                        .disabled(!visibility.mgrsGridVisible)
                     Toggle(L10n.text("Terrain Heat-map"), isOn: $visibility.terrainHeatmapVisible)
                 }
 

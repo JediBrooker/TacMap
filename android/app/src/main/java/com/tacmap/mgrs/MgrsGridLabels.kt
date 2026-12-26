@@ -53,6 +53,8 @@ object MgrsGridLabels {
         val y: Double,
         /** easting labels are drawn turned -90 deg */
         val rotated: Boolean,
+        /** line labels only: the south / east end rather than the north / west one */
+        val farEnd: Boolean = false,
     )
 
     /** Unrotated text box in dp for a label on this level. */
@@ -83,6 +85,10 @@ object MgrsGridLabels {
         val levelIndex = MgrsGridRenderer.LEVELS
         lines.sortWith(
             compareBy<Candidate>(
+                // 100 m numbers go last so they never knock out a km one, and within
+                // that far ends go after near ones
+                { it.label.level == GridType.HUNDRED_METER },
+                { it.label.farEnd },
                 { levelIndex.indexOf(it.label.level) },
                 { if (it.label.axis == Axis.EASTING) 0 else 1 },
                 { if (it.label.axis == Axis.EASTING) it.worldX else it.worldY },
@@ -109,12 +115,16 @@ object MgrsGridLabels {
         return placed
     }
 
+    /** score = how far along the line, world y for eastings and world x for northings */
+    private class LineEnd(val x: Double, val y: Double, val score: Double, val piece: MgrsGridRenderer.Piece)
+
     private class Candidate(val label: Label, val worldX: Double, val worldY: Double)
 
     /**
-     * One label per (zone, hemisphere, axis, value): eastings at the north end of
-     * the line's visible part, northings at the west end. Visible = inside the
-     * inset viewport and the line's own zone span pulled in 16 dp each side.
+     * Two labels per (zone, hemisphere, axis, value), one on each end of the
+     * line's visible part: north + south for eastings, west + east for northings.
+     * Visible = inside the inset viewport and the line's own zone span pulled in
+     * 16 dp each side.
      */
     private fun placeLines(
         geometry: GridGeometry,
@@ -125,6 +135,7 @@ object MgrsGridLabels {
         out: MutableList<Candidate>,
     ) {
         val step = when {
+            GridType.HUNDRED_METER in labelled -> 100
             GridType.KILOMETER in labelled -> 1_000
             GridType.TEN_KILOMETER in labelled -> 10_000
             else -> return
@@ -133,10 +144,8 @@ object MgrsGridLabels {
         for ((key, pieces) in geometry.piecesByKey) {
             if (key.value % step != 0) continue
             val text = MgrsGridRenderer.lineLabelText(key.value, labelled) ?: continue
-            var bestScore = Double.MAX_VALUE
-            var bestX = 0.0
-            var bestY = 0.0
-            var bestPiece: MgrsGridRenderer.Piece? = null
+            var near: LineEnd? = null
+            var far: LineEnd? = null
             var visibleLen = 0.0
             for (piece in pieces) {
                 if (piece.level !in drawn) continue
@@ -157,24 +166,24 @@ object MgrsGridLabels {
                             val px = x0 + (x1 - x0) * t
                             val py = y0 + (y1 - y0) * t
                             val score = if (key.axis == Axis.EASTING) frame.worldY(px, py) else frame.worldX(px, py)
-                            if (score < bestScore) {
-                                bestScore = score; bestX = px; bestY = py; bestPiece = piece
-                            }
+                            if (score < (near?.score ?: Double.MAX_VALUE)) near = LineEnd(px, py, score, piece)
+                            if (score > (far?.score ?: -Double.MAX_VALUE)) far = LineEnd(px, py, score, piece)
                         }
                     }
                     x0 = x1; y0 = y1
                 }
             }
-            val p = bestPiece ?: continue
             // a line that only nicks the corner of the view doesn't earn a label
             if (visibleLen < MIN_LABELLED_LENGTH_DP) continue
-            val label = Label(
-                isSquare = false, zone = key.zone, south = key.south, band = p.cell.band,
-                axis = key.axis, value = key.value, easting = 0, northing = 0,
-                level = p.level, text = text, x = bestX, y = bestY,
-                rotated = key.axis == Axis.EASTING,
-            )
-            out += Candidate(label, frame.worldX(bestX, bestY), frame.worldY(bestX, bestY))
+            for (end in listOfNotNull(near, far)) {
+                val label = Label(
+                    isSquare = false, zone = key.zone, south = key.south, band = end.piece.cell.band,
+                    axis = key.axis, value = key.value, easting = 0, northing = 0,
+                    level = end.piece.level, text = text, x = end.x, y = end.y,
+                    rotated = key.axis == Axis.EASTING, farEnd = end === far,
+                )
+                out += Candidate(label, frame.worldX(end.x, end.y), frame.worldY(end.x, end.y))
+            }
         }
     }
 

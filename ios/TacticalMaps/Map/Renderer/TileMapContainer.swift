@@ -143,6 +143,7 @@ struct TileMapContainer: UIViewRepresentable {
                 session: drawingSession,
                 measurePoints: measurePoints),
             gridVisible: calibrating ? (calibration.gridOn && !provisional) : visibility.mgrsGridVisible,
+            hundredMetreGrid: visibility.hundredMetreGridVisible,
             decorations: calibrating ? .init() : Coordinator.buildDecorations(
                 drawingStore: drawingStore, drawingSession: drawingSession,
                 measurePoints: measurePoints, visibility: visibility),
@@ -189,6 +190,7 @@ struct TileMapContainer: UIViewRepresentable {
         private var controlsDrawingPreview: DrawingShape?
         private var gridView: MGRSGridOverlayView?
         private var gridVisible = false
+        private var hundredMetreGrid = true
         /// What the installed (or in-flight) grid was built for. nil = rebuild.
         private var gridRequest: MGRSGridRenderer.BuildRequest?
         private var gridGeneration: UInt64 = 0
@@ -327,6 +329,7 @@ struct TileMapContainer: UIViewRepresentable {
             }
             heatmap.project = project
             grid.camera = { [weak view] in view?.camera }
+            mapVM.liveCamera = { [weak view] in view?.camera }
             markers.project = project
             markersView = markers
             drawings.project = project
@@ -385,6 +388,7 @@ struct TileMapContainer: UIViewRepresentable {
             markersView?.reproject()
             drawingsView?.reproject()
             gridView?.reproject()
+            mapVM?.gridPointerView?.reproject()
             presenceView?.reproject()
             decorationsView?.reproject()
             handlesView?.reproject()
@@ -624,7 +628,7 @@ struct TileMapContainer: UIViewRepresentable {
         }
 
         /// Push new overlay geometry (drawings changed / selection changed).
-        func updateOverlays(drawings: [PDFVectorShape], gridVisible: Bool,
+        func updateOverlays(drawings: [PDFVectorShape], gridVisible: Bool, hundredMetreGrid: Bool = true,
                             decorations: DrawingDecorationsOverlayView.Model,
                             handles: [EditHandle], graphicsLocked: Bool, readOnly: Bool = false) {
             durableDrawingVectors = drawings
@@ -635,6 +639,8 @@ struct TileMapContainer: UIViewRepresentable {
             renderDrawingHandles()
             editing.graphicsLocked = graphicsLocked
             editing.readOnly = readOnly
+            let levelsChanged = hundredMetreGrid != self.hundredMetreGrid
+            self.hundredMetreGrid = hundredMetreGrid
             if gridVisible != self.gridVisible {
                 self.gridVisible = gridVisible
                 if !gridVisible {
@@ -647,6 +653,8 @@ struct TileMapContainer: UIViewRepresentable {
                 } else {
                     refreshGrid()
                 }
+            } else if levelsChanged {
+                refreshGrid()
             }
         }
 
@@ -759,8 +767,10 @@ struct TileMapContainer: UIViewRepresentable {
             guard camera.viewportSize.width > 0, camera.viewportSize.height > 0 else { return }
             let pxPerDp = max(Double(gridView.traitCollection.displayScale),
                               Double(gridView.contentScaleFactor), 1)
-            guard MGRSGridRenderer.needsRebuild(gridRequest, camera: camera, pxPerDp: pxPerDp) else { return }
-            let request = MGRSGridRenderer.BuildRequest(camera: camera, pxPerDp: pxPerDp)
+            guard MGRSGridRenderer.needsRebuild(gridRequest, camera: camera, pxPerDp: pxPerDp,
+                                                hundredMetre: hundredMetreGrid) else { return }
+            let request = MGRSGridRenderer.BuildRequest(camera: camera, pxPerDp: pxPerDp,
+                                                        hundredMetre: hundredMetreGrid)
             gridRequest = request
             gridGeneration &+= 1
             // zoomed right out nothing is drawn, no need to hop queues for that

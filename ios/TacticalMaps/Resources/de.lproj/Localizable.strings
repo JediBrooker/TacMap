@@ -117,6 +117,8 @@
 "id.coordinate_copy_only" = "Tippen, um die angezeigte Koordinate zu kopieren.";
 "id.display_failure_context" = "%1$@ %2$@ %3$@";
 "id.drawings_quarantined" = "Gespeicherte Zeichnungen konnten nicht gelesen werden und wurden separat gesichert (%1$@). Die Karte startet ohne Zeichnungen.";
+"id.elevation_show_feet" = "Höhe in Fuß anzeigen";
+"id.elevation_show_metres" = "Höhe in Metern anzeigen";
 "id.export_all_layers" = "Alle Ebenen";
 "id.export_hidden_count" = "Ausgeblendete oder nicht zugeordnete Objekte (%1$@)";
 "id.export_include_notes" = "Notizen einschließen";
@@ -189,6 +191,7 @@
 "id.layer_visibility_save_failed" = "Die Sichtbarkeit der Ebene konnte nicht gespeichert werden: %1$@";
 "id.layer_waypoints_locked" = "Einsatzwegpunkte sind gesperrt. Entsperre die Einsatzdaten und versuche es erneut.";
 "id.layer_waypoints_save_failed" = "Einsatzwegpunkte konnten nicht gespeichert werden: %1$@. Es wurde keine unsichere Ebenenänderung übernommen. Versuche es erneut.";
+"id.layers_hundred_metre_grid" = "100-m-Gitter";
 "id.layers_screen_title" = "Ebenen";
 "id.legacy_layer_history_help" = "Bei einigen älteren Ebenen ist unklar, ob sie ursprünglich Standardebenen waren. Bestätige für jede Ebene, ob sie benutzerdefiniert oder eine Standardebene ist, bevor du sie umbenennst, umfärbst oder löschst.";
 "id.map_action_calibrate" = "Kalibrieren / verfeinern …";

@@ -120,6 +120,28 @@ final class OpsecSettingsPersistenceTests: XCTestCase {
         XCTAssertTrue(restarted.backgroundUnitSyncLocation)
     }
 
+    func testElevationUnitDefaultsToMetresAndPersistsExplicitChoice() {
+        let settings = OpsecSettings(defaults: defaults, environment: [:])
+        XCTAssertEqual(settings.elevationUnit, .metres)
+
+        XCTAssertTrue(settings.setElevationUnit(settings.elevationUnit.toggled))
+        XCTAssertEqual(settings.elevationUnit, .feet)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).elevationUnit, .feet)
+
+        XCTAssertTrue(settings.setElevationUnit(settings.elevationUnit.toggled))
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).elevationUnit, .metres)
+
+        defaults.set("fathoms", forKey: ElevationUnit.defaultsKey)
+        XCTAssertEqual(OpsecSettings(defaults: defaults, environment: [:]).elevationUnit, .metres)
+    }
+
+    func testElevationUnitLabels() {
+        XCTAssertEqual(ElevationUnit.metres.label(metres: 160), "160 m")
+        XCTAssertEqual(ElevationUnit.feet.label(metres: 160), "525 ft")
+        XCTAssertEqual(ElevationUnit.feet.label(metres: 0), "0 ft")
+        XCTAssertEqual(ElevationUnit.feet.label(metres: -30.48), "-100 ft")
+    }
+
     func testBearingUnitDefaultsToMilsAndPersistsExplicitChoice() {
         let settings = OpsecSettings(defaults: defaults, environment: [:])
         XCTAssertEqual(settings.bearingUnit, .mils)

@@ -243,6 +243,7 @@ internal fun MapScreen(
     val nightModeOn by vm.opsec.nightMode.collectAsState()
     val mapOrientationMode by vm.opsec.mapOrientationMode.collectAsState()
     val bearingUnit by vm.opsec.bearingUnit.collectAsState()
+    val elevationUnit by vm.opsec.elevationUnit.collectAsState()
     var headingSessionActive by remember { mutableStateOf(false) }
     val onlineTilesUnavailable by OnlineTileHealth.temporarilyUnavailable.collectAsState()
     val pendingTarget by vm.pendingCameraTarget.collectAsState()
@@ -399,6 +400,7 @@ internal fun MapScreen(
     }
     val tourMayShow = FirstRunTips.mayShow(liveMapLocationState, tourGraceOver)
     val tourTargets = remember { TourTargets() }
+    val hudObstacles = remember { HudObstacles() }
     var pointSunMoon by remember { mutableStateOf<MapPressPoint?>(null) }
     var pointRingsCentre by remember { mutableStateOf<Waypoint?>(null) }
     var quickAddCreationError by remember { mutableStateOf<com.tacmap.localization.LocalizedMessage?>(null) }
@@ -501,6 +503,7 @@ internal fun MapScreen(
     var symbologyVisible by rememberPersistedBoolean("symbologyVisible", true)
     var drawingsVisible by rememberPersistedBoolean("drawingsVisible", true)
     var mgrsGridVisible by rememberPersistedBoolean(MGRS_GRID_VISIBLE_KEY, false)
+    var hundredMetreGridVisible by rememberPersistedBoolean("hundredMetreGrid", true)
     var terrainHeatmapVisible by rememberPersistedBoolean("terrainHeatmap", false)
     var userLocationVisible by rememberPersistedBoolean("userLocation", true)
     var importedMapVisible by rememberPersistedBoolean(IMPORTED_MAP_VISIBLE_KEY, true)
@@ -1375,6 +1378,8 @@ internal fun MapScreen(
                 userLocationHidden = calibrationUi?.display?.provisional == true,
                 gridOverride = calibrationUi?.let { it.gridOn && !it.display.provisional },
                 mgrsGridVisible = mgrsGridVisible,
+                hundredMetreGridVisible = hundredMetreGridVisible,
+                hudObstacles = hudObstacles,
                 terrainHeatmapVisible = terrainHeatmapVisible,
                 unitLabelsVisible = unitLabelsVisible,
                 unitAmplifiersVisible = unitAmplifiersVisible,
@@ -1552,6 +1557,8 @@ internal fun MapScreen(
                         it.hasAltitude() && it.altitude.isFinite()
                 }?.altitude,
             elevationApprox = centreElevation?.isStale == true,
+            elevationUnit = elevationUnit,
+            onToggleElevationUnit = { vm.opsec.setElevationUnit(elevationUnit.toggled) },
             syncConnected = syncStatus == com.tacmap.sync.SyncManager.Status.CONNECTED,
             basemapLabel = basemapLabel,
             basemapColor = basemapColor,
@@ -1565,7 +1572,7 @@ internal fun MapScreen(
             modifier = Modifier
                 .padding(top = 8.dp)
                 .fillMaxWidth(),
-            highlightModifier = Modifier.tourTarget(tourTargets, TourTarget.HEADER),
+            highlightModifier = Modifier.tourTarget(tourTargets, TourTarget.HEADER).hudObstacle(hudObstacles),
             calibrationReadout = calibrationUi?.let { ui ->
                 if (ui.display.provisional) CalibrationReadout.NotGeoreferenced else CalibrationReadout.Preview(ui.showsPreview)
             },
@@ -1603,7 +1610,7 @@ internal fun MapScreen(
             // scrolls when the screen is too short for every button, instead of squashing
             // the last ones down to a few dp
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.hudObstacle(hudObstacles).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
             // calibrating: the ✕ takes the hamburger's corner, as far from Finish as it gets
@@ -1898,6 +1905,7 @@ internal fun MapScreen(
                         L10n.text("Online basemap temporarily unavailable"),
                         color = Color.White,
                         modifier = Modifier
+                            .hudObstacle(hudObstacles)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color.Black.copy(alpha = 0.82f))
                             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -1916,7 +1924,7 @@ internal fun MapScreen(
                             RecordingPillAction.DISMISS -> { { vm.trackRecorder.dismissRecordingMessage() } }
                             RecordingPillAction.NONE -> null
                         },
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier.padding(top = 6.dp).hudObstacle(hudObstacles)
                     )
                 }
 
@@ -1928,6 +1936,7 @@ internal fun MapScreen(
                 ) {
                     OfflineMapPrompt(
                         modifier = Modifier.fillMaxWidth(),
+                        cardModifier = Modifier.hudObstacle(hudObstacles),
                         onAdd = ::addMap,
                         onSettings = { showOpsecSettings = true },
                         onDismiss = { vm.offlinePromptDismissed.value = true },
@@ -1935,7 +1944,7 @@ internal fun MapScreen(
                 }
             }
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.hudObstacle(hudObstacles).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -2013,7 +2022,8 @@ internal fun MapScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .hudObstacle(hudObstacles),
                 onProfile = {
                     profilePath = measureSession.points.map { (lat, lng) -> ElevationProfile.Coordinate(lat, lng) }
                 },
@@ -2049,6 +2059,7 @@ internal fun MapScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .hudObstacle(hudObstacles)
             )
         } else if (selectedDrawing != null && !graphicsLocked) {
             DrawingFeatureEditBar(
@@ -2092,6 +2103,7 @@ internal fun MapScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .hudObstacle(hudObstacles)
                     .widthIn(max = 390.dp)
                     .fillMaxWidth()
             )
@@ -2113,6 +2125,7 @@ internal fun MapScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .hudObstacle(hudObstacles)
                     .fillMaxWidth()
             )
         } else {
@@ -2125,7 +2138,8 @@ internal fun MapScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 24.dp)
+                    .hudObstacle(hudObstacles),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CentrePill(
@@ -2731,6 +2745,7 @@ internal fun MapScreen(
             symbologyVisible = symbologyVisible,
             drawingsVisible = drawingsVisible,
             mgrsGridVisible = mgrsGridVisible,
+            hundredMetreGridVisible = hundredMetreGridVisible,
             userLocationVisible = userLocationVisible,
             unitLabelsVisible = unitLabelsVisible,
             unitAmplifiersVisible = unitAmplifiersVisible,
@@ -2738,6 +2753,7 @@ internal fun MapScreen(
             drawingLabelsVisible = drawingLabelsVisible,
             terrainHeatmapVisible = terrainHeatmapVisible,
             onMgrsGridChange = { mgrsGridVisible = it },
+            onHundredMetreGridChange = { hundredMetreGridVisible = it },
             onSymbologyVisibleChange = { symbologyVisible = it },
             onDrawingsVisibleChange = { drawingsVisible = it },
             onUserLocationChange = { userLocationVisible = it },

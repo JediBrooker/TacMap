@@ -105,6 +105,9 @@ class MapPositionInstrumentedTest {
             val compass = find(bearing)
             assertTrue("Bearing hit area", compass.visibleBounds.height() >= target)
             assertTrue("Bearing chip is a button", compass.isClickable && compass.isEnabled)
+            val elevation = find(By.descContains("ELEV"))
+            assertTrue("Elevation hit area", elevation.visibleBounds.height() >= target)
+            assertTrue("Elevation chip is a button", elevation.isClickable && elevation.isEnabled)
             // The hint already says whats on the chip. If the chip's own text is a second
             // node, TalkBack stops on it again right after the button.
             assertEquals("Format chip is read once", 0, device.findObjects(By.text("MGRS")).size)

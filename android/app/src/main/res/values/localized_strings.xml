@@ -165,6 +165,8 @@
     <string name="drawings_rename_title">"Rename drawing"</string>
     <string name="drawings_stroke_width">"Stroke width"</string>
     <string name="drawings_stroke_width_value">"%1$s pt"</string>
+    <string name="elevation_show_feet">"Show elevation in feet"</string>
+    <string name="elevation_show_metres">"Show elevation in metres"</string>
     <string name="export_all_layers">"All layers"</string>
     <string name="export_geojson_format">"Format: GeoJSON FeatureCollection (RFC 7946) with simplestyle-spec styling. Opens in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS, Google Earth (via the GeoJSON-to-KML converter)."</string>
     <string name="export_gpx_empty">"No track recorded yet. Start recording from the menu, move, then export."</string>
@@ -236,6 +238,7 @@
     <string name="layers_delete_offline_map">"Delete Offline Map…"</string>
     <string name="layers_delete_pdf_map">"Delete PDF Map…"</string>
     <string name="layers_delete_saved_imported_map">"Delete Saved Imported Map…"</string>
+    <string name="layers_hundred_metre_grid">"100 m Grid"</string>
     <string name="layers_remove_saved_map_entry">"Remove Saved Map Entry"</string>
     <string name="layers_saved_map_unavailable">"Saved imported map unavailable"</string>
     <string name="live_location_approximate_guidance">"Approximate location cannot provide TacMap\'s on-device GPS position. Allow Precise location, then try again."</string>

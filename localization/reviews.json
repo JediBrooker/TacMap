@@ -15392,6 +15392,27 @@
         "translation": "1504f0d3df35fc5ab67dae5933f5e97f5642d996e39b68aec1f61e6f36ec914d",
         "status": "reviewed"
       }
+    },
+    "layers_hundred_metre_grid": {
+      "de": {
+        "source": "56f9dd4a844e531a98e7bd7693cf8551260608ba1dd490d3436d80d579042a58",
+        "translation": "42203dfc951c8c8441c79b0677b5ff735bc5d3ef55f4141b94daf667db49d733",
+        "status": "reviewed"
+      }
+    },
+    "elevation_show_feet": {
+      "de": {
+        "source": "facd855cd989a1b502dfe63b34bd335d15336973af3d32b8941947b36af0c172",
+        "translation": "fa8a1d15bc3c930b269f30670df8522fe42615cae2122fc2294ab2b47ee99448",
+        "status": "reviewed"
+      }
+    },
+    "elevation_show_metres": {
+      "de": {
+        "source": "8cf2146c7c9bd4230a1347053740f8cbc0536eb60f4d7acb43a9bde2bf8669b9",
+        "translation": "50b4536785e51fe73ea4ba11bfb291b0b832b6f077a17bd52a9b73237961b848",
+        "status": "reviewed"
+      }
     }
   },
   "plurals": {

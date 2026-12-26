@@ -32,9 +32,12 @@ final class LayerVisibility: ObservableObject {
     @Published var taskLabelsVisible:    Bool = false { didSet { d.set(taskLabelsVisible,    forKey: K.taskLabels) } }
 
     /// MGRS grid overlay. Off by default, its a perf + visual cost most
-    /// users won't want. Render detail (100km / 10km / 1km) auto-selects
+    /// users won't want. Render detail (100km / 10km / 1km / 100m) auto-selects
     /// from zoom level.
     @Published var mgrsGridVisible:      Bool = false { didSet { d.set(mgrsGridVisible,      forKey: K.mgrsGrid) } }
+    /// The grid's 100 m lines when zoomed in. Only matters while the grid itself
+    /// is on, the 1 km and coarser lines don't care.
+    @Published var hundredMetreGridVisible: Bool = true { didSet { d.set(hundredMetreGridVisible, forKey: K.hundredMetreGrid) } }
 
     /// Terrain heat-map (DEM shading). Off by default, fetches DEM
     /// samples over the network when enabled.
@@ -52,6 +55,7 @@ final class LayerVisibility: ObservableObject {
         static let unitAmplifiers = "layers.unitAmplifiersVisible"
         static let taskLabels    = "layers.taskLabelsVisible"
         static let mgrsGrid      = "layers.mgrsGridVisible"
+        static let hundredMetreGrid = "layers.hundredMetreGridVisible"
         static let terrainHeatmap = "layers.terrainHeatmapVisible"
     }
 
@@ -70,6 +74,7 @@ final class LayerVisibility: ObservableObject {
         unitAmplifiersVisible = restore(K.unitAmplifiers, default: true)
         taskLabelsVisible    = restore(K.taskLabels,    default: false)
         mgrsGridVisible      = restore(K.mgrsGrid,      default: false)
+        hundredMetreGridVisible = restore(K.hundredMetreGrid, default: true)
         terrainHeatmapVisible = restore(K.terrainHeatmap, default: false)
     }
 }

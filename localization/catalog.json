@@ -21604,5 +21604,41 @@
     "deferred": true,
     "context": "Android in-app message, shown when the user comes back after a recording start that was cut short because the app left the screen or the device locked before the recording was ready. Nothing was recorded. REC is the on-screen recording indicator: use the catalogue's own translation of it (German: AUFN.).",
     "parameters": []
+  },
+  "layers_hundred_metre_grid": {
+    "en": "100 m Grid",
+    "de": "100-m-Gitter",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "layersHundredMetreGrid",
+    "context": "Switch in the Layers sheet, directly under 'MGRS Grid'. Shows or hides the grid's 100 metre lines; the 1 km lines stay. Same style as 'MGRS Grid' (German: MGRS-Gitter).",
+    "parameters": []
+  },
+  "elevation_show_feet": {
+    "en": "Show elevation in feet",
+    "de": "Höhe in Fuß anzeigen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "elevationShowFeet",
+    "context": "Screen reader hint on the elevation readout (ELEV 160 m) in the map header: what a tap does. Elevation means height above sea level.",
+    "parameters": []
+  },
+  "elevation_show_metres": {
+    "en": "Show elevation in metres",
+    "de": "Höhe in Metern anzeigen",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "legacy": false,
+    "accessor": "elevationShowMetres",
+    "context": "Screen reader hint on the elevation readout (ELEV 160 m) in the map header: what a tap does. Elevation means height above sea level.",
+    "parameters": []
   }
 }

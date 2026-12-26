@@ -110,6 +110,10 @@ internal fun CustomMapScreen(
     /** calibration's own Grid toggle; null = the user's normal setting */
     gridOverride: Boolean? = null,
     mgrsGridVisible: Boolean = false,
+    /** the grid's 100 m lines, only matters while the grid is on */
+    hundredMetreGridVisible: Boolean = true,
+    /** on-map controls the grid pointers keep clear of */
+    hudObstacles: HudObstacles? = null,
     terrainHeatmapVisible: Boolean = false,
     unitLabelsVisible: Boolean = true,
     unitAmplifiersVisible: Boolean = true,
@@ -337,7 +341,7 @@ internal fun CustomMapScreen(
         }
 
         if ((gridOverride ?: mgrsGridVisible) && !freeDrawActive) {
-            MgrsGridCanvas(camera = camera, density = density)
+            MgrsGridCanvas(camera = camera, density = density, hundredMetre = hundredMetreGridVisible)
         }
 
         val projection = remember(camera, density) { MapProjection(camera, density) }
@@ -358,6 +362,9 @@ internal fun CustomMapScreen(
         // Centre reticle sits under the user dot so "you are here" is never
         // swallowed by the crosshair when the map is following the user.
         if (calibrationActive) CalibrationReticle() else CrosshairOverlay()
+        if (!calibrationActive && mgrsGridVisible && !freeDrawActive) {
+            GridPointerOverlay(camera, density, hudObstacles)
+        }
         if (userLocationVisible && !userLocationHidden) {
             UserLocationCanvas(myLat, myLon, myAccuracyMetres, camera, density)
         }
