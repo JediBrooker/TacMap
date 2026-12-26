@@ -22,15 +22,16 @@ enum MGRSGridRenderer {
 
     // MARK: - policy
 
-    /// Grid levels, coarse to fine. No 100 m level, no GZD line level.
+    /// Grid levels, coarse to fine. No GZD line level.
     enum Level: Int, CaseIterable, Comparable {
-        case km100 = 0, km10, km1
+        case km100 = 0, km10, km1, m100
 
         var metres: Int {
             switch self {
             case .km100: return 100_000
             case .km10: return 10_000
             case .km1: return 1_000
+            case .m100: return 100
             }
         }
 
@@ -40,6 +41,7 @@ enum MGRSGridRenderer {
             case .km100: return "100km"
             case .km10: return "10km"
             case .km1: return "1km"
+            case .m100: return "100m"
             }
         }
 
@@ -86,8 +88,13 @@ enum MGRSGridRenderer {
     private static let bands = Array("CDEFGHJKLMNPQRSTUVWX")
 
     /// Neutral dark-grey ink for lines and labels (unchanged look).
-    static let inkColor = UIColor(red: 0.18, green: 0.18, blue: 0.18, alpha: 0.85)
-    static let labelTextColor = UIColor(red: 0.16, green: 0.16, blue: 0.16, alpha: 1.0)
+    static let inkColor = UIColor(white: 0.1, alpha: 1)
+    static let labelTextColor = UIColor(white: 0.04, alpha: 1)
+    /// light edge either side of each line, dark ink alone vanishes on satellite imagery
+    static let casingColor = UIColor(white: 1, alpha: 0.6)
+    static let lineCasingDp: CGFloat = 1
+    /// white outline round the numbers, each side
+    static let labelHaloDp: CGFloat = 2
 
     // MARK: - web mercator, normalised to 0...1 (x east, y south)
 
@@ -111,13 +118,14 @@ enum MGRSGridRenderer {
         let drawn: [Level]
         let labelled: [Level]
 
-        static let none = LOD(spacingDp: [0, 0, 0], drawn: [], labelled: [])
+        static let none = LOD(spacingDp: [0, 0, 0, 0], drawn: [], labelled: [])
 
         func spacing(_ level: Level) -> Double { spacingDp[level.rawValue] }
 
-        /// L in the contract: finest labelled level among 10 km and 1 km.
+        /// L in the contract: finest labelled level below 100 km.
         /// nil when only 100 km (or nothing) is labelled, then no line labels.
         var lineLabelLevel: Level? {
+            if labelled.contains(.m100) { return .m100 }
             if labelled.contains(.km1) { return .km1 }
             if labelled.contains(.km10) { return .km10 }
             return nil
@@ -130,12 +138,14 @@ enum MGRSGridRenderer {
 
     /// spacingDp = metres * 256 * 2^zoom / (2 pi R cos(lat)). Continuous zoom,
     /// camera-centre latitude. 256 pt tiles on iOS so dp == pt here.
-    static func lod(zoom: Double, latitude: Double) -> LOD {
+    /// hundredMetre is the user's 100 m switch, off just leaves that level out.
+    static func lod(zoom: Double, latitude: Double, hundredMetre: Bool = true) -> LOD {
         let mpp = WebMercator.groundResolution(latitude: latitude, zoom: zoom)
         let spacing = Level.allCases.map { Double($0.metres) / mpp }
+        let levels = Level.allCases.filter { hundredMetre || $0 != .m100 }
         return LOD(spacingDp: spacing,
-                   drawn: Level.allCases.filter { spacing[$0.rawValue] >= lineMinDp },
-                   labelled: Level.allCases.filter { spacing[$0.rawValue] >= labelMinDp })
+                   drawn: levels.filter { spacing[$0.rawValue] >= lineMinDp },
+                   labelled: levels.filter { spacing[$0.rawValue] >= labelMinDp })
     }
 
     /// Coarsest drawn level whose spacing divides the value. So N=4200000 is a
@@ -147,10 +157,14 @@ enum MGRSGridRenderer {
     // MARK: - label text
 
     /// Line label = the line's own value, %02d of (value mod 100 km) / 1 km.
-    /// Same both hemispheres. nil when this line isn't labelled at L.
+    /// Same both hemispheres. A line that's only on the 100 m grid gets a third
+    /// digit (493), so it can't be mistaken for a km one. nil when this line
+    /// isn't labelled at L.
     static func lineLabelText(value: Int, lineLabelLevel: Level?) -> String? {
         guard let level = lineLabelLevel, level != .km100, value % level.metres == 0 else { return nil }
-        let km = (((value % 100_000) + 100_000) % 100_000) / 1_000
+        let metres = ((value % 100_000) + 100_000) % 100_000
+        if metres % 1_000 != 0 { return String(format: "%03d", metres / 100) }
+        let km = metres / 1_000
         return String(format: "%02d", km)
     }
 
@@ -316,12 +330,13 @@ enum MGRSGridRenderer {
         let pxPerDp: Double
         let lod: LOD
 
-        init(camera: MapCamera, pxPerDp: Double) {
+        init(camera: MapCamera, pxPerDp: Double, hundredMetre: Bool = true) {
             centre = camera.center
             zoom = camera.zoom
             viewportSize = camera.viewportSize
             self.pxPerDp = max(pxPerDp, 1)
-            lod = MGRSGridRenderer.lod(zoom: camera.zoom, latitude: camera.center.latitude)
+            lod = MGRSGridRenderer.lod(zoom: camera.zoom, latitude: camera.center.latitude,
+                                       hundredMetre: hundredMetre)
         }
 
         /// densify for the most zoomed-in camera this build still serves
@@ -353,11 +368,13 @@ enum MGRSGridRenderer {
     /// Rebuild when the drawn/labelled sets change, zoom drifts 0.5 from the
     /// build, the centre moves 64 dp (at the current zoom) or the viewport or
     /// screen scale changes. Anything smaller just reprojects cached geometry.
-    static func needsRebuild(_ built: BuildRequest?, camera: MapCamera, pxPerDp: Double) -> Bool {
+    static func needsRebuild(_ built: BuildRequest?, camera: MapCamera, pxPerDp: Double,
+                             hundredMetre: Bool = true) -> Bool {
         guard let built else { return true }
         if camera.viewportSize != built.viewportSize || max(pxPerDp, 1) != built.pxPerDp { return true }
         if abs(camera.zoom - built.zoom) >= rebuildZoomDelta { return true }
-        if !lod(zoom: camera.zoom, latitude: camera.center.latitude).sameSets(as: built.lod) { return true }
+        if !lod(zoom: camera.zoom, latitude: camera.center.latitude, hundredMetre: hundredMetre)
+            .sameSets(as: built.lod) { return true }
         let size = tileSizeDp * pow(2, camera.zoom)
         let dx = (mercX(camera.center.longitude) - mercX(built.centre.longitude)) * size
         let dy = (mercY(camera.center.latitude) - mercY(built.centre.latitude)) * size
@@ -744,9 +761,10 @@ enum MGRSGridRenderer {
     /// cells don't get lost in the 10 km / 1 km sub-grids.
     static func lineWidth(for level: Level) -> CGFloat {
         switch level {
-        case .km100: return 2.0
-        case .km10: return 1.3
-        case .km1: return 0.8
+        case .km100: return 3.0
+        case .km10: return 2.2
+        case .km1: return 1.5
+        case .m100: return 0.7
         }
     }
 
@@ -760,14 +778,21 @@ enum MGRSGridRenderer {
     /// Label font size per owner level (pt).
     static func labelFontSize(for level: Level) -> CGFloat {
         switch level {
-        case .km100: return 14
-        case .km10: return 12
-        case .km1: return 11
+        case .km100: return 17
+        case .km10: return 15
+        case .km1: return 14
+        case .m100: return 12
         }
     }
 
     static func labelFont(for level: Level) -> UIFont {
         UIFont.systemFont(ofSize: labelFontSize(for: level), weight: .bold)
+    }
+
+    /// White outline round a number. strokeWidth is a percentage of the font
+    /// size and straddles the glyph edge.
+    static func haloAttributes(_ font: UIFont, dp: CGFloat = labelHaloDp) -> [NSAttributedString.Key: Any] {
+        [.font: font, .strokeColor: UIColor.white, .strokeWidth: 2 * dp / font.pointSize * 100]
     }
 
     /// Unrotated text size, what the declutter boxes are made of.
@@ -782,6 +807,7 @@ enum MGRSGridRenderer {
         case .HUNDRED_KILOMETER: return .km100
         case .TEN_KILOMETER: return .km10
         case .KILOMETER: return .km1
+        case .HUNDRED_METER: return .m100
         default: return nil
         }
     }

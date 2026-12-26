@@ -63,6 +63,7 @@ class MgrsGridFixtureTest {
         "100km" -> GridType.HUNDRED_KILOMETER
         "10km" -> GridType.TEN_KILOMETER
         "1km" -> GridType.KILOMETER
+        "100m" -> GridType.HUNDRED_METER
         else -> error("unknown level $name")
     }
 
@@ -94,8 +95,10 @@ class MgrsGridFixtureTest {
         assertEquals(cache.d("rebuildCentreMoveDp"), MgrsGridBuildSpec.REBUILD_CENTRE_MOVE_DP, 0.0)
         assertEquals(cache.d("coverageMarginDp"), MgrsGridBuildSpec.COVERAGE_MARGIN_DP, 0.0)
 
-        // look is unchanged: same widths + text sizes the fixture pins
+        // same widths + text sizes the fixture pins
         val style = policy.obj("style")
+        assertEquals(style.d("lineCasingDp"), MgrsGridRenderer.LINE_CASING_DP.toDouble(), 0.0)
+        assertEquals(style.d("labelHaloDp"), MgrsGridRenderer.LABEL_HALO_DP.toDouble(), 0.0)
         for ((name, w) in style.obj("lineWidthDp")) {
             assertEquals(name, w.jsonPrimitive.double, MgrsGridRenderer.lineWidthDp(level(name)).toDouble(), 1e-6)
         }
@@ -139,6 +142,76 @@ class MgrsGridFixtureTest {
     }
 
     // ---- lod ----
+
+    @Test
+    fun hundredMetreSwitchOnlyDropsThatLevel() {
+        val on = MgrsGridRenderer.lod(16.5, 37.8)
+        val off = MgrsGridRenderer.lod(16.5, 37.8, hundredMetre = false)
+        assertTrue(GridType.HUNDRED_METER in on.labelled)
+        assertEquals(on.drawn - GridType.HUNDRED_METER, off.drawn)
+        assertEquals(on.labelled - GridType.HUNDRED_METER, off.labelled)
+        assertTrue(GridType.KILOMETER in off.labelled)
+
+        // and flipping it counts as a stale build
+        val camera = MapCamera(37.8, -122.4, 16.5, 0.0, 393.0, 852.0)
+        val spec = MgrsGridBuildSpec.forCamera(camera, 3.0, on)
+        assertFalse(spec.isStaleFor(camera, 3.0, on))
+        assertTrue(spec.isStaleFor(camera, 3.0, off))
+    }
+
+    @Test
+    fun pointersMatchFixture() {
+        for (e in fixture.arr("pointers")) {
+            val c = e.jsonObject
+            val name = c.s("name")
+            val cam = c.obj("camera")
+            val got = MgrsGridPointers.next(
+                MapCamera(cam.d("lat"), cam.d("lon"), cam.d("zoom"), cam.d("headingDegrees"), cam.d("widthDp"), cam.d("heightDp")),
+            )
+            val want = c.arr("pointers").map { it.jsonObject }
+            assertEquals(
+                name,
+                want.map { listOf(it.axis(), it.i("value"), it.s("text"), it.i("distanceMetres")) },
+                got.map { listOf(it.axis, it.value, it.text, it.distanceMetres) },
+            )
+            for ((w, g) in want.zip(got)) {
+                val a = Math.toRadians(w.d("angleDegrees"))
+                assertEquals("$name ${g.text} dx", kotlin.math.sin(a), g.dx, 0.002)
+                assertEquals("$name ${g.text} dy", -kotlin.math.cos(a), g.dy, 0.002)
+            }
+        }
+    }
+
+    @Test
+    fun pointerPlacementMatchesFixture() {
+        val p = policy.obj("pointers")
+        assertEquals(p.d("insetDp"), MgrsGridPointers.INSET_DP, 0.0)
+        assertEquals(p.d("minCentreDp"), MgrsGridPointers.MIN_CENTRE_DP, 0.0)
+        assertEquals(p.d("obstaclePadDp"), MgrsGridPointers.OBSTACLE_PAD_DP, 0.0)
+        assertEquals(p.d("stepDp"), MgrsGridPointers.STEP_DP, 0.0)
+        for (e in fixture.arr("pointerPlacement")) {
+            val c = e.jsonObject
+            val name = c.s("name")
+            val a = Math.toRadians(c.d("angleDegrees"))
+            val ins = c.arr("insetsDp")
+            val got = MgrsGridPointers.centre(
+                kotlin.math.sin(a), -kotlin.math.cos(a), c.arr("boxDp").dbl(0), c.arr("boxDp").dbl(1),
+                c.d("widthDp"), c.d("heightDp"),
+                MgrsGridPointers.Insets(ins.dbl(0), ins.dbl(1), ins.dbl(2), ins.dbl(3)),
+                c.arr("obstaclesDp").map {
+                    val o = it.jsonArray
+                    MgrsGridPointers.Obstacle(o.dbl(0), o.dbl(1), o.dbl(0) + o.dbl(2), o.dbl(1) + o.dbl(3))
+                },
+            )
+            val want = c["centre"] as? kotlinx.serialization.json.JsonArray
+            if (want == null) {
+                assertNull(name, got)
+            } else {
+                assertEquals(name, want.dbl(0), got!![0], 0.01)
+                assertEquals(name, want.dbl(1), got[1], 0.01)
+            }
+        }
+    }
 
     @Test
     fun levelOfDetailIsInDpAndMatchesFixture() {
@@ -488,6 +561,22 @@ class MgrsGridFixtureTest {
         }
     }
 
+    @Test
+    fun lineNumbersSitOnAllFourEdges() {
+        val camera = MapCamera(37.8, -122.45, 13.0, 0.0, 393.0, 852.0)
+        val lod = MgrsGridRenderer.lod(camera.zoom, camera.centerLat)
+        val g = MgrsGridBuildSpec.forCamera(camera, 3.0, lod).build()
+        val lines = MgrsGridLabels.place(g, camera, lod.drawn, lod.labelled, TEST_MEASURE).filter { !it.isSquare }
+        fun texts(rotated: Boolean, on: (MgrsGridLabels.Label) -> Boolean) =
+            lines.filter { it.rotated == rotated && on(it) }.map { it.text }.toSet()
+        val left = texts(false) { abs(it.x - 16) < 0.5 }
+        val right = texts(false) { abs(it.x - 377) < 0.5 }
+        val top = texts(true) { abs(it.y - 16) < 0.5 }
+        val bottom = texts(true) { abs(it.y - 836) < 0.5 }
+        assertTrue("left $left right $right", (left intersect right).size >= 10)
+        assertTrue("top $top bottom $bottom", (top intersect bottom).size >= 5)
+    }
+
     // ---- helpers ----
 
     private fun sameLabel(x: JsonObject, l: MgrsGridLabels.Label): Boolean {
@@ -496,7 +585,7 @@ class MgrsGridFixtureTest {
         return if (l.isSquare) {
             x.s("band").single() == l.band && x.i("easting") == l.easting && x.i("northing") == l.northing
         } else {
-            x.axis() == l.axis && x.i("value") == l.value
+            x.axis() == l.axis && x.i("value") == l.value && (x.s("end") == "far") == l.farEnd
         }
     }
 

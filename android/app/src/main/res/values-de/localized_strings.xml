@@ -165,6 +165,8 @@
     <string name="drawings_rename_title">"Zeichnung umbenennen"</string>
     <string name="drawings_stroke_width">"Linienbreite"</string>
     <string name="drawings_stroke_width_value">"%1$s pt"</string>
+    <string name="elevation_show_feet">"Höhe in Fuß anzeigen"</string>
+    <string name="elevation_show_metres">"Höhe in Metern anzeigen"</string>
     <string name="export_all_layers">"Alle Ebenen"</string>
     <string name="export_geojson_format">"Format: GeoJSON FeatureCollection (RFC 7946) mit simplestyle-spec-Stilen. Kann in geojson.io, GitHub, Mapbox, Felt, QGIS, ArcGIS und Google Earth (über einen GeoJSON-KML-Konverter) geöffnet werden."</string>
     <string name="export_gpx_empty">"Noch kein Track aufgezeichnet. Starte die Aufzeichnung im Menü, bewege dich und exportiere anschließend den Track."</string>
@@ -236,6 +238,7 @@
     <string name="layers_delete_offline_map">"Offline-Karte löschen …"</string>
     <string name="layers_delete_pdf_map">"PDF-Karte löschen …"</string>
     <string name="layers_delete_saved_imported_map">"Gespeicherte importierte Karte löschen …"</string>
+    <string name="layers_hundred_metre_grid">"100-m-Gitter"</string>
     <string name="layers_remove_saved_map_entry">"Gespeicherten Karteneintrag entfernen"</string>
     <string name="layers_saved_map_unavailable">"Gespeicherte importierte Karte nicht verfügbar"</string>
     <string name="live_location_approximate_guidance">"Der ungefähre Standort kann TacMaps GPS-Position auf diesem Gerät nicht liefern. Erlaube den genauen Standort und versuche es erneut."</string>

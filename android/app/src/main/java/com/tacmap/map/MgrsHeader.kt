@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,11 +48,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tacmap.settings.BearingUnit
 import com.tacmap.settings.CoordinateDisplayType
+import com.tacmap.settings.ElevationUnit
 import com.tacmap.util.copySensitivePlainText
 
 /**
@@ -66,6 +69,9 @@ fun MgrsHeader(
     modifier: Modifier = Modifier,
     elevation: Double? = null,
     elevationApprox: Boolean = false,
+    elevationUnit: ElevationUnit = ElevationUnit.METRES,
+    /** tap on the elevation. null leaves it as plain text */
+    onToggleElevationUnit: (() -> Unit)? = null,
     syncConnected: Boolean = false,
     /// Basemap status shown where the old Live Location/Map Centre label was.
     /// "Online basemap" (red) when pulling internet tiles, "Offline basemap"
@@ -168,7 +174,8 @@ fun MgrsHeader(
                 }
         )
         if (!notGeoreferenced) Row(
-            modifier = Modifier.fillMaxWidth(),
+            // big type fills the empty strip, so there's less of it to share
+            modifier = Modifier.overlapAbove(if (LocalDensity.current.fontScale > 1.3f) 6.dp else 14.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -176,16 +183,16 @@ fun MgrsHeader(
                 HeaderControl(coordinateType.shortLabel, Messages.coordChipHint(coordinateType.shortLabel),
                     "header.formatChip", onCycleCoordinateType)
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (distanceFromUserMetres != null) {
-                    FittedHudText(
-                        L10n.text("FROM ME %1\$s", MeasureFormat.distance(distanceFromUserMetres)),
-                        Color.White.copy(alpha = 0.88f), 11.sp, 14.sp, fontWeight = FontWeight.SemiBold
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val label = elevationText(elevation, elevationApprox, elevationUnit)
+                if (onToggleElevationUnit != null) {
+                    HeaderControl(
+                        label, label, "header.elevation", onToggleElevationUnit,
+                        clickLabel = if (elevationUnit == ElevationUnit.METRES) Messages.elevationShowFeet()
+                        else Messages.elevationShowMetres(),
                     )
-                }
-                FittedHudText(
-                    elevationText(elevation, elevationApprox), Color.White.copy(alpha = 0.88f),
-                    11.sp, 14.sp, fontWeight = FontWeight.SemiBold
+                } else FittedHudText(
+                    label, Color.White.copy(alpha = 0.88f), 11.sp, 14.sp, fontWeight = FontWeight.SemiBold
                 )
             }
             if (gridMagneticDegrees != null) {
@@ -200,8 +207,12 @@ fun MgrsHeader(
                 } else FittedHudText(angle, Color.White, 11.sp, 14.sp)
             }
         }
-        if (basemapLabel != null || syncConnected) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // the distance sits down here so it doesn't push the elevation out of line with the other pills
+        val distance = distanceFromUserMetres?.takeIf { !notGeoreferenced }
+        if (basemapLabel != null || syncConnected || distance != null) {
+            // same trick under the pills, nothing down here takes taps
+            val overlap = if (notGeoreferenced || LocalDensity.current.fontScale > 1.3f) 0.dp else 8.dp
+            Row(Modifier.overlapAbove(overlap).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     if (basemapLabel != null) {
                         val preview = (calibrationReadout as? CalibrationReadout.Preview)?.showTag == true
@@ -210,6 +221,14 @@ fun MgrsHeader(
                             basemapColor, 12.sp, 15.sp, fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+                if (distance != null) {
+                    FittedHudText(
+                        L10n.text("FROM ME %1\$s", MeasureFormat.distance(distance)),
+                        Color.White.copy(alpha = 0.88f), 11.sp, 14.sp,
+                        modifier = Modifier.widthIn(max = 150.dp), fontWeight = FontWeight.SemiBold
+                    )
+                    if (syncConnected) Spacer(Modifier.size(10.dp))
                 }
                 if (syncConnected) {
                     Icon(Icons.Default.Sync, contentDescription = null, tint = SyncBlue, modifier = Modifier.size(14.dp))
@@ -236,22 +255,37 @@ private fun HeaderControl(
             .sizeIn(minHeight = 48.dp, minWidth = 48.dp, maxWidth = 120.dp),
         contentAlignment = Alignment.Center
     ) {
-        FittedHudText(
-            label, Color.White, 12.sp, 16.sp,
-            fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
-            modifier = Modifier
-                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 8.dp, vertical = 5.dp)
-        )
+        HeaderPill(label)
     }
 }
 
-/// iOS-matching elevation readout: "ELEV 0 m", "ELEV ~1025 m" (~ = approximate
-/// / offline cache), or "ELEV —" when there's no reading.
-private fun elevationText(elevation: Double?, approx: Boolean): String {
-    if (elevation == null) return L10n.text("ELEV —")
+/** The light grey pill that says "you can tap this". */
+@Composable
+private fun HeaderPill(label: String) {
+    FittedHudText(
+        label, Color.White, 12.sp, 16.sp,
+        fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
+        modifier = Modifier
+            .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    )
+}
+
+/** Slides this row up over the one above without shrinking either touch area, they
+ *  just share the empty strip between them. */
+private fun Modifier.overlapAbove(by: Dp): Modifier = layout { measurable, constraints ->
+    val row = measurable.measure(constraints)
+    val up = by.roundToPx()
+    layout(row.width, row.height - up) { row.place(0, -up) }
+}
+
+/// iOS-matching elevation readout: "ELEV 0 m", "ELEV 525 ft", "ELEV ~1025 m" (~ = approximate
+/// / offline cache), or "ELEV — m" when there's no reading. The unit stays on that
+/// one so a tap visibly does something.
+private fun elevationText(elevation: Double?, approx: Boolean, unit: ElevationUnit): String {
+    if (elevation == null) return L10n.text("ELEV %1\$s", "— " + unit.symbol)
     val mark = if (approx) "~" else ""
-    return L10n.text("ELEV %1\$s", mark + DisplayFormat.number(elevation, 0) + " m")
+    return L10n.text("ELEV %1\$s", mark + unit.label(elevation))
 }
 
 private val SyncBlue = Color(0xFF4FA8FF)

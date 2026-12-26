@@ -265,10 +265,10 @@ private fun arrowHead(pts: List<Offset>, size: Float): Path? {
  * Labels get laid out per frame against the visible viewport (MgrsGridLabels).
  */
 @Composable
-fun MgrsGridCanvas(camera: MapCamera, density: Float, modifier: Modifier = Modifier) {
+fun MgrsGridCanvas(camera: MapCamera, density: Float, hundredMetre: Boolean = true, modifier: Modifier = Modifier) {
     if (camera.viewportWidth <= 0.0 || camera.viewportHeight <= 0.0) return
     val pxPerDp = density.toDouble()
-    val lod = MgrsGridRenderer.lod(camera.zoom, camera.centerLat)
+    val lod = MgrsGridRenderer.lod(camera.zoom, camera.centerLat, hundredMetre)
 
     // holder not state: swapping the spec shouldn't itself trigger a recompose,
     // the new key on produceState below does the work
@@ -293,8 +293,10 @@ fun MgrsGridCanvas(camera: MapCamera, density: Float, modifier: Modifier = Modif
         val g = geometry ?: return@Canvas
         val frame = GridScreenFrame(camera)
         val ink = Color(MgrsGridRenderer.INK_COLOR)
-        // one path per level so the 85% ink doesn't double up at joins. fine first, so the
-        // heavier lines end up on top where they cross (same order as iOS)
+        val casing = Color(MgrsGridRenderer.CASING_COLOR)
+        // one path per level so the see-through casing doesn't double up at joins. fine first,
+        // so the heavier lines end up on top where they cross (same order as iOS)
+        val strokes = ArrayList<Pair<Path, Float>>(4)
         for (level in lod.drawn.asReversed()) {
             val path = Path()
             var any = false
@@ -310,15 +312,15 @@ fun MgrsGridCanvas(camera: MapCamera, density: Float, modifier: Modifier = Modif
                 }
                 any = true
             }
-            if (any) {
-                drawPath(
-                    path, ink,
-                    style = Stroke(
-                        width = MgrsGridRenderer.lineWidthPx(level, density),
-                        cap = StrokeCap.Round, join = StrokeJoin.Round,
-                    ),
-                )
-            }
+            if (any) strokes += path to MgrsGridRenderer.lineWidthPx(level, density)
+        }
+        // all the casings go down before any ink, otherwise they'd cut the lines they cross
+        val casingPx = 2 * MgrsGridRenderer.LINE_CASING_DP * density
+        for ((path, width) in strokes) {
+            drawPath(path, casing, style = Stroke(width + casingPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        for ((path, width) in strokes) {
+            drawPath(path, ink, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
 
         val labels = MgrsGridLabels.place(g, camera, lod.drawn, lod.labelled) { text, level ->
@@ -330,21 +332,20 @@ fun MgrsGridCanvas(camera: MapCamera, density: Float, modifier: Modifier = Modif
             val main = paints.main
             val halo = paints.halo
             main.textSize = ts; halo.textSize = ts
+            halo.strokeWidth = 2 * MgrsGridRenderer.LABEL_HALO_DP * density
             val fm = main.fontMetrics
             val px = (label.x * density).toFloat()
             val py = (label.y * density).toFloat()
             val textY = py - (fm.ascent + fm.descent) / 2f
-            val off = ts * 0.07f
             if (label.rotated) { nc.save(); nc.rotate(-90f, px, py) }
-            nc.drawText(label.text, px - off, textY - off, halo)
-            nc.drawText(label.text, px + off, textY + off, halo)
+            nc.drawText(label.text, px, textY, halo)
             nc.drawText(label.text, px, textY, main)
             if (label.rotated) nc.restore()
         }
     }
 }
 
-/** Label paints, same bold dark text + white halo as before. */
+/** Label paints, near-black bold text over a solid white outline. */
 private class MgrsLabelPaints {
     val main = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -354,15 +355,17 @@ private class MgrsLabelPaints {
     val halo = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         textAlign = android.graphics.Paint.Align.CENTER
-        color = 0xE6FFFFFF.toInt()
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.STROKE
+        strokeJoin = android.graphics.Paint.Join.ROUND
     }
 
-    /** unrotated text box in dp, halo offset included */
+    /** unrotated text box in dp, halo included */
     fun measureDp(text: String, level: GridType, density: Float): DoubleArray {
         val ts = MgrsGridRenderer.labelTextSp(level) * density
         main.textSize = ts
         val fm = main.fontMetrics
-        val pad = ts * 0.14f
+        val pad = 2 * MgrsGridRenderer.LABEL_HALO_DP * density
         return doubleArrayOf(
             ((main.measureText(text) + pad) / density).toDouble(),
             ((fm.descent - fm.ascent + pad) / density).toDouble(),

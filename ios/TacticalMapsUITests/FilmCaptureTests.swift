@@ -747,7 +747,7 @@ final class FilmCaptureTests: XCTestCase {
     private func waitForReadout() -> (distance: XCUIElement, elevation: XCUIElement) {
         let distance = app.staticTexts.matching(NSPredicate(
             format: "label MATCHES %@", "FROM ME .*?[0-9].*")).firstMatch
-        let elevation = app.staticTexts.matching(NSPredicate(
+        let elevation = app.buttons.matching(NSPredicate(
             format: "label MATCHES %@", "ELEV -?[0-9]+ m")).firstMatch
         XCTAssertTrue(distance.waitForExistence(timeout: 30), "No current location fix (did record.py set one?)")
         XCTAssertTrue(elevation.waitForExistence(timeout: 40), "No terrain elevation at the crosshair")

@@ -51,4 +51,23 @@ class CoordinateDisplayTypeTest {
             assertEquals(mode, MapOrientationMode.fromPersisted(mode.name))
         }
     }
+
+    @Test
+    fun elevationUnitDefaultsToMetresAndRoundTrips() {
+        assertEquals(ElevationUnit.METRES, ElevationUnit.fromPersisted(null))
+        assertEquals(ElevationUnit.METRES, ElevationUnit.fromPersisted("unknown"))
+        ElevationUnit.entries.forEach { unit ->
+            assertEquals(unit, ElevationUnit.fromPersisted(unit.name))
+            assertEquals(unit, unit.toggled.toggled)
+        }
+        assertEquals(ElevationUnit.FEET, ElevationUnit.METRES.toggled)
+    }
+
+    @Test
+    fun elevationUnitLabels() {
+        assertEquals("160 m", ElevationUnit.METRES.label(160.0))
+        assertEquals("525 ft", ElevationUnit.FEET.label(160.0))
+        assertEquals("0 ft", ElevationUnit.FEET.label(0.0))
+        assertEquals("-100 ft", ElevationUnit.FEET.label(-30.48))
+    }
 }

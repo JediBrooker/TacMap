@@ -348,6 +348,10 @@ object Messages {
         L10n.message("id.drawings_stroke_width", "Stroke width")
     fun drawingsStrokeWidthValue(width: String): String =
         L10n.message("id.drawings_stroke_width_value", "%1\$s pt", width)
+    fun elevationShowFeet(): String =
+        L10n.message("id.elevation_show_feet", "Show elevation in feet")
+    fun elevationShowMetres(): String =
+        L10n.message("id.elevation_show_metres", "Show elevation in metres")
     fun exportAllLayers(): String =
         L10n.message("id.export_all_layers", "All layers")
     fun exportGeojsonFormat(): String =
@@ -500,6 +504,8 @@ object Messages {
         L10n.message("id.layers_delete_pdf_map", "Delete PDF Map…")
     fun layersDeleteSavedImportedMap(): String =
         L10n.message("id.layers_delete_saved_imported_map", "Delete Saved Imported Map…")
+    fun layersHundredMetreGrid(): String =
+        L10n.message("id.layers_hundred_metre_grid", "100 m Grid")
     fun layersRemoveSavedMapEntry(): String =
         L10n.message("id.layers_remove_saved_map_entry", "Remove Saved Map Entry")
     fun layersSavedMapUnavailable(): String =

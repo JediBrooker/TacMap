@@ -82,6 +82,24 @@ final class MGRSGridBehaviourTests: XCTestCase {
         }
     }
 
+    // numbers down both sides and along top + bottom, not just left and top
+    func testLineLabelsSitOnAllFourEdges() {
+        let cam = camera(37.8, -122.45, zoom: 13)
+        let labels = R.layoutLabels(R.build(R.BuildRequest(camera: cam, pxPerDp: 3)), camera: cam) {
+            R.labelTextSize($0, level: $1)
+        }
+        func texts(_ vertical: Bool, _ on: (CGPoint) -> Bool) -> Set<String> {
+            Set(labels.filter { l in
+                if case .line = l.kind { return l.isVertical == vertical && on(l.anchor) }
+                return false
+            }.map(\.text))
+        }
+        let left = texts(false) { abs($0.x - 16) < 0.5 }, right = texts(false) { abs($0.x - 377) < 0.5 }
+        let top = texts(true) { abs($0.y - 16) < 0.5 }, bottom = texts(true) { abs($0.y - 836) < 0.5 }
+        XCTAssertGreaterThanOrEqual(left.intersection(right).count, 10)
+        XCTAssertGreaterThanOrEqual(top.intersection(bottom).count, 5)
+    }
+
     // D4-13: LOD hides dense levels when zoomed out, and the build stays bounded
     func testZoomedOutDrawsNothingAndBuildSizeIsBounded() {
         XCTAssertTrue(R.build(R.BuildRequest(camera: camera(38, -100, zoom: 4), pxPerDp: 3)).isEmpty,

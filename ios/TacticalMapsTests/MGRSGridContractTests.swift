@@ -107,6 +107,8 @@ final class MGRSGridContractTests: XCTestCase {
         let style = try XCTUnwrap(p["style"] as? [String: Any])
         let widths = try XCTUnwrap(style["lineWidthDp"] as? [String: Any])
         let sizes = try XCTUnwrap(style["labelTextSize"] as? [String: Any])
+        XCTAssertEqual(dbl(style["lineCasingDp"]), Double(R.lineCasingDp))
+        XCTAssertEqual(dbl(style["labelHaloDp"]), Double(R.labelHaloDp))
         for l in R.Level.allCases {
             XCTAssertEqual(Double(R.lineWidth(for: l)), dbl(widths[l.name]), accuracy: 1e-9)
             XCTAssertEqual(Double(R.labelFontSize(for: l)), dbl(sizes[l.name]), accuracy: 1e-9)
@@ -137,6 +139,71 @@ final class MGRSGridContractTests: XCTestCase {
             }
             XCTAssertEqual(lod.drawn, levels(c["drawn"]), name)
             XCTAssertEqual(lod.labelled, levels(c["labelled"]), name)
+        }
+    }
+
+    func testHundredMetreSwitchOnlyDropsThatLevel() {
+        let on = R.lod(zoom: 16.5, latitude: 37.8)
+        let off = R.lod(zoom: 16.5, latitude: 37.8, hundredMetre: false)
+        XCTAssertTrue(on.labelled.contains(.m100))
+        XCTAssertEqual(off.drawn, on.drawn.filter { $0 != .m100 })
+        XCTAssertEqual(off.labelled, on.labelled.filter { $0 != .m100 })
+        XCTAssertTrue(off.labelled.contains(.km1))
+
+        // and flipping it counts as a stale build
+        let camera = MapCamera(center: .init(latitude: 37.8, longitude: -122.4), zoom: 16.5, headingDegrees: 0,
+                               viewportSize: CGSize(width: 393, height: 852))
+        let built = R.BuildRequest(camera: camera, pxPerDp: 3)
+        XCTAssertFalse(R.needsRebuild(built, camera: camera, pxPerDp: 3))
+        XCTAssertTrue(R.needsRebuild(built, camera: camera, pxPerDp: 3, hundredMetre: false))
+    }
+
+    // MARK: pointers
+
+    func testPointers() throws {
+        for c in try cases("pointers") {
+            let name = c["name"] as? String ?? "?"
+            let cam = try XCTUnwrap(c["camera"] as? [String: Any])
+            let got = R.pointers(camera: MapCamera(
+                center: .init(latitude: dbl(cam["lat"]), longitude: dbl(cam["lon"])), zoom: dbl(cam["zoom"]),
+                headingDegrees: dbl(cam["headingDegrees"]),
+                viewportSize: CGSize(width: dbl(cam["widthDp"]), height: dbl(cam["heightDp"]))))
+            let want = try XCTUnwrap(c["pointers"] as? [[String: Any]])
+            XCTAssertEqual(got.map { "\($0.axis) \($0.value) \($0.text) \($0.distanceMetres)" },
+                           want.map { "\(axis($0["axis"])) \(int($0["value"])) \($0["text"] as? String ?? "") \(int($0["distanceMetres"]))" },
+                           name)
+            for (w, g) in zip(want, got) {
+                let a = dbl(w["angleDegrees"]) * .pi / 180
+                XCTAssertEqual(g.dx, sin(a), accuracy: 0.002, "\(name) \(g.text)")
+                XCTAssertEqual(g.dy, -cos(a), accuracy: 0.002, "\(name) \(g.text)")
+            }
+        }
+    }
+
+    func testPointerPlacement() throws {
+        let policy = try XCTUnwrap(try fixture()["policy"] as? [String: Any])
+        let p = try XCTUnwrap(policy["pointers"] as? [String: Any])
+        XCTAssertEqual(dbl(p["insetDp"]), R.pointerInsetDp)
+        XCTAssertEqual(dbl(p["minCentreDp"]), R.pointerMinCentreDp)
+        XCTAssertEqual(dbl(p["obstaclePadDp"]), R.pointerObstaclePadDp)
+        XCTAssertEqual(dbl(p["stepDp"]), R.pointerStepDp)
+        for c in try cases("pointerPlacement") {
+            let name = c["name"] as? String ?? "?"
+            let a = dbl(c["angleDegrees"]) * .pi / 180
+            let box = try XCTUnwrap(c["boxDp"] as? [NSNumber]).map(\.doubleValue)
+            let ins = try XCTUnwrap(c["insetsDp"] as? [NSNumber]).map(\.doubleValue)
+            let obstacles = try XCTUnwrap(c["obstaclesDp"] as? [[NSNumber]]).map { $0.map(\.doubleValue) }
+            let got = R.pointerCentre(dx: sin(a), dy: -cos(a), box: CGSize(width: box[0], height: box[1]),
+                                      viewport: CGSize(width: dbl(c["widthDp"]), height: dbl(c["heightDp"])),
+                                      insets: .init(top: ins[0], left: ins[1], bottom: ins[2], right: ins[3]),
+                                      obstacles: obstacles.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) })
+            guard let want = c["centre"] as? [NSNumber] else {
+                XCTAssertNil(got, name)
+                continue
+            }
+            let g = try XCTUnwrap(got, name)
+            XCTAssertEqual(Double(g.x), want[0].doubleValue, accuracy: 0.01, name)
+            XCTAssertEqual(Double(g.y), want[1].doubleValue, accuracy: 0.01, name)
         }
     }
 
@@ -327,7 +394,7 @@ final class MGRSGridContractTests: XCTestCase {
                 guard l.text == e["text"] as? String else { return false }
                 switch l.kind {
                 case .line(let k):
-                    return e["kind"] as? String == "line" && k == key(e)
+                    return e["kind"] as? String == "line" && k == key(e) && l.isFarEnd == (e["end"] as? String == "far")
                 case let .square(zone, band, easting, northing):
                     return e["kind"] as? String == "square" && zone == int(e["zone"]) &&
                         String(band) == e["band"] as? String && easting == int(e["easting"]) &&

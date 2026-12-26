@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun OfflineMapPrompt(
     modifier: Modifier,
+    /** goes on the card itself, modifier is for the slot it's centred in */
+    cardModifier: Modifier = Modifier,
     onAdd: () -> Unit,
     onSettings: () -> Unit,
     onDismiss: () -> Unit,
@@ -43,7 +45,7 @@ internal fun OfflineMapPrompt(
     val shape = RoundedCornerShape(14.dp)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
-            Modifier.widthIn(max = 280.dp)
+            cardModifier.widthIn(max = 280.dp)
                 .background(Color.Black.copy(alpha = 0.85f), shape)
                 .border(1.dp, Color.White.copy(alpha = 0.15f), shape)
                 .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)

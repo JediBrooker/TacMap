@@ -36,6 +36,9 @@ struct MGRSHeaderView: View {
     /// True when elevation is approximate (offline cache). Shown with
     /// leading "~". Defaults false (fresh/live reading).
     var elevationIsApproximate: Bool = false
+    var elevationUnit: ElevationUnit = .metres
+    /// Tap on the elevation. nil leaves it as plain text.
+    var onToggleElevationUnit: (() -> Void)? = nil
     /// Crosshair coordinate currently displayed. Used for
     /// the long-press "drop pin" action.
     var coordinate: CLLocationCoordinate2D? = nil
@@ -46,6 +49,9 @@ struct MGRSHeaderView: View {
     /// Tap on the format chip (bottom-left). nil hides the chip. The caller
     /// owns the setting, same as every other opsec value
     var onCycleFormat: (() -> Void)? = nil
+
+    private static let rowOverlap: CGFloat = 12
+    private static let statusOverlap: CGFloat = 7
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showCopiedToast: Bool = false
@@ -76,14 +82,27 @@ struct MGRSHeaderView: View {
             }
             if !notGeoreferenced {
                 controls
+                    // both rows keep their 44 pt touch height, they just share the empty
+                    // strip between the big coordinate and the chips.
+                    // big type fills that strip, so no overlap there
+                    .padding(.top, typeSize.isAccessibilitySize ? 0 : -Self.rowOverlap)
                 if typeSize.isAccessibilitySize {
-                    measurements
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    VStack(spacing: 2) {
+                        distanceText
+                        elevationControl
+                    }
+                    .buttonStyle(.plain)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
             }
-            if basemapLabel != nil || syncConnected { statusRow }
+            if basemapLabel != nil || syncConnected || showsDistanceInStatusRow {
+                statusRow
+                    // same trick under the chips. it only reads, so taps go through to them
+                    .padding(.top, notGeoreferenced || typeSize.isAccessibilitySize ? 0 : -Self.statusOverlap)
+                    .allowsHitTesting(false)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 5)
@@ -168,7 +187,7 @@ struct MGRSHeaderView: View {
             if typeSize.isAccessibilitySize {
                 Spacer(minLength: 0)
             } else {
-                measurements
+                elevationControl
             }
             if let gridMagneticDegrees {
                 let angle = GridMagnetic.label(degrees: gridMagneticDegrees, mils: bearingUnit == .mils)
@@ -186,25 +205,52 @@ struct MGRSHeaderView: View {
         .minimumScaleFactor(0.6)
     }
 
-    private var measurements: some View {
-        VStack(spacing: 2) {
-            if let distanceFromUser {
-                Text(L10n.text("FROM ME %1$@", MeasureFormat.distance(distanceFromUser)))
+    @ViewBuilder
+    private var elevationControl: some View {
+        if let onToggleElevationUnit {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onToggleElevationUnit()
+            } label: {
+                chip(elevationText)
             }
+            .frame(maxWidth: .infinity)
+            .accessibilityHint(elevationUnit == .metres ? Messages.elevationShowFeet() : Messages.elevationShowMetres())
+            .accessibilityIdentifier("header.elevation")
+        } else {
             Text(elevationText)
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.white.opacity(0.88))
+                .frame(maxWidth: .infinity)
         }
-        .font(.caption2.weight(.semibold).monospacedDigit())
-        .frame(maxWidth: .infinity)
-        .foregroundStyle(Color.white.opacity(0.88))
     }
 
-    private func chip(_ title: String) -> some View {
+    /// Down in the status row so it doesn't push the elevation out of line with
+    /// the other chips. Big type gets its own line for it, that row has no room.
+    private var showsDistanceInStatusRow: Bool {
+        distanceFromUser != nil && !notGeoreferenced && !typeSize.isAccessibilitySize
+    }
+
+    @ViewBuilder
+    private var distanceText: some View {
+        if let distanceFromUser {
+            Text(L10n.text("FROM ME %1$@", MeasureFormat.distance(distanceFromUser)))
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.white.opacity(0.88))
+        }
+    }
+
+    private func pillText(_ title: String) -> some View {
         Text(title)
             .font(.system(.caption, design: .monospaced).weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(.white.opacity(0.13), in: Capsule())
+    }
+
+    private func chip(_ title: String) -> some View {
+        pillText(title)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -215,6 +261,10 @@ struct MGRSHeaderView: View {
                 Text(basemapLabel).foregroundStyle(basemapColor)
             }
             Spacer(minLength: 0)
+            if showsDistanceInStatusRow {
+                distanceText
+                if syncConnected { Spacer(minLength: 0) }
+            }
             if syncConnected {
                 Label(L10n.text("Unit Sync"), systemImage: "antenna.radiowaves.left.and.right")
                     .foregroundStyle(Color(red: 0.41, green: 0.73, blue: 1))
@@ -231,9 +281,10 @@ struct MGRSHeaderView: View {
     }
 
     private var elevationText: String {
-        guard let e = elevation else { return L10n.text("ELEV —") }
+        // no reading still shows the unit, so a tap visibly does something
+        guard let e = elevation else { return L10n.text("ELEV %1$@", "— " + elevationUnit.symbol) }
         let mark = elevationIsApproximate ? "~" : ""
-        return L10n.text("ELEV %1$@", mark + (DisplayFormat.number(e, decimals: 0) + " m"))
+        return L10n.text("ELEV %1$@", mark + elevationUnit.label(metres: e))
     }
 }
 
@@ -271,5 +322,6 @@ extension View {
         background(GeometryReader { geo in
             Color.clear.preference(key: HUDHeaderBottomKey.self, value: geo.frame(in: .global).maxY)
         })
+        .hudObstacle()
     }
 }

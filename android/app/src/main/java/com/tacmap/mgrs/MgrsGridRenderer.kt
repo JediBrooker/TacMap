@@ -27,16 +27,22 @@ import kotlin.math.sin
 object MgrsGridRenderer {
 
     /** Tactical-mode neutral dark-grey for grid lines AND labels. */
-    val INK_COLOR: Int = 0xD9303030.toInt()
-    val LABEL_TEXT_COLOR: Int = 0xFF282828.toInt()
+    val INK_COLOR: Int = 0xFF1A1A1A.toInt()
+    val LABEL_TEXT_COLOR: Int = 0xFF0A0A0A.toInt()
+    /** light edge either side of each line, dark ink alone vanishes on satellite imagery */
+    val CASING_COLOR: Int = 0x99FFFFFF.toInt()
+    const val LINE_CASING_DP = 1f
+    /** white outline round the numbers, each side */
+    const val LABEL_HALO_DP = 2f
 
     // ---- policy, keep in sync with testdata/mgrs_grid.json "policy" ----
 
-    /** coarse -> fine. no 100 m level and no GZD line level */
+    /** coarse -> fine. no GZD line level */
     val LEVELS: List<GridType> = listOf(
         GridType.HUNDRED_KILOMETER,
         GridType.TEN_KILOMETER,
         GridType.KILOMETER,
+        GridType.HUNDRED_METER,
     )
     const val TILE_SIZE_DP = 256.0
     const val EARTH_RADIUS_METRES = 6_378_137.0
@@ -65,9 +71,10 @@ object MgrsGridRenderer {
     fun metres(level: GridType): Int = level.precision
 
     fun lineWidthDp(type: GridType): Float = when (type) {
-        GridType.HUNDRED_KILOMETER -> 2.0f
-        GridType.TEN_KILOMETER     -> 1.3f
-        GridType.KILOMETER         -> 0.8f
+        GridType.HUNDRED_KILOMETER -> 3.0f
+        GridType.TEN_KILOMETER     -> 2.2f
+        GridType.KILOMETER         -> 1.5f
+        GridType.HUNDRED_METER     -> 0.7f
         else                       -> 0.6f
     }
 
@@ -76,9 +83,10 @@ object MgrsGridRenderer {
         lineWidthDp(type) * density + 1f
 
     fun labelTextSp(type: GridType): Float = when (type) {
-        GridType.HUNDRED_KILOMETER -> 14f
-        GridType.TEN_KILOMETER     -> 12f
-        GridType.KILOMETER         -> 11f
+        GridType.HUNDRED_KILOMETER -> 17f
+        GridType.TEN_KILOMETER     -> 15f
+        GridType.KILOMETER         -> 14f
+        GridType.HUNDRED_METER     -> 12f
         else                       -> 9f
     }
 
@@ -97,14 +105,18 @@ object MgrsGridRenderer {
         return cos(Math.toRadians(lat)) * 2.0 * PI * EARTH_RADIUS_METRES / (TILE_SIZE_DP * 2.0.pow(zoom))
     }
 
-    /** zoom is the continuous camera zoom (256 dp tiles), lat the camera-centre latitude. */
-    fun lod(zoom: Double, latitude: Double): Lod {
+    /**
+     * zoom is the continuous camera zoom (256 dp tiles), lat the camera-centre latitude.
+     * [hundredMetre] is the user's 100 m switch, off just leaves that level out.
+     */
+    fun lod(zoom: Double, latitude: Double, hundredMetre: Boolean = true): Lod {
         val mpd = metresPerDp(latitude, zoom)
         val spacing = LEVELS.associateWith { metres(it) / mpd }
+        val levels = if (hundredMetre) LEVELS else LEVELS - GridType.HUNDRED_METER
         return Lod(
             spacingDp = spacing,
-            drawn = LEVELS.filter { spacing.getValue(it) >= LINE_MIN_DP },
-            labelled = LEVELS.filter { spacing.getValue(it) >= LABEL_MIN_DP },
+            drawn = levels.filter { spacing.getValue(it) >= LINE_MIN_DP },
+            labelled = levels.filter { spacing.getValue(it) >= LABEL_MIN_DP },
         )
     }
 
@@ -114,16 +126,19 @@ object MgrsGridRenderer {
 
     /**
      * Line label = the line's own value, %02d of the km within its 100 km square.
-     * Only lines on the finest labelled level (10 km or 1 km) get one; null when
-     * only 100 km is labelled (the squares carry letters then).
+     * A line that's only on the 100 m grid gets a third digit (493), so it can't be
+     * mistaken for a km one. Only lines on the finest labelled level get one; null
+     * when only 100 km is labelled (the squares carry letters then).
      */
     fun lineLabelText(value: Int, labelled: Collection<GridType>): String? {
         val step = when {
+            GridType.HUNDRED_METER in labelled -> 100
             GridType.KILOMETER in labelled -> 1_000
             GridType.TEN_KILOMETER in labelled -> 10_000
             else -> return null
         }
         if (value % step != 0) return null
+        if (value % 1_000 != 0) return ((value % 100_000) / 100).toString().padStart(3, '0')
         val km = (value % 100_000) / 1_000
         return if (km < 10) "0$km" else km.toString()
     }

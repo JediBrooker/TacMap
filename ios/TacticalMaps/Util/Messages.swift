@@ -363,6 +363,12 @@ enum Messages {
     static func drawingsQuarantinedMessage(_ value: String) -> LocalizedMessage {
         LocalizedMessage(id: "id.drawings_quarantined", fallback: "Saved drawings could not be read and were set aside (%1$@). Starting with an empty map.", arguments: [value])
     }
+    static func elevationShowFeet() -> String {
+        L10n.message("id.elevation_show_feet", fallback: "Show elevation in feet")
+    }
+    static func elevationShowMetres() -> String {
+        L10n.message("id.elevation_show_metres", fallback: "Show elevation in metres")
+    }
     static func exportAllLayers() -> String {
         L10n.message("id.export_all_layers", fallback: "All layers")
     }
@@ -614,6 +620,9 @@ enum Messages {
     }
     static func layerWaypointsSaveFailedMessage(_ detail: String) -> LocalizedMessage {
         LocalizedMessage(id: "id.layer_waypoints_save_failed", fallback: "Could not save mission waypoints: %1$@. No unsafe layer change was published; try again.", arguments: [detail])
+    }
+    static func layersHundredMetreGrid() -> String {
+        L10n.message("id.layers_hundred_metre_grid", fallback: "100 m Grid")
     }
     static func layersScreenTitle() -> String {
         L10n.message("id.layers_screen_title", fallback: "Layers")

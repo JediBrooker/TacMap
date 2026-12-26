@@ -361,6 +361,10 @@ final class MapViewModel: ObservableObject {
     }
     /// What "Add point" reads, wired by the map container (live camera, no debounce).
     var calibrationCapture: (() -> CalibrationCapture?)?
+    /// The map's camera right now, wired by the map container.
+    var liveCamera: (() -> MapCamera?)?
+    /// Nudged by the container on every camera change.
+    weak var gridPointerView: GridPointerView?
     let zoomStepRequests = PassthroughSubject<Double, Never>()
     let centreRequests = PassthroughSubject<CLLocationCoordinate2D, Never>()
 

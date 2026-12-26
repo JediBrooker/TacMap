@@ -159,6 +159,27 @@ enum BearingUnit: String, CaseIterable, Identifiable {
     }
 }
 
+/// Units for the header's ELEV readout, a tap on it flips them. Everything
+/// stored, exported or typed in stays metres.
+enum ElevationUnit: String {
+    case metres
+    case feet
+
+    static let defaultsKey = "display.elevationUnit"
+
+    var toggled: ElevationUnit { self == .metres ? .feet : .metres }
+
+    var symbol: String { self == .metres ? "m" : "ft" }
+
+    static func stored(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .metres
+    }
+
+    func label(metres: Double) -> String {
+        DisplayFormat.number(self == .feet ? metres / 0.3048 : metres, decimals: 0) + " " + symbol
+    }
+}
+
 /// User-selectable cadence for screen-off Unit Sync location sharing.
 /// Raw minute values are stable because they are persisted in UserDefaults.
 enum BackgroundUnitSyncInterval: Int, CaseIterable, Identifiable {
@@ -222,6 +243,7 @@ final class OpsecSettings: ObservableObject {
     @Published private(set) var coordinateDisplayFormat: CoordinateDisplayFormat
     @Published private(set) var mapOrientationMode: MapOrientationMode
     @Published private(set) var bearingUnit: BearingUnit
+    @Published private(set) var elevationUnit: ElevationUnit
     @Published private(set) var keepScreenOn: Bool
     @Published private(set) var nightMode: Bool
     @Published private(set) var nightModeBrightness: Double
@@ -263,6 +285,7 @@ final class OpsecSettings: ObservableObject {
         coordinateDisplayFormat = CoordinateDisplayFormat.stored(in: defaults)
         mapOrientationMode = MapOrientationMode.stored(in: defaults)
         bearingUnit = BearingUnit.stored(in: defaults)
+        elevationUnit = ElevationUnit.stored(in: defaults)
         keepScreenOn = defaults.object(forKey: Keys.keepScreenOn) as? Bool ?? Self.defaultKeepScreenOn
         nightMode = defaults.object(forKey: Keys.nightMode) as? Bool ?? false
         nightModeBrightness = Self.clampedNightBrightness(
@@ -391,6 +414,15 @@ final class OpsecSettings: ObservableObject {
             self.defaults.string(forKey: BearingUnit.defaultsKey) == value.rawValue
         }) else { return false }
         bearingUnit = value
+        return true
+    }
+
+    @discardableResult
+    func setElevationUnit(_ value: ElevationUnit) -> Bool {
+        guard persist(value.rawValue, key: ElevationUnit.defaultsKey, verify: {
+            self.defaults.string(forKey: ElevationUnit.defaultsKey) == value.rawValue
+        }) else { return false }
+        elevationUnit = value
         return true
     }
 
