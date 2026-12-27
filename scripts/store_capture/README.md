@@ -54,3 +54,9 @@ contained the older 2.1 UI.
 The store-facing coverage and upload instructions are in
 `docs/store/FEATURE_VIDEO.md`. Native recordings, source snapshot, room code,
 backups, logs and Xcode results stay in ignored `ios/build/`.
+
+## Grid slide (16)
+
+`compose_grid.py PROFILE RAW_DIR` builds the 3.3.0 grid slide from `grid-en.png`
+and `grid-de.png`, taken over Angel Island (`TACMAP_DEBUG_CAMERA=37.8637,-122.4347,15.75`)
+with online lookups on so the elevation is real.
